@@ -46,6 +46,54 @@ Emitted when an invoice is listed for financing.
 
 ---
 
+### `invoice_status_changed`
+
+Emitted after every successful invoice lifecycle status transition. The
+revision is incremented once for each transition and is also readable through
+`get_status_revision(invoice_id)`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_status_changed"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `(InvoiceStatus, InvoiceStatus, u64)` | Previous status, new status, and per-invoice revision |
+
+Failed transitions and operations that leave status unchanged do not increment
+the revision or emit this event. Existing invoice records without revision
+metadata read as revision `0`.
+
+---
+
+### `buyer_listing_acknowledged`
+
+Emitted after the invoice buyer authorizes acknowledgement while the invoice is
+still in `Created` status. Repeated acknowledgement is idempotent and does not
+emit another event.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"buyer_listing_acknowledged"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Buyer |
+| **Data** | `()` | None |
+
+---
+
+### `buyer_ack_set`
+
+Emitted when the admin enables or disables the optional buyer acknowledgement
+gate. The gate defaults to disabled, preserving existing listing behavior.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"buyer_ack_set"` |
+| **Data** | `bool` | Whether acknowledgement is required before listing |
+
+---
+
 ### `invoice_funded`
 
 Emitted when an invoice is funded by the pool.
@@ -658,6 +706,25 @@ nothing.
 
 ---
 
+### `max_invoice_exposure_updated`
+
+Emitted when the admin changes the maximum percentage of `TotalDeposits` (in
+basis points) that a single newly funded invoice may consume, via
+`set_max_invoice_exposure` (issue #1180). Carries both the old and new values;
+`0` means unrestricted. A rejected call (non-admin, or value above `10_000`
+bps) emits nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_invoice_exposure_updated"` |
+| **Data** | `(u32, u32)` | `(old_max_bps, new_max_bps)` |
+
+**Emitted by:** `set_max_invoice_exposure()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs:195`
+
+---
+
 ### `allowance_approved`
 
 Emitted by the SEP-41 `approve()` whenever an LP's spending grant changes.
@@ -790,6 +857,27 @@ as the invoice's most recent release recipient (#1296), readable with
 `get_last_release_recipient(invoice_id)`. The event shape is unchanged. A
 failed transfer reverts the call before the write, so it never updates the
 stored recipient.
+
+---
+
+### `token_recovered`
+
+Emitted when the admin sweeps a stray, non-funding token out of the escrow with
+`recover_token` (#1201). One event is emitted per successful recovery; a
+rejected call (funding asset, zero amount, escrow as recipient, non-admin,
+paused) emits nothing. The configured funding asset is never recoverable, so
+the event never describes movement of lock collateral.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"token_recovered"` |
+| `topic[1]` | `Address` | Admin that authorized the recovery |
+| `topic[2]` | `Address` | Recovered token contract |
+| `topic[3]` | `Address` | Recipient of the recovered tokens |
+| **Data** | `u128` | Recovered amount, in the token's smallest unit |
+
+**Emitted by:** `recover_token()` in `contracts/escrow/src/lib.rs`
 
 ---
 

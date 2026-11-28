@@ -18,6 +18,7 @@ use soroban_sdk::{
     Address, BytesN, Env, IntoVal, Symbol, TryFromVal, Vec,
 };
 
+use crate::types::LegacyEscrowEvent;
 use crate::{
     CustodyCoverage, DataKey, EscrowAction, EscrowContract, EscrowContractClient, EscrowEvent,
     EscrowRecord, ReleaseAuthorization, DEFAULT_TIMEOUT_WINDOW_SECONDS, MAX_TIMEOUT_WINDOW_SECONDS,
@@ -271,7 +272,7 @@ fn assert_last_event_three<T1, T2>(
     expected_name: &str,
     expected_topic1: T1,
     expected_topic2: T2,
-    expected_data: u128,
+    expected_data: (u128, u64),
 ) where
     T1: TryFromVal<Env, soroban_sdk::Val> + core::fmt::Debug + PartialEq,
     T2: TryFromVal<Env, soroban_sdk::Val> + core::fmt::Debug + PartialEq,
@@ -283,7 +284,7 @@ fn assert_last_event_three<T1, T2>(
     let topic0: Symbol = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
     let topic1: T1 = T1::try_from_val(env, &topics.get(1).unwrap()).unwrap();
     let topic2: T2 = T2::try_from_val(env, &topics.get(2).unwrap()).unwrap();
-    let actual_data: u128 = u128::try_from_val(env, &data).unwrap();
+    let actual_data: (u128, u64) = <(u128, u64)>::try_from_val(env, &data).unwrap();
 
     assert_eq!(topic0, Symbol::new(env, expected_name));
     assert_eq!(topic1, expected_topic1);
@@ -298,7 +299,7 @@ fn assert_last_event_four<T1, T2, T3, D>(
     expected_topic1: T1,
     expected_topic2: T2,
     expected_topic3: T3,
-    expected_data: D,
+    expected_data: (u128, u64),
 ) where
     T1: TryFromVal<Env, soroban_sdk::Val> + core::fmt::Debug + PartialEq,
     T2: TryFromVal<Env, soroban_sdk::Val> + core::fmt::Debug + PartialEq,
@@ -315,7 +316,7 @@ fn assert_last_event_four<T1, T2, T3, D>(
     let topic1: T1 = T1::try_from_val(env, &topics.get(1).unwrap()).unwrap();
     let topic2: T2 = T2::try_from_val(env, &topics.get(2).unwrap()).unwrap();
     let topic3: T3 = T3::try_from_val(env, &topics.get(3).unwrap()).unwrap();
-    let actual_data: D = D::try_from_val(env, &data).unwrap();
+    let actual_data: (u128, u64) = <(u128, u64)>::try_from_val(env, &data).unwrap();
 
     assert_eq!(topic0, Symbol::new(env, expected_name));
     assert_eq!(topic1, expected_topic1);
@@ -709,6 +710,7 @@ fn test_release_to_issuer_sends_correct_amount() {
 
     // Lock funds first
     client.lock(&invoice_id, &amount, &issuer);
+    assert_eq!(client.get_release_sequence(&invoice_id), 0);
     let issuer_before = token.balance(&issuer);
 
     // Release to issuer
@@ -1286,6 +1288,8 @@ fn test_release_to_pool_partial_repayment_retains_residual_lock_state() {
     assert_eq!(release_event.amount, partial);
     assert_eq!(release_event.timestamp, env.ledger().timestamp());
     assert_eq!(release_event.caller, None);
+    assert_eq!(release_event.sequence, 1);
+    assert_eq!(client.get_release_sequence(&invoice_id), 1);
 
     assert_last_event_three(
         &env,
@@ -1293,13 +1297,14 @@ fn test_release_to_pool_partial_repayment_retains_residual_lock_state() {
         "released_to_pool",
         invoice_id.clone(),
         pool.clone(),
-        partial,
+        (partial, 1),
     );
 
     // Repaying the residual clears the lock entirely.
     assert!(client.release_to_pool(&invoice_id, &(amount - partial)));
     assert_eq!(client.get_locked(&invoice_id), 0);
     assert_eq!(client.get_locked_at(&invoice_id), 0);
+    assert_eq!(client.get_release_sequence(&invoice_id), 2);
 }
 
 #[test]
@@ -1316,9 +1321,11 @@ fn test_repeated_partial_releases_converge_and_preserve_history_order() {
 
     assert!(client.release_to_pool(&invoice_id, &first));
     assert_eq!(client.get_locked(&invoice_id), original - first);
+    assert_eq!(client.get_release_sequence(&invoice_id), 1);
 
     assert!(client.release_to_pool(&invoice_id, &second));
     assert_eq!(client.get_locked(&invoice_id), original - first - second);
+    assert_eq!(client.get_release_sequence(&invoice_id), 2);
 
     let history_before_final = client.get_history(&invoice_id);
     assert_eq!(history_before_final.len(), 3);
@@ -1340,6 +1347,7 @@ fn test_repeated_partial_releases_converge_and_preserve_history_order() {
 
     assert!(client.release_to_pool(&invoice_id, &final_release));
     assert_eq!(client.get_locked(&invoice_id), 0);
+    assert_eq!(client.get_release_sequence(&invoice_id), 3);
 
     let history = client.get_history(&invoice_id);
     assert_eq!(history.len(), 4);
@@ -1349,6 +1357,9 @@ fn test_repeated_partial_releases_converge_and_preserve_history_order() {
     assert_eq!(history.get(2).unwrap().amount, second);
     assert_eq!(history.get(3).unwrap().action, EscrowAction::ReleasedToPool);
     assert_eq!(history.get(3).unwrap().amount, final_release);
+    assert_eq!(history.get(1).unwrap().sequence, 1);
+    assert_eq!(history.get(2).unwrap().sequence, 2);
+    assert_eq!(history.get(3).unwrap().sequence, 3);
     let released_total = history.get(1).unwrap().amount
         + history.get(2).unwrap().amount
         + history.get(3).unwrap().amount;
@@ -1356,6 +1367,113 @@ fn test_repeated_partial_releases_converge_and_preserve_history_order() {
     assert!(client.try_release_to_pool(&invoice_id, &1).is_err());
     assert_eq!(client.get_locked(&invoice_id), 0);
     assert_eq!(client.get_history(&invoice_id).len(), 4);
+}
+
+#[test]
+fn test_release_sequence_is_unchanged_by_invalid_input_or_missing_authorization() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 82);
+    let amount = 1_000_000_000;
+    client.lock(&invoice_id, &amount, &issuer);
+
+    let history_before = client.get_history(&invoice_id);
+    let events_before = env.events().all().len();
+    assert!(client.try_release_to_pool(&invoice_id, &0).is_err());
+    assert_eq!(client.get_release_sequence(&invoice_id), 0);
+    assert_eq!(client.get_history(&invoice_id), history_before);
+    assert_eq!(env.events().all().len(), events_before);
+
+    env.set_auths(&[]);
+    assert!(client.try_release_to_pool(&invoice_id, &1).is_err());
+    assert_eq!(client.get_release_sequence(&invoice_id), 0);
+    assert_eq!(client.get_history(&invoice_id), history_before);
+    assert_eq!(env.events().all().len(), events_before);
+}
+
+#[test]
+fn test_release_sequence_overflow_is_rejected_without_side_effects() {
+    let (env, client, _admin, pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 83);
+    let amount = 1_000_000_000;
+    client.lock(&invoice_id, &amount, &issuer);
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::ReleaseSequence(invoice_id.clone()), &u64::MAX);
+    });
+
+    let history_before = client.get_history(&invoice_id);
+    let events_before = env.events().all().len();
+    let escrow_balance_before = get_balance(&env, &usdc_id, &client.address);
+    let pool_balance_before = get_balance(&env, &usdc_id, &pool);
+    assert_eq!(
+        client.try_release_to_pool(&invoice_id, &amount),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            crate::EscrowError::MathOverflow as u32,
+        )))
+    );
+
+    assert_eq!(client.get_release_sequence(&invoice_id), u64::MAX);
+    assert_eq!(client.get_history(&invoice_id), history_before);
+    assert_eq!(env.events().all().len(), events_before);
+    assert_eq!(
+        get_balance(&env, &usdc_id, &client.address),
+        escrow_balance_before
+    );
+    assert_eq!(get_balance(&env, &usdc_id, &pool), pool_balance_before);
+    assert_eq!(client.get_locked(&invoice_id), amount);
+}
+
+#[test]
+fn test_release_sequence_does_not_advance_on_replayed_release() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 84);
+    let amount = 1_000_000_000;
+    client.lock(&invoice_id, &amount, &issuer);
+    assert!(client.release_to_pool(&invoice_id, &amount));
+
+    let history_after_success = client.get_history(&invoice_id);
+    let events_after_success = env.events().all().len();
+    assert_eq!(client.get_release_sequence(&invoice_id), 1);
+    assert!(client.try_release_to_pool(&invoice_id, &amount).is_err());
+    assert_eq!(client.get_release_sequence(&invoice_id), 1);
+    assert_eq!(client.get_history(&invoice_id), history_after_success);
+    assert_eq!(env.events().all().len(), events_after_success);
+}
+
+#[test]
+fn test_legacy_history_decodes_and_new_release_records_sequence() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 85);
+    let mut legacy_history = Vec::new(&env);
+    legacy_history.push_back(LegacyEscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::ReleasedToPool,
+        amount: 5,
+        timestamp: 10,
+        caller: None,
+    });
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::History(invoice_id.clone()), &legacy_history);
+    });
+
+    let history = client.get_history(&invoice_id);
+    assert_eq!(history.len(), 1);
+    assert_eq!(history.get(0).unwrap().sequence, 0);
+
+    client.lock(&invoice_id, &100, &issuer);
+    assert!(client.release_to_issuer(&invoice_id, &issuer));
+    let history = client.get_history(&invoice_id);
+    assert_eq!(history.len(), 3);
+    assert_eq!(history.get(0).unwrap().amount, 5);
+    assert_eq!(history.get(0).unwrap().sequence, 0);
+    assert_eq!(
+        history.get(2).unwrap().action,
+        EscrowAction::ReleasedToIssuer
+    );
+    assert_eq!(history.get(2).unwrap().sequence, 1);
 }
 
 // #1006: `release_to_pool` transfers before mutating custody state, so a
@@ -1532,14 +1650,19 @@ fn test_handle_default_invoked_by_admin_succeeds() {
 
     let locked = client.get_locked(&invoice_id);
     assert_eq!(locked, 0);
-    assert_last_event_four(
+    assert_last_event_four::<
+        soroban_sdk::BytesN<32>,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+    >(
         &env,
         &events_after_call,
         "default_resolved",
         invoice_id.clone(),
         _pool,
         admin,
-        (amount, 60u64),
+        (amount, 1),
     );
 }
 
@@ -1559,14 +1682,19 @@ fn test_handle_default_admin_can_trigger() {
     let locked = client.get_locked(&invoice_id);
     assert_eq!(locked, 0);
     // Funds are always returned to the pool address regardless of who triggered
-    assert_last_event_four(
+    assert_last_event_four::<
+        soroban_sdk::BytesN<32>,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+    >(
         &env,
         &events_after_call,
         "default_resolved",
         invoice_id.clone(),
         pool,
         admin,
-        (amount, 60u64),
+        (amount, 1),
     );
 }
 
@@ -1687,6 +1815,7 @@ fn test_history_page_caps_large_histories_and_keeps_append_order() {
             amount: 1,
             timestamp,
             caller: None,
+            sequence: 0,
         });
     }
     env.as_contract(&client.address, || {
@@ -1764,14 +1893,19 @@ fn test_handle_default_second_call_returns_false_without_side_effects() {
     assert!(result1);
     let events_after_call = env.events().all();
     assert_eq!(client.get_locked(&invoice_id), 0);
-    assert_last_event_four(
+    assert_last_event_four::<
+        soroban_sdk::BytesN<32>,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+    >(
         &env,
         &events_after_call,
         "default_resolved",
         invoice_id.clone(),
         pool.clone(),
         pool.clone(),
-        (amount, 60u64),
+        (amount, 1),
     );
 
     // Second call: should return false with no side effects
@@ -1907,9 +2041,9 @@ fn test_handle_default_event_includes_caller() {
     assert_eq!(topic1, invoice_id);
     assert_eq!(topic2, pool);
     assert_eq!(topic3, admin);
-    let (emitted_amount, lock_age): (u128, u64) = <(u128, u64)>::try_from_val(&env, &data).unwrap();
+    let (emitted_amount, sequence): (u128, u64) = <(u128, u64)>::try_from_val(&env, &data).unwrap();
     assert_eq!(emitted_amount, amount);
-    assert_eq!(lock_age, 60);
+    assert_eq!(sequence, 1);
 
     // Verify caller is also recorded in history
     let history = client.get_history(&invoice_id);
@@ -2290,6 +2424,7 @@ fn test_total_returned_to_pool_overflow_panics() {
         amount: u128::MAX,
         timestamp: 1,
         caller: None,
+        sequence: 1,
     });
     history.push_back(EscrowEvent {
         invoice_id: invoice_id.clone(),
@@ -2297,6 +2432,7 @@ fn test_total_returned_to_pool_overflow_panics() {
         amount: 1,
         timestamp: 2,
         caller: Some(issuer),
+        sequence: 1,
     });
     env.as_contract(&client.address, || {
         env.storage()
@@ -2434,7 +2570,7 @@ fn test_get_history_returns_action_log() {
         "released_to_issuer",
         invoice_id.clone(),
         issuer,
-        amount,
+        (amount, 1),
     );
 }
 
@@ -3042,7 +3178,10 @@ fn test_release_after_timeout_returns_funds_to_pool() {
         .expect("expected timeout_released event");
     let name: Symbol = Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap();
     assert_eq!(name, Symbol::new(&env, "timeout_released"));
-    assert_eq!(u128::try_from_val(&env, &data).unwrap(), amount);
+    assert_eq!(
+        <(u128, u64)>::try_from_val(&env, &data).unwrap(),
+        (amount, 1)
+    );
 }
 
 #[test]
@@ -3798,14 +3937,19 @@ fn test_default_resolved_emits_elapsed_lock_age() {
     assert!(client.handle_default(&invoice_id, &admin));
 
     let events = env.events().all();
-    assert_last_event_four(
+    assert_last_event_four::<
+        soroban_sdk::BytesN<32>,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+    >(
         &env,
         &events,
         "default_resolved",
         invoice_id.clone(),
         pool.clone(),
         admin.clone(),
-        (amount, 3600u64),
+        (amount, 1u64),
     );
 }
 
@@ -3843,14 +3987,19 @@ fn test_default_resolved_failed_attempts_produce_no_event() {
     env.ledger().set_timestamp(160);
     assert!(client.handle_default(&invoice_id, &pool));
     let events_after_success = env.events().all();
-    assert_last_event_four(
+    assert_last_event_four::<
+        soroban_sdk::BytesN<32>,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+        soroban_sdk::Address,
+    >(
         &env,
         &events_after_success,
         "default_resolved",
         invoice_id.clone(),
         pool.clone(),
         pool.clone(),
-        (amount, 60u64),
+        (amount, 1u64),
     );
 
     // 6. Idempotent second call on now-consumed record -> returns false, produces no event
@@ -4131,4 +4280,207 @@ fn test_custody_coverage_counts_unsolicited_transfers_as_cover() {
     assert_eq!(coverage.tracked_amount, amount);
     assert_eq!(coverage.token_balance, amount as i128 + 1);
     assert!(coverage.can_release);
+}
+
+// ---- #1201: unexpected-token recovery ----
+
+/// The `soroban_sdk::Error` a typed contract error surfaces as through `try_*`.
+fn escrow_error(code: crate::EscrowError) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(code as u32)
+}
+
+/// Registers a stray (non-funding) token and credits `holder` with `amount`.
+fn register_stray_token(env: &Env, holder: &Address, amount: i128) -> Address {
+    let token = env.register(MockToken, ());
+    env.as_contract(&token, || {
+        env.storage()
+            .persistent()
+            .set(&BalanceKey(holder.clone()), &amount);
+    });
+    token
+}
+
+/// Success path: the admin sweeps part of a stray token to the recipient, the
+/// escrow keeps the remainder, and one audit event names admin, token,
+/// recipient and amount.
+#[test]
+fn test_recover_token_sends_stray_token_and_emits_audit_event() {
+    let (env, client, admin, _pool, _issuer, _usdc_id) = setup();
+    let stray = register_stray_token(&env, &client.address, 5_000_000);
+    let to = env.register(MockCaller, ());
+
+    assert!(client.recover_token(&stray, &to, &2_000_000u128));
+    let events = env.events().all();
+
+    // Verify token_recovered event: topics are (Symbol, admin, token, to), data is amount
+    let (_, topics, data) = events.last().expect("expected at least one event");
+    let topic0: Symbol = Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap();
+    let topic1: Address = Address::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let topic2: Address = Address::try_from_val(&env, &topics.get(2).unwrap()).unwrap();
+    let topic3: Address = Address::try_from_val(&env, &topics.get(3).unwrap()).unwrap();
+    let actual_amount: u128 = u128::try_from_val(&env, &data).unwrap();
+
+    assert_eq!(topic0, Symbol::new(&env, "token_recovered"));
+    assert_eq!(topic1, admin);
+    assert_eq!(topic2, stray.clone());
+    assert_eq!(topic3, to.clone());
+    assert_eq!(actual_amount, 2_000_000u128);
+    assert_eq!(get_balance(&env, &stray, &to), 2_000_000);
+    assert_eq!(get_balance(&env, &stray, &client.address), 3_000_000);
+}
+
+/// The funding asset backs every active lock, so it is rejected outright:
+/// the lock, the escrow's USDC balance and the history stay exactly as they
+/// were, whatever amount is requested.
+#[test]
+fn test_recover_token_rejects_funding_asset_and_leaves_locks_untouched() {
+    let (env, client, _admin, _pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 1201);
+    let amount: u128 = 1_000_000_000;
+    client.lock(&invoice_id, &amount, &issuer);
+    let to = env.register(MockCaller, ());
+    let escrow_balance = get_balance(&env, &usdc_id, &client.address);
+    let history_before = client.get_history(&invoice_id);
+
+    for requested in [1u128, amount / 2, amount] {
+        assert_eq!(
+            client.try_recover_token(&usdc_id, &to, &requested),
+            Err(Ok(escrow_error(crate::EscrowError::InvalidToken)))
+        );
+    }
+
+    assert_eq!(client.get_locked(&invoice_id), amount);
+    assert_eq!(get_balance(&env, &usdc_id, &client.address), escrow_balance);
+    assert_eq!(get_balance(&env, &usdc_id, &to), 0);
+    assert_eq!(client.get_history(&invoice_id), history_before);
+}
+
+/// Recovering an unrelated token while a lock is active reads and writes no
+/// lock state: record, locked amount, ledger and history are unchanged.
+#[test]
+fn test_recover_token_does_not_touch_active_lock() {
+    let (env, client, _admin, _pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 1202);
+    let amount: u128 = 1_000_000_000;
+    client.lock(&invoice_id, &amount, &issuer);
+    let stray = register_stray_token(&env, &client.address, 7_000_000);
+    let to = env.register(MockCaller, ());
+    let record_before = alloc::format!("{:?}", client.get_lock_record(&invoice_id));
+    let ledger_before = client.get_locked_ledger(&invoice_id);
+    let history_before = client.get_history(&invoice_id);
+    let usdc_before = get_balance(&env, &usdc_id, &client.address);
+
+    client.recover_token(&stray, &to, &7_000_000u128);
+
+    assert_eq!(
+        alloc::format!("{:?}", client.get_lock_record(&invoice_id)),
+        record_before
+    );
+    assert_eq!(client.get_locked(&invoice_id), amount);
+    assert_eq!(client.get_locked_ledger(&invoice_id), ledger_before);
+    assert_eq!(client.get_history(&invoice_id), history_before);
+    assert_eq!(get_balance(&env, &usdc_id, &client.address), usdc_before);
+    assert_eq!(get_balance(&env, &stray, &client.address), 0);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth")]
+fn test_recover_token_requires_admin_auth() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup_without_auths();
+    let stray = register_stray_token(&env, &client.address, 1_000);
+    let to = env.register(MockCaller, ());
+    client.recover_token(&stray, &to, &1_000u128);
+}
+
+/// A non-admin signer cannot recover, and nothing moves.
+#[test]
+fn test_recover_token_rejects_non_admin_signer() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let stray = register_stray_token(&env, &client.address, 1_000);
+    let to = env.register(MockCaller, ());
+    let non_admin = env.register(MockCaller, ());
+
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &non_admin,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "recover_token",
+            args: (stray.clone(), to.clone(), 1_000u128).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(client.try_recover_token(&stray, &to, &1_000u128).is_err());
+    assert_eq!(get_balance(&env, &stray, &client.address), 1_000);
+    assert_eq!(get_balance(&env, &stray, &to), 0);
+}
+
+/// Invalid input: zero and above-`i128::MAX` amounts are `InvalidAmount`.
+#[test]
+fn test_recover_token_rejects_invalid_amounts() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let stray = register_stray_token(&env, &client.address, 1_000);
+    let to = env.register(MockCaller, ());
+
+    assert_eq!(
+        client.try_recover_token(&stray, &to, &0u128),
+        Err(Ok(escrow_error(crate::EscrowError::InvalidAmount)))
+    );
+    assert_eq!(
+        client.try_recover_token(&stray, &to, &(i128::MAX as u128 + 1)),
+        Err(Ok(escrow_error(crate::EscrowError::InvalidAmount)))
+    );
+    assert_eq!(get_balance(&env, &stray, &client.address), 1_000);
+}
+
+/// Invalid input: the escrow cannot be its own recovery recipient.
+#[test]
+fn test_recover_token_rejects_escrow_as_recipient() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let stray = register_stray_token(&env, &client.address, 1_000);
+
+    assert_eq!(
+        client.try_recover_token(&stray, &client.address, &1_000u128),
+        Err(Ok(escrow_error(crate::EscrowError::InvalidRecipient)))
+    );
+}
+
+/// The emergency pause blocks recovery, and it works again after unpause.
+#[test]
+fn test_recover_token_blocked_while_paused() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let stray = register_stray_token(&env, &client.address, 1_000);
+    let to = env.register(MockCaller, ());
+
+    client.pause();
+    assert!(client.try_recover_token(&stray, &to, &1_000u128).is_err());
+    assert_eq!(get_balance(&env, &stray, &to), 0);
+
+    client.unpause();
+    assert!(client.recover_token(&stray, &to, &1_000u128));
+    assert_eq!(get_balance(&env, &stray, &to), 1_000);
+}
+
+/// Boundary and idempotency: the full stray balance can be recovered exactly
+/// once; asking for more than is left reverts with no balance change.
+#[test]
+fn test_recover_token_boundary_full_balance_then_overdraw_reverts() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let strict_token = env.register(strict::StrictMockToken, ());
+    env.as_contract(&strict_token, || {
+        env.storage()
+            .persistent()
+            .set(&BalanceKey(client.address.clone()), &3_000i128);
+    });
+    let to = env.register(MockCaller, ());
+    let token_client = strict::StrictMockTokenClient::new(&env, &strict_token);
+
+    assert!(client.recover_token(&strict_token, &to, &3_000u128));
+    assert_eq!(token_client.balance(&client.address), 0);
+    assert_eq!(token_client.balance(&to), 3_000);
+
+    assert!(client
+        .try_recover_token(&strict_token, &to, &1u128)
+        .is_err());
+    assert_eq!(token_client.balance(&client.address), 0);
+    assert_eq!(token_client.balance(&to), 3_000);
 }
