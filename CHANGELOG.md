@@ -67,6 +67,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   history events recorded for an invoice (`u32`) or `0` when absent. Preserves
   access after active lock removal and enables planning paginated reads
   without loading full history vectors into memory (#1195)
+- `escrow`: admin-only `recover_token(token, to, amount)` for tokens sent to
+  the escrow by mistake. The configured funding asset is rejected with the new
+  `EscrowError::InvalidToken` (code 13), so active lock collateral is never
+  touched; zero or oversized amounts, the escrow as recipient, a non-admin
+  signer and the emergency pause are also rejected. Each recovery emits a
+  `token_recovered` audit event with the admin, token, recipient and amount
+  (#1201)
+- `tooling`: storage migration fixture (`tests/migration`,
+  `scripts/migration_fixture.sh`, CI job `storage migration fixture`). It
+  deploys the baseline Wasm, writes registry, invoice, escrow and pool state,
+  upgrades every contract to the candidate Wasm, and verifies the reads still
+  decode and stay writable, plus non-admin and unknown-hash rejection and
+  upgrade idempotency. Procedure documented in `DEPLOYMENT.md` (#1207)
 - `escrow`: `get_release_authorization(caller)` view, returning a
   `ReleaseAuthorization` that reports which escrow write entry points
   (`lock`, `release_to_issuer`, `release_to_pool`, `handle_default`,
@@ -113,6 +126,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   minimum discount, minimum initial deposit, batch size cap) in one read-only
   call. Unset policy keys report the same defaults the write paths use, and
   storage is unchanged (#1188)
+- `pool`: admin-settable per-invoice exposure limit for newly funded invoices.
+  `set_max_invoice_exposure(max_bps)` (stored admin only, max `10_000` bps,
+  emits `max_invoice_exposure_updated(old, new)`) and
+  `get_max_invoice_exposure_bps()`, stored as `DataKey::MaxInvoiceExposureBps`.
+  `fund_invoice` and `batch_fund_invoice` reject an invoice whose
+  `funded_amount` exceeds `total_deposits * max_bps / 10_000` with the new
+  `PoolError::InvoiceExposureLimitExceeded` (#31); an invoice exactly at the
+  limit is accepted. The default `0` means unrestricted, and already-funded
+  invoices remain valid (#1180)
 - `pool`: admin-settable maximum time to maturity for newly funded invoices.
   `set_max_time_to_maturity(max_seconds)` (stored admin only, emits
   `max_maturity_updated(old, new)`) and `get_max_time_to_maturity()`, stored

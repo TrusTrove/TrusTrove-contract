@@ -244,6 +244,7 @@ let status = if !profile_exists {
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
 | `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
+| `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -253,9 +254,15 @@ let status = if !profile_exists {
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `Invoice(BytesN<32>)` | `Invoice` | Full invoice record keyed by SHA-256 invoice ID. Never deleted; `exists(invoice_id)` checks its presence without reading, writing or TTL-bumping it |
-| `IssuerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the issuer's delivery confirmation, exposed by `get_issuer_confirmed_at` (issue #1137). Stored separately from the `Invoice` record so already-stored invoices keep decoding unchanged |
-| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash attached after shipment by the buyer or issuer, exposed by `get_delivery_evidence` (issue #1162). Only the hash is stored; documents stay off-chain |
+| `Invoice(BytesN<32>)` | `Invoice` | Full invoice record keyed by SHA-256 invoice ID |
+| `StatusRevision(BytesN<32>)` | `u64` | Per-invoice lifecycle revision; absent values read as `0` | Each successful status transition |
+| `BuyerListingAcknowledgement(BytesN<32>)` | `bool` | Buyer acknowledgement marker for pre-listing consent | `acknowledge_listing()` |
+
+Status revision and acknowledgement metadata are stored separately from
+`Invoice`, so adding them does not alter the serialized invoice layout or
+prevent older invoice records from decoding. The acknowledgement gate is
+disabled by default; disabling it permits all otherwise-valid created invoices
+to be listed, including invoices created before the setting was introduced.
 
 #### Supported Asset Allow-List
 
@@ -513,6 +520,7 @@ The `History` vector entries are never removed — they form an append-only log 
 | `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | `initialize()` |
 | `MinDiscountBps` | `u32` | Admin-settable minimum invoice discount (yield floor, in bps) enforced by `fund_invoice`; max 5000 bps, `0` disables the check (issue #829) | `initialize() = 0` |
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
+| `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
 
 ### Persistent Storage
 
@@ -642,6 +650,25 @@ unchanged, and an `upgraded` event carrying the new Wasm hash is emitted. Calls
 from any address other than the stored admin fail authorization. Protect the admin
 with a multisig as described in [DEPLOYMENT.md](../DEPLOYMENT.md). See that
 document for the redeployment rollback procedure.
+
+### Storage compatibility check (issue #1207)
+
+Before every upgrade, prove that state written by the Wasm currently on-chain
+still decodes under the new Wasm. `scripts/migration_fixture.sh` builds the
+baseline and candidate contracts, writes representative registry, invoice,
+escrow and pool state through the baseline, upgrades each contract with
+`upgrade`, and asserts that every read returns the same decoded value and that
+the upgraded contracts still accept writes. See "Pre-upgrade storage migration
+check" in [DEPLOYMENT.md](../DEPLOYMENT.md).
+
+### Escrow token recovery (issue #1201)
+
+`recover_token(token, to, amount)` lets the admin move a token that was sent to
+the escrow by mistake. It reads only the `Admin` and `UsdcAsset` instance keys
+and never reads or writes `Locked`, `LockedLedger`, `History` or
+`IssuerReleased` entries. The funding asset (`UsdcAsset`) is rejected with
+`InvalidToken`, because every active lock is collateral in that asset. No new
+storage key was added, so existing entries decode unchanged.
 
 ### Construction vs. upgrade (issue #827)
 
