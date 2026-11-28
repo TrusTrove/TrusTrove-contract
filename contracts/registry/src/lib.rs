@@ -1,7 +1,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, Address, BytesN, Env, Map, String, Vec,
+    contract, contractimpl, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env, Map, String,
+    Vec,
 };
 use trusttrove_pause::{require_not_paused, set_paused};
 
@@ -574,6 +575,50 @@ impl RegistryContract {
         profile.metadata.len()
     }
 
+    /// Returns a deterministic SHA-256 digest of the canonical key/value
+    /// encoding of `address`'s profile metadata.
+    ///
+    /// Clients can compute the same digest locally to verify whether their
+    /// off-chain metadata copy matches the on-chain record without fetching
+    /// the full map.
+    ///
+    /// # Canonical Encoding
+    /// The preimage is encoded as:
+    /// 1. `count`: 4-byte big-endian `u32` number of entries.
+    /// 2. For each `(key, value)` pair in ascending key order (the canonical
+    ///    iteration order of Soroban `Map<String, String>`): `key.to_xdr(env)`
+    ///    followed by `value.to_xdr(env)`.
+    ///
+    /// Because entries are ordered by key and each string is length-prefixed
+    /// by XDR, map insertion order does not affect the digest and distinct
+    /// key/value splits cannot collide.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    /// * `RegistryError::NotFound` if no profile exists for `address`.
+    pub fn get_profile_metadata_hash(env: Env, address: Address) -> BytesN<32> {
+        Self::require_initialized(&env);
+        let key = DataKey::Profile(address);
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::extend_instance_ttl(&env);
+
+        let mut payload = Bytes::new(&env);
+        payload.extend_from_array(&profile.metadata.len().to_be_bytes());
+        for (k, v) in profile.metadata.iter() {
+            payload.append(&k.to_xdr(&env));
+            payload.append(&v.to_xdr(&env));
+        }
+        env.crypto().sha256(&payload).into()
+    }
+
     /// Retrieves a registered profile by address.
     ///
     /// Reads the profile entry from persistent storage, extends its TTL using
@@ -1002,6 +1047,53 @@ impl RegistryContract {
         Self::bump_profile_version(&env, &address);
         Self::extend_instance_ttl(&env);
         true
+    }
+
+    /// Revokes `address` and records an operator-supplied `reason_hash` (#1118).
+    ///
+    /// Preserves all existing `revoke` verification semantics and storage
+    /// layout: `Profile` is unchanged, while `reason_hash` (e.g. a SHA-256
+    /// digest of off-chain evidence) is stored under
+    /// `DataKey::RevocationReasonHash(address)` so no personal information is
+    /// placed on chain.
+    ///
+    /// Emits `address_revoked(address)` (when transitioning from non-revoked)
+    /// and `revocation_reason_recorded(address, reason_hash)`.
+    ///
+    /// # Auth
+    /// * Requires admin authorization (`DataKey::Admin`) and unfrozen admin.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if `address` is not registered.
+    pub fn revoke_with_reason(env: Env, address: Address, reason_hash: BytesN<32>) -> bool {
+        Self::revoke(env.clone(), address.clone());
+        let reason_key = DataKey::RevocationReasonHash(address.clone());
+        env.storage().persistent().set(&reason_key, &reason_hash);
+        env.storage()
+            .persistent()
+            .extend_ttl(&reason_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        events::revocation_reason_recorded(&env, &address, &reason_hash);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns the operator-supplied revocation reason hash for `address`, if
+    /// one was recorded via `revoke_with_reason`.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    pub fn get_revocation_reason_hash(env: Env, address: Address) -> Option<BytesN<32>> {
+        Self::require_initialized(&env);
+        let reason_key = DataKey::RevocationReasonHash(address);
+        let result: Option<BytesN<32>> = env.storage().persistent().get(&reason_key);
+        if result.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&reason_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+        Self::extend_instance_ttl(&env);
+        result
     }
 
     /// Reinstates verification for a previously revoked profile.
