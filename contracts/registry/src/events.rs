@@ -39,7 +39,10 @@ pub fn revocation_reason_recorded(
     reason_hash: &soroban_sdk::BytesN<32>,
 ) {
     env.events().publish(
-        (Symbol::new(env, "revocation_reason_recorded"), address.clone()),
+        (
+            Symbol::new(env, "revocation_reason_recorded"),
+            address.clone(),
+        ),
         reason_hash.clone(),
     );
 }
