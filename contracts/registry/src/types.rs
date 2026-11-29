@@ -141,6 +141,13 @@ pub enum DataKey {
     /// Stored separately from [`Profile`] so existing profile storage
     /// decoding is preserved and no personal information is placed on chain.
     RevocationReasonHash(Address),
+    /// Ledger timestamp of the most recent verification-status change (#1117).
+    /// Stored separately from [`Profile`] so existing profile storage decoding
+    /// is preserved.
+    ///
+    /// Keep this variant last so the serialized discriminants of existing
+    /// storage keys remain unchanged.
+    VerificationChangedAt(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).
