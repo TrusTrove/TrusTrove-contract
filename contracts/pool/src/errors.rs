@@ -76,5 +76,5 @@ pub enum PoolError {
     /// `set_max_invoice_exposure`) as a percentage of `TotalDeposits`. Only
     /// checked when an invoice is newly funded, and never while the limit is
     /// at its default of `0` (unrestricted) (issue #1180).
-    InvoiceExposureLimitExceeded = 31,
+    InvoiceExposureLimitExceeded = 33,
 }
