@@ -81,6 +81,7 @@ get_profile(address) → Profile
 has_profile(address) → bool                         ← true regardless of verification status
 get_profile_count(role) → u32                    ← issuers/buyers registered, O(1)
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
+get_verification_status_batch(addresses) → Vec<VerificationStatus> ← ordered results, max 50
 revoke(address) → bool
 get_profile_version(address) → u64               ← per-profile update sequence number
 propose_admin(new_admin, delay) → u64            ← delayed admin change, delay ≥ 1 day
@@ -125,6 +126,11 @@ then page through `list_profiles(role, start, limit)` with `limit ≤ 50`
 are never indexed twice, pages are contiguous and non-overlapping, and revoked
 profiles remain enumerated (revocation flips verification, it does not
 deregister the profile).
+
+Dashboards can request statuses for up to 50 addresses in one
+`get_verification_status_batch(addresses)` call. Results have one-to-one
+correspondence with the input order, and missing profiles are reported as
+`Unregistered` without aborting the batch (`BatchSizeExceeded` above the cap).
 
 **Revocation is prospective, not retroactive.** `is_verified()` is re-checked
 at every point where new business gets committed — `invoice.create()`,
@@ -416,11 +422,13 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
 | Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
+| Registry | `get_profile_schema_version` | `get_profile_schema_version(address: Address) -> u32` |
 | Registry | `has_profile` | `has_profile(address: Address) -> bool` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
 | Registry | `get_verification_changed_at` | `get_verification_changed_at(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
+| Registry | `get_verification_status_batch` | `get_verification_status_batch(addresses: Vec<Address>) -> Vec<VerificationStatus>` |
 | Registry | `get_role` | `get_role(address: Address) -> Option<Role>` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
@@ -638,7 +646,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 233 public entry points across five deployable contracts.**
+**Total: 235 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

@@ -144,10 +144,14 @@ pub enum DataKey {
     /// Ledger timestamp of the most recent verification-status change (#1117).
     /// Stored separately from [`Profile`] so existing profile storage decoding
     /// is preserved.
+    VerificationChangedAt(Address),
+    /// Schema version for a profile (#1121). Missing entries on existing
+    /// profiles are interpreted as version 1 to preserve their original
+    /// encoding.
     ///
     /// Keep this variant last so the serialized discriminants of existing
     /// storage keys remain unchanged.
-    VerificationChangedAt(Address),
+    ProfileSchemaVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).
