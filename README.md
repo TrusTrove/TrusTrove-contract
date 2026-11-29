@@ -417,6 +417,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `update_metadata` | `update_metadata(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
+| Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
@@ -425,6 +426,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
+| Registry | `revoke_with_reason` | `revoke_with_reason(address: Address, reason_hash: BytesN<32>) -> bool` |
+| Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
@@ -641,6 +644,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 **Total: 222 public entry points across five deployable contracts.**
 **Total: 223 public entry points across five deployable contracts.**
 **Total: 228 public entry points across five deployable contracts.**
+**Total: 231 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
