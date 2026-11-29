@@ -141,6 +141,13 @@ pub enum DataKey {
     /// Stored separately from [`Profile`] so existing profile storage
     /// decoding is preserved and no personal information is placed on chain.
     RevocationReasonHash(Address),
+    /// Schema version for a profile (#1121). Missing entries on existing
+    /// profiles are interpreted as version 1 to preserve their original
+    /// encoding.
+    ///
+    /// Keep this variant last so the serialized discriminants of existing
+    /// storage keys remain unchanged.
+    ProfileSchemaVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).
