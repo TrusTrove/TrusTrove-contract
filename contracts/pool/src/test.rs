@@ -9848,6 +9848,8 @@ fn test_withdrawals_and_repayments_allowed_at_deposit_cap() {
     let shares = te.pool.get_lp_position(&te.lp).shares;
     assert!(te.pool.withdraw(&te.lp, &shares) > 0);
     assert_eq!(te.pool.get_stats().total_deposits, 0);
+}
+
 // ---------------------------------------------------------------------------
 //  ISSUE #1180: ADMIN-SETTABLE PER-INVOICE EXPOSURE LIMIT
 // ---------------------------------------------------------------------------
