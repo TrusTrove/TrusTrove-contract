@@ -134,28 +134,27 @@ pub enum DataKey {
     AssetMetadata(Address),
     MaxInvoiceLifetime,
     CreatedAtIndexEntry(u32),
-    // Ledger timestamp at which the issuer's delivery confirmation was
-    // recorded (issue #1160). Written at most once per party by
-    // `confirm_delivery` and read by `get_lifecycle_timestamps`. Kept as a
-    // separate entry rather than an `Invoice` field so the existing `Invoice`
-    // encoding — and every already-deployed record — stays byte-for-byte
-    // unchanged. Appended after every existing variant so already-deployed
-    // key discriminants stay stable.
+    // Per-invoice status revision and optional pre-listing buyer acknowledgement.
+    // Appended to preserve the discriminants of all existing storage keys.
+    StatusRevision(BytesN<32>),
+    BuyerListingAcknowledgement(BytesN<32>),
+    BuyerAcknowledgementRequired,
+    /// Confirmation that the issuer has delivered the goods/services.
+    /// Used with `issuer_confirmed` to advance the invoice to `Confirmed` status.
     IssuerConfirmedAt(BytesN<32>),
-    // Ledger timestamp at which the buyer's delivery confirmation was
-    // recorded (issue #1160). Mirrors `IssuerConfirmedAt`.
+    /// Confirmation that the buyer has received/accepted the goods/services.
+    /// Used with `issuer_confirmed` to advance the invoice to `Confirmed` status.
     BuyerConfirmedAt(BytesN<32>),
+    /// Proof-of-delivery evidence hash recorded for this invoice. The inner
+    /// `BytesN<32>` is the invoice ID. Value type: `BytesN<32>` (the evidence
+    /// hash), read with `get_delivery_evidence`.
+    DeliveryEvidence(BytesN<32>),
     // Optional buyer purchase-order hash, stored separately so existing
     // Invoice records keep their serialized shape.
     PurchaseOrderHash(BytesN<32>),
     // O(1) buyer-index position marker. Added separately from the legacy
     // boolean membership marker to preserve its stored value type.
     BuyerIndexPosition(Address, u64),
-    // 32-byte proof-of-delivery evidence hash attached by the buyer or issuer
-    // after shipment, keyed by invoice id (issue #1162). Only the hash is
-    // stored; the underlying documents stay off-chain. Appended after every
-    // existing variant so already-deployed key discriminants stay stable.
-    DeliveryEvidence(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
