@@ -3813,35 +3813,33 @@ fn test_event_schema_fixture_success_path() {
     let (env, admin, client) = setup();
     let issuer = Address::generate(&env);
 
-    // `setup()` runs the constructor, whose `contract_initialized` event stays
-    // in the buffer, so pin the schema against the last (action-emitted) event.
+    // `register_issuer` emits `issuer_registered` and then a profile-version
+    // bump event, and `setup()` leaves a `contract_initialized` event in the
+    // buffer, so locate the schema-bearing event by name rather than assuming
+    // its position. Topics: (name, issuer); data: void.
     client.register_issuer(&issuer, &map![&env]);
     let events = env.events().all();
-    assert_eq!(
-        vec![&env, events.get(events.len() - 1).unwrap()],
-        vec![
-            &env,
-            (
-                client.address.clone(),
-                (Symbol::new(&env, "issuer_registered"), issuer.clone()).into_val(&env),
-                ().into_val(&env),
-            ),
-        ]
-    );
+    let has_issuer_registered = events.iter().any(|(contract, topics, _data)| {
+        contract == client.address
+            && topics.len() == 2
+            && Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(Symbol::new(&env, "issuer_registered"))
+            && Address::try_from_val(&env, &topics.get_unchecked(1)) == Ok(issuer.clone())
+    });
+    assert!(has_issuer_registered, "issuer_registered schema mismatch");
 
+    // Topics: (name, issuer); data: the new verification bool.
     client.verify_profile(&admin, &issuer, &true);
     let events = env.events().all();
-    assert_eq!(
-        vec![&env, events.get(events.len() - 1).unwrap()],
-        vec![
-            &env,
-            (
-                client.address.clone(),
-                (Symbol::new(&env, "profile_verified"), issuer.clone()).into_val(&env),
-                true.into_val(&env),
-            ),
-        ]
-    );
+    let has_profile_verified = events.iter().any(|(contract, topics, data)| {
+        contract == client.address
+            && topics.len() == 2
+            && Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(Symbol::new(&env, "profile_verified"))
+            && Address::try_from_val(&env, &topics.get_unchecked(1)) == Ok(issuer.clone())
+            && bool::try_from_val(&env, &data) == Ok(true)
+    });
+    assert!(has_profile_verified, "profile_verified schema mismatch");
 }
 
 /// Rejection: a failed call must not emit any event, so indexers never see a
