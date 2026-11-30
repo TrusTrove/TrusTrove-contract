@@ -3813,32 +3813,28 @@ fn test_event_schema_fixture_success_path() {
     let (env, admin, client) = setup();
     let issuer = Address::generate(&env);
 
+    // `setup()` runs the constructor, whose `contract_initialized` event stays
+    // in the buffer, so pin the schema against the last (action-emitted) event.
     client.register_issuer(&issuer, &map![&env]);
     let events = env.events().all();
     assert_eq!(
-        events,
-        vec![
-            &env,
-            (
-                client.address.clone(),
-                (Symbol::new(&env, "issuer_registered"), issuer.clone()).into_val(&env),
-                ().into_val(&env),
-            ),
-        ]
+        events.get(events.len() - 1).unwrap(),
+        (
+            client.address.clone(),
+            (Symbol::new(&env, "issuer_registered"), issuer.clone()).into_val(&env),
+            ().into_val(&env),
+        )
     );
 
     client.verify_profile(&admin, &issuer, &true);
     let events = env.events().all();
     assert_eq!(
-        events,
-        vec![
-            &env,
-            (
-                client.address.clone(),
-                (Symbol::new(&env, "profile_verified"), issuer.clone()).into_val(&env),
-                true.into_val(&env),
-            ),
-        ]
+        events.get(events.len() - 1).unwrap(),
+        (
+            client.address.clone(),
+            (Symbol::new(&env, "profile_verified"), issuer.clone()).into_val(&env),
+            true.into_val(&env),
+        )
     );
 }
 
