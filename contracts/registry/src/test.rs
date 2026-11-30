@@ -84,6 +84,54 @@ fn test_is_verified_returns_false_for_unknown() {
 }
 
 #[test]
+fn test_has_profile_for_all_verification_states_without_changing_state() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    assert!(!client.has_profile(&unknown));
+    assert!(!client.has_profile(&unknown));
+    assert_eq!(
+        client.get_verification_status(&unknown),
+        VerificationStatus::Unregistered
+    );
+
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Pending
+    );
+    assert!(client.has_profile(&issuer));
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Pending
+    );
+
+    client.verify_profile(&admin, &issuer, &true);
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Verified
+    );
+
+    client.revoke(&issuer);
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+
+    // Existence checks are public read views and do not require authorization.
+    env.set_auths(&[]);
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+}
+
+#[test]
 fn test_revoke_sets_verified_false() {
     let (env, admin, client) = setup();
     let issuer = Address::generate(&env);
@@ -244,6 +292,11 @@ fn test_reinstate_restores_verified_and_emits_event() {
                 client.address.clone(),
                 (Symbol::new(&env, "address_reinstated"), issuer.clone()).into_val(&env),
                 ().into_val(&env),
+            ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), issuer.clone()).into_val(&env),
+                4u64.into_val(&env),
             ),
         ]
     );
@@ -912,6 +965,11 @@ fn test_update_profile_happy_path() {
                 (Symbol::new(&env, "profile_updated"), issuer.clone()).into_val(&env),
                 ().into_val(&env),
             ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), issuer.clone()).into_val(&env),
+                2u64.into_val(&env),
+            ),
         ]
     );
 }
@@ -1067,6 +1125,11 @@ fn test_register_issuer_then_buyer_panics() {
                 (Symbol::new(&env, "issuer_registered"), issuer.clone()).into_val(&env),
                 ().into_val(&env),
             ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), issuer.clone()).into_val(&env),
+                1u64.into_val(&env),
+            ),
         ]
     );
 
@@ -1163,6 +1226,11 @@ fn test_register_buyer_then_issuer_panics() {
                 client.address.clone(),
                 (Symbol::new(&env, "buyer_registered"), buyer.clone()).into_val(&env),
                 ().into_val(&env),
+            ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), buyer.clone()).into_val(&env),
+                1u64.into_val(&env),
             ),
         ]
     );
@@ -2865,6 +2933,11 @@ fn test_register_issuer_emits_event() {
                 (Symbol::new(&env, "issuer_registered"), issuer.clone()).into_val(&env),
                 ().into_val(&env),
             ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), issuer.clone()).into_val(&env),
+                1u64.into_val(&env),
+            ),
         ]
     );
 }
@@ -2892,6 +2965,11 @@ fn test_register_buyer_emits_event() {
                 client.address.clone(),
                 (Symbol::new(&env, "buyer_registered"), buyer.clone()).into_val(&env),
                 ().into_val(&env),
+            ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), buyer.clone()).into_val(&env),
+                1u64.into_val(&env),
             ),
         ]
     );
@@ -2921,6 +2999,11 @@ fn test_revoke_emits_event() {
                 client.address.clone(),
                 (Symbol::new(&env, "address_revoked"), issuer.clone()).into_val(&env),
                 ().into_val(&env),
+            ),
+            (
+                client.address.clone(),
+                (Symbol::new(&env, "profile_version"), issuer.clone()).into_val(&env),
+                3u64.into_val(&env),
             ),
         ]
     );
@@ -4378,4 +4461,410 @@ fn test_revoke_pending_verified_and_revoked_transitions() {
         VerificationStatus::Revoked
     );
     assert_eq!(revoked_events, 2);
+}
+
+#[test]
+fn test_verified_since_set_on_verify_and_clear_on_revoke() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+
+    env.ledger().with_mut(|l| l.timestamp = 1_000);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verified_since(&issuer), Some(1_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 2_000);
+    assert!(client.revoke(&issuer));
+    assert_eq!(client.get_verified_since(&issuer), None);
+}
+
+#[test]
+fn test_verified_since_reset_on_reinstate() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+
+    env.ledger().with_mut(|l| l.timestamp = 1_000);
+    client.verify_profile(&admin, &issuer, &true);
+    env.ledger().with_mut(|l| l.timestamp = 2_000);
+    client.revoke(&issuer);
+    env.ledger().with_mut(|l| l.timestamp = 3_000);
+    assert!(client.reinstate(&issuer));
+
+    assert_eq!(client.get_verified_since(&issuer), Some(3_000));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Verified
+    );
+}
+
+#[test]
+fn test_verification_changed_at_tracks_transitions_not_registration_edits_or_noops() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(client.get_verification_changed_at(&issuer), None);
+
+    env.ledger().with_mut(|l| l.timestamp = 1_000);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(1_000));
+
+    // Same-state verify calls still emit the existing audit event, but are
+    // not status transitions and must not move this timestamp.
+    env.ledger().with_mut(|l| l.timestamp = 1_500);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(1_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 1_750);
+    assert!(client.update_metadata(&issuer, &map![&env]));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(1_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 2_000);
+    assert!(client.verify_profile(&admin, &issuer, &false));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(2_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 2_500);
+    assert!(client.verify_profile(&admin, &issuer, &false));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(2_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 3_000);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(3_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 4_000);
+    assert!(client.revoke(&issuer));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(4_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 4_500);
+    assert!(client.revoke(&issuer));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(4_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 5_000);
+    assert!(client.reinstate(&issuer));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(5_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 5_500);
+    assert!(client.update_profile(&issuer, &map![&env]));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(5_000));
+}
+
+#[test]
+fn test_verification_changed_at_records_pending_to_revoked_transition() {
+    let (env, _admin, client) = setup();
+    let buyer = Address::generate(&env);
+    client.register_buyer(&buyer, &map![&env]);
+
+    env.ledger().with_mut(|l| l.timestamp = 2_500);
+    assert!(client.revoke(&buyer));
+    assert_eq!(client.get_verification_changed_at(&buyer), Some(2_500));
+}
+
+#[test]
+fn test_verified_since_not_found_panics() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client
+        .try_get_verified_since(&unknown)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
+}
+
+#[test]
+fn test_verification_changed_at_unregistered_returns_not_found() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client
+        .try_get_verification_changed_at(&unknown)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
+}
+
+#[test]
+fn test_remove_metadata_key_success() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let metadata = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Acme")
+        ),
+        (
+            String::from_str(&env, "site"),
+            String::from_str(&env, "example.com")
+        )
+    ];
+    client.register_issuer(&issuer, &metadata);
+
+    assert!(client.remove_metadata_key(&issuer, &String::from_str(&env, "site")));
+    let events = env.events().all();
+    let profile = client.get_profile(&issuer);
+    assert_eq!(profile.metadata.len(), 1);
+    assert!(!profile
+        .metadata
+        .contains_key(String::from_str(&env, "site")));
+    assert!(profile
+        .metadata
+        .contains_key(String::from_str(&env, "name")));
+
+    let mut found = false;
+    for e in events.iter() {
+        let topics: soroban_sdk::Vec<soroban_sdk::Val> = e.1.clone();
+        if topics.len() != 2 {
+            continue;
+        }
+        let name: Result<Symbol, _> = Symbol::try_from_val(&env, &topics.get(0).unwrap());
+        let addr: Result<Address, _> = Address::try_from_val(&env, &topics.get(1).unwrap());
+        let data: Result<String, _> = String::try_from_val(&env, &e.2);
+        if name.ok() == Some(Symbol::new(&env, "metadata_key_removed"))
+            && addr.ok() == Some(issuer.clone())
+            && data.ok() == Some(String::from_str(&env, "site"))
+        {
+            found = true;
+            break;
+        }
+    }
+    assert!(found);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #6)")]
+fn test_remove_metadata_key_missing_key_panics() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.remove_metadata_key(&issuer, &String::from_str(&env, "missing"));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #7)")]
+fn test_remove_metadata_key_unregistered_panics() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    client.remove_metadata_key(&unknown, &String::from_str(&env, "k"));
+}
+
+#[test]
+fn test_get_metadata_key_count_tracks_operations() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(client.get_metadata_key_count(&issuer), 0);
+
+    let m1 = map![
+        &env,
+        (String::from_str(&env, "a"), String::from_str(&env, "1"))
+    ];
+    client.update_metadata(&issuer, &m1);
+    assert_eq!(client.get_metadata_key_count(&issuer), 1);
+
+    let m2 = map![
+        &env,
+        (String::from_str(&env, "a"), String::from_str(&env, "1")),
+        (String::from_str(&env, "b"), String::from_str(&env, "2"))
+    ];
+    client.update_metadata(&issuer, &m2);
+    assert_eq!(client.get_metadata_key_count(&issuer), 2);
+
+    client.remove_metadata_key(&issuer, &String::from_str(&env, "a"));
+    assert_eq!(client.get_metadata_key_count(&issuer), 1);
+}
+
+#[test]
+fn test_get_metadata_key_count_not_found_panics() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client
+        .try_get_metadata_key_count(&unknown)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
+}
+
+#[test]
+fn test_revoke_with_reason_records_hash_and_emits_events() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.verify_profile(&admin, &issuer, &true);
+    assert!(client.is_verified(&issuer));
+    assert_eq!(client.get_revocation_reason_hash(&issuer), None);
+
+    let reason_hash = soroban_sdk::BytesN::from_array(&env, &[0xAB; 32]);
+    assert!(client.revoke_with_reason(&issuer, &reason_hash));
+
+    let events = env.events().all();
+    let has_reason_event = events.iter().any(|(_, topics, data)| {
+        topics.len() == 2
+            && soroban_sdk::Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(soroban_sdk::Symbol::new(&env, "revocation_reason_recorded"))
+            && soroban_sdk::BytesN::<32>::try_from_val(&env, &data) == Ok(reason_hash.clone())
+    });
+    assert!(has_reason_event);
+
+    assert!(!client.is_verified(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+    assert_eq!(
+        client.get_revocation_reason_hash(&issuer),
+        Some(reason_hash.clone())
+    );
+}
+
+#[test]
+#[should_panic]
+fn test_revoke_with_reason_wrong_auth_panics() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(RegistryContract, (&admin,));
+    let client = RegistryContractClient::new(&env, &contract_id);
+
+    let issuer = Address::generate(&env);
+    env.mock_all_auths();
+    client.register_issuer(&issuer, &map![&env]);
+
+    let non_admin = Address::generate(&env);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &non_admin,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "revoke_with_reason",
+            args: (&issuer, soroban_sdk::BytesN::from_array(&env, &[1u8; 32])).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    let reason_hash = soroban_sdk::BytesN::from_array(&env, &[1u8; 32]);
+    client.revoke_with_reason(&issuer, &reason_hash);
+}
+
+#[test]
+fn test_revoke_with_reason_not_found_panics() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let reason_hash = soroban_sdk::BytesN::from_array(&env, &[0xCD; 32]);
+    let err = client
+        .try_revoke_with_reason(&unknown, &reason_hash)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
+}
+
+#[test]
+fn test_revoke_with_reason_idempotent_on_already_revoked() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    assert!(client.revoke(&issuer));
+
+    let reason_hash = soroban_sdk::BytesN::from_array(&env, &[0xEF; 32]);
+    assert!(client.revoke_with_reason(&issuer, &reason_hash));
+    assert_eq!(
+        client.get_revocation_reason_hash(&issuer),
+        Some(reason_hash)
+    );
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+}
+
+#[test]
+fn test_get_profile_metadata_hash_deterministic_and_updates() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+
+    let m1 = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Acme Corp")
+        ),
+        (
+            String::from_str(&env, "country"),
+            String::from_str(&env, "US")
+        ),
+    ];
+    client.register_issuer(&issuer, &m1);
+
+    let hash1 = client.get_profile_metadata_hash(&issuer);
+    // Calling the view repeatedly without state changes is idempotent.
+    assert_eq!(client.get_profile_metadata_hash(&issuer), hash1);
+
+    // Updating metadata changes the digest.
+    let m2 = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Acme Corp")
+        ),
+        (
+            String::from_str(&env, "country"),
+            String::from_str(&env, "CA")
+        ),
+    ];
+    client.update_metadata(&issuer, &m2);
+    let hash2 = client.get_profile_metadata_hash(&issuer);
+    assert_ne!(hash1, hash2);
+}
+
+#[test]
+fn test_get_profile_metadata_hash_order_independent() {
+    let (env, _admin, client) = setup();
+    let issuer_a = Address::generate(&env);
+    let issuer_b = Address::generate(&env);
+
+    let mut m_ab = soroban_sdk::Map::new(&env);
+    m_ab.set(
+        String::from_str(&env, "alpha"),
+        String::from_str(&env, "one"),
+    );
+    m_ab.set(
+        String::from_str(&env, "beta"),
+        String::from_str(&env, "two"),
+    );
+
+    let mut m_ba = soroban_sdk::Map::new(&env);
+    m_ba.set(
+        String::from_str(&env, "beta"),
+        String::from_str(&env, "two"),
+    );
+    m_ba.set(
+        String::from_str(&env, "alpha"),
+        String::from_str(&env, "one"),
+    );
+
+    client.register_issuer(&issuer_a, &m_ab);
+    client.register_issuer(&issuer_b, &m_ba);
+
+    assert_eq!(
+        client.get_profile_metadata_hash(&issuer_a),
+        client.get_profile_metadata_hash(&issuer_b)
+    );
+}
+
+#[test]
+fn test_get_profile_metadata_hash_empty_metadata_boundary() {
+    let (env, _admin, client) = setup();
+    let buyer = Address::generate(&env);
+    let empty: soroban_sdk::Map<String, String> = soroban_sdk::Map::new(&env);
+
+    client.register_buyer(&buyer, &empty);
+    let h1 = client.get_profile_metadata_hash(&buyer);
+    let h2 = client.get_profile_metadata_hash(&buyer);
+    assert_eq!(h1, h2);
+}
+
+#[test]
+fn test_get_profile_metadata_hash_not_found() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client
+        .try_get_profile_metadata_hash(&unknown)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
 }
