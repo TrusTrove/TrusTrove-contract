@@ -1,0 +1,848 @@
+{
+  "escrow": {
+    "contract_initialized": {
+      "params": [
+        "admin:&Address",
+        "pool_contract:&Address",
+        "usdc_asset:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"contract_initialized\"),admin.clone(),pool_contract.clone(),usdc_asset.clone(),),(),"
+      ]
+    },
+    "default_resolved": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "pool:&Address",
+        "caller:&Address",
+        "amount:u128",
+        "sequence:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"default_resolved\"),invoice_id.clone(),pool.clone(),caller.clone(),),(amount,sequence),"
+      ]
+    },
+    "funds_locked": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "issuer:&Address",
+        "amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"funds_locked\"),invoice_id.clone(),issuer.clone(),),amount,"
+      ]
+    },
+    "invoice_contract_set": {
+      "params": [
+        "admin:&Address",
+        "invoice_contract:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_contract_set\"),admin.clone()),invoice_contract.clone(),"
+      ]
+    },
+    "min_lock_amount_set": {
+      "params": [
+        "admin:&Address",
+        "min_amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"min_lock_amount_set\"),admin.clone()),min_amount,"
+      ]
+    },
+    "ownership_transferred": {
+      "params": [
+        "old_admin:&Address",
+        "new_admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"ownership_transferred\"),old_admin.clone()),new_admin.clone(),"
+      ]
+    },
+    "paused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"paused\"),admin.clone()),()"
+      ]
+    },
+    "released_to_issuer": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "issuer:&Address",
+        "amount:u128",
+        "sequence:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"released_to_issuer\"),invoice_id.clone(),issuer.clone(),),(amount,sequence),"
+      ]
+    },
+    "released_to_pool": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "pool:&Address",
+        "amount:u128",
+        "sequence:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"released_to_pool\"),invoice_id.clone(),pool.clone(),),(amount,sequence),"
+      ]
+    },
+    "timeout_released": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "pool:&Address",
+        "amount:u128",
+        "sequence:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"timeout_released\"),invoice_id.clone(),pool.clone(),),(amount,sequence),"
+      ]
+    },
+    "timeout_window_set": {
+      "params": [
+        "window:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"timeout_window_set\"),),window"
+      ]
+    },
+    "token_recovered": {
+      "params": [
+        "admin:&Address",
+        "token:&Address",
+        "to:&Address",
+        "amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"token_recovered\"),admin.clone(),token.clone(),to.clone(),),amount,"
+      ]
+    },
+    "unpaused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"unpaused\"),admin.clone()),()"
+      ]
+    },
+    "upgraded": {
+      "params": [
+        "wasm_hash:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    }
+  },
+  "invoice": {
+    "agent_registry_contract_updated": {
+      "params": [
+        "old:&Address",
+        "new:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"agent_registry_contract_updated\"),old.clone(),new.clone(),),(),"
+      ]
+    },
+    "asset_metadata_set": {
+      "params": [
+        "asset:&Address",
+        "code:&Option<String>",
+        "decimals:&Option<u32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"asset_metadata_set\"),asset.clone()),(code.clone(),*decimals),"
+      ]
+    },
+    "attestation_submitted": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "agent_id:&Symbol",
+        "risk_score:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"attestation_submitted\"),invoice_id.clone(),agent_id.clone(),),risk_score,"
+      ]
+    },
+    "batch_invoices_created": {
+      "params": [
+        "created:u32",
+        "failed:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"batch_invoices_created\"),),(created,failed),"
+      ]
+    },
+    "batch_invoices_listed": {
+      "params": [
+        "listed:u32",
+        "failed:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"batch_invoices_listed\"),),(listed,failed),"
+      ]
+    },
+    "both_confirmed": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"both_confirmed\"),invoice_id.clone()),()"
+      ]
+    },
+    "buyer_acknowledgement_set": {
+      "params": [
+        "required:bool"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"buyer_ack_set\"),),required"
+      ]
+    },
+    "buyer_listing_acknowledged": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "buyer:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"buyer_listing_acknowledged\"),invoice_id.clone(),buyer.clone(),),(),"
+      ]
+    },
+    "contract_initialized": {
+      "params": [
+        "admin:&Address",
+        "registry_contract:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"contract_initialized\"),admin.clone(),registry_contract.clone(),),(),"
+      ]
+    },
+    "default_grace_seconds_set": {
+      "params": [
+        "seconds:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"default_grace_seconds_set\"),),seconds"
+      ]
+    },
+    "delivery_confirmed": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "confirmer:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"delivery_confirmed\"),invoice_id.clone(),confirmer.clone(),),(),"
+      ]
+    },
+    "delivery_evidence_recorded": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "actor:&Address",
+        "evidence_hash:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"delivery_evidence_recorded\"),invoice_id.clone(),actor.clone(),),evidence_hash.clone(),"
+      ]
+    },
+    "escrow_contract_updated": {
+      "params": [
+        "old:&Address",
+        "new:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"escrow_contract_updated\"),old.clone(),new.clone(),),(),"
+      ]
+    },
+    "expiry_window_set": {
+      "params": [
+        "window:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"expiry_window_set\"),),window"
+      ]
+    },
+    "invoice_cancelled": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_cancelled\"),invoice_id.clone()),(),"
+      ]
+    },
+    "invoice_created": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "issuer:&Address",
+        "buyer:&Address",
+        "face_value:u128",
+        "funding_asset:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_created\"),invoice_id.clone(),issuer.clone(),buyer.clone(),funding_asset.clone(),),face_value,"
+      ]
+    },
+    "invoice_defaulted": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_defaulted\"),invoice_id.clone()),(),"
+      ]
+    },
+    "invoice_expired": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_expired\"),invoice_id.clone()),(),"
+      ]
+    },
+    "invoice_funded": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "funded_amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_funded\"),invoice_id.clone()),funded_amount,"
+      ]
+    },
+    "invoice_listed": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "discount_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_listed\"),invoice_id.clone()),discount_bps,"
+      ]
+    },
+    "invoice_repaid": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_repaid\"),invoice_id.clone()),amount,"
+      ]
+    },
+    "invoice_shipped": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_shipped\"),invoice_id.clone()),(),"
+      ]
+    },
+    "invoice_status_changed": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "from:crate::InvoiceStatus",
+        "to:crate::InvoiceStatus",
+        "revision:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_status_changed\"),invoice_id.clone(),),(from,to,revision),"
+      ]
+    },
+    "max_invoice_lifetime_set": {
+      "params": [
+        "lifetime:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_invoice_lifetime_set\"),),lifetime"
+      ]
+    },
+    "ownership_transferred": {
+      "params": [
+        "from:&Address",
+        "to:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"ownership_transferred\"),from.clone(),to.clone(),),(),"
+      ]
+    },
+    "partial_repayment_received": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "amount:u128",
+        "remaining_balance:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"partial_repayment_received\"),invoice_id.clone(),),(amount,remaining_balance),"
+      ]
+    },
+    "paused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"paused\"),admin.clone()),()"
+      ]
+    },
+    "pool_contract_updated": {
+      "params": [
+        "old:&Address",
+        "new:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"pool_contract_updated\"),old.clone(),new.clone(),),(),"
+      ]
+    },
+    "supported_asset_added": {
+      "params": [
+        "asset:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"supported_asset_added\"),asset.clone()),(),"
+      ]
+    },
+    "supported_asset_removed": {
+      "params": [
+        "asset:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"supported_asset_removed\"),asset.clone()),(),"
+      ]
+    },
+    "unpaused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"unpaused\"),admin.clone()),()"
+      ]
+    },
+    "upgraded": {
+      "params": [
+        "wasm_hash:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    }
+  },
+  "pool": {
+    "allowance_approved": {
+      "params": [
+        "from:&Address",
+        "spender:&Address",
+        "amount:i128",
+        "expiration_ledger:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"allowance_approved\"),from.clone()),(spender.clone(),amount,expiration_ledger),"
+      ]
+    },
+    "invoice_defaulted": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "loss_amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_defaulted\"),invoice_id.clone()),loss_amount,"
+      ]
+    },
+    "invoice_funded": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "funded_amount:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_funded\"),invoice_id.clone()),funded_amount,"
+      ]
+    },
+    "lp_deposited": {
+      "params": [
+        "lp:&Address",
+        "usdc_amount:u128",
+        "shares_issued:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_deposited\"),lp.clone()),(usdc_amount,shares_issued),"
+      ]
+    },
+    "lp_withdrawn": {
+      "params": [
+        "lp:&Address",
+        "usdc_amount:u128",
+        "shares_burned:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_withdrawn\"),lp.clone()),(usdc_amount,shares_burned),"
+      ]
+    },
+    "max_invoice_exposure_updated": {
+      "params": [
+        "old_max_bps:u32",
+        "new_max_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_invoice_exposure_updated\"),),(old_max_bps,new_max_bps),"
+      ]
+    },
+    "max_maturity_updated": {
+      "params": [
+        "old_max_seconds:u64",
+        "new_max_seconds:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_maturity_updated\"),),(old_max_seconds,new_max_seconds),"
+      ]
+    },
+    "max_utilization_updated": {
+      "params": [
+        "old_cap_bps:u32",
+        "new_cap_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_utilization_updated\"),),(old_cap_bps,new_cap_bps),"
+      ]
+    },
+    "min_discount_updated": {
+      "params": [
+        "old_min_bps:u32",
+        "new_min_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"min_discount_updated\"),),(old_min_bps,new_min_bps),"
+      ]
+    },
+    "ownership_transferred": {
+      "params": [
+        "old_admin:&Address",
+        "new_admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"ownership_transferred\"),old_admin.clone()),new_admin.clone(),"
+      ]
+    },
+    "paused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"paused\"),admin.clone()),()"
+      ]
+    },
+    "pool_initialized": {
+      "params": [
+        "admin:&Address",
+        "invoice_contract:&Address",
+        "escrow_contract:&Address",
+        "usdc_asset:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"pool_initialized\"),admin.clone(),invoice_contract.clone(),escrow_contract.clone(),usdc_asset.clone(),),(),"
+      ]
+    },
+    "protocol_fee_updated": {
+      "params": [
+        "old_fee_bps:u32",
+        "new_fee_bps:u32",
+        "treasury:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"protocol_fee_updated\"),),(old_fee_bps,new_fee_bps,treasury.clone()),"
+      ]
+    },
+    "repayment_received": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "amount:u128",
+        "lp_yield:u128",
+        "protocol_cut:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"repayment_received\"),invoice_id.clone()),(amount,lp_yield,protocol_cut),"
+      ]
+    },
+    "share_price_updated": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "old_price:u128",
+        "new_price:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"share_price_updated\"),invoice_id.clone()),(old_price,new_price),"
+      ]
+    },
+    "shares_transferred": {
+      "params": [
+        "from:&Address",
+        "to:&Address",
+        "amount:i128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"transfer\"),from.clone()),(to.clone(),amount),"
+      ]
+    },
+    "unpaused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"unpaused\"),admin.clone()),()"
+      ]
+    },
+    "upgraded": {
+      "params": [
+        "wasm_hash:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    }
+  },
+  "pool_factory": {
+    "contract_initialized": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"contract_initialized\"),admin.clone()),(),"
+      ]
+    },
+    "existing_pool_registered": {
+      "params": [
+        "asset:&Address",
+        "pool_address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"existing_pool_registered\"),asset.clone()),pool_address.clone(),"
+      ]
+    },
+    "pool_instance_created": {
+      "params": [
+        "asset:&Address",
+        "pool_address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"pool_instance_created\"),asset.clone()),pool_address.clone(),"
+      ]
+    }
+  },
+  "registry": {
+    "address_reinstated": {
+      "params": [
+        "address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"address_reinstated\"),address.clone()),(),"
+      ]
+    },
+    "address_revoked": {
+      "params": [
+        "address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"address_revoked\"),address.clone()),()"
+      ]
+    },
+    "admin_frozen": {
+      "params": [
+        "guardian:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"admin_frozen\"),guardian.clone()),()"
+      ]
+    },
+    "admin_transfer_accepted": {
+      "params": [
+        "old_admin:&Address",
+        "new_admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"admin_transfer_accepted\"),old_admin.clone(),),new_admin.clone(),"
+      ]
+    },
+    "admin_transfer_cancelled": {
+      "params": [
+        "caller:&Address",
+        "new_admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"admin_transfer_cancelled\"),caller.clone()),new_admin.clone(),"
+      ]
+    },
+    "admin_transfer_proposed": {
+      "params": [
+        "admin:&Address",
+        "new_admin:&Address",
+        "activates_at:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"admin_transfer_proposed\"),admin.clone()),(new_admin.clone(),activates_at),"
+      ]
+    },
+    "admin_transferred": {
+      "params": [
+        "old_admin:&Address",
+        "new_admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"admin_transferred\"),old_admin.clone()),new_admin.clone(),"
+      ]
+    },
+    "admin_unfrozen": {
+      "params": [
+        "guardian:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"admin_unfrozen\"),guardian.clone()),()"
+      ]
+    },
+    "batch_registered": {
+      "params": [
+        "registered:u32",
+        "skipped:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"batch_registered\"),),(registered,skipped),"
+      ]
+    },
+    "buyer_registered": {
+      "params": [
+        "address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"buyer_registered\"),address.clone()),()"
+      ]
+    },
+    "contract_initialized": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"contract_initialized\"),admin.clone()),(),"
+      ]
+    },
+    "guardian_removed": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"guardian_removed\"),admin.clone()),()"
+      ]
+    },
+    "guardian_set": {
+      "params": [
+        "admin:&Address",
+        "guardian:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"guardian_set\"),admin.clone()),guardian.clone(),"
+      ]
+    },
+    "issuer_registered": {
+      "params": [
+        "address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"issuer_registered\"),address.clone()),()"
+      ]
+    },
+    "metadata_key_policy_set": {
+      "params": [
+        "admin:&Address",
+        "policy:crate::MetadataKeyPolicy"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"metadata_key_policy_set\"),admin.clone()),policy,"
+      ]
+    },
+    "metadata_key_removed": {
+      "params": [
+        "address:&Address",
+        "key:&String"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"metadata_key_removed\"),address.clone()),key.clone(),"
+      ]
+    },
+    "ownership_transferred": {
+      "params": [
+        "old_admin:&Address",
+        "new_admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"ownership_transferred\"),old_admin.clone()),new_admin.clone(),"
+      ]
+    },
+    "paused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"paused\"),admin.clone()),()"
+      ]
+    },
+    "profile_updated": {
+      "params": [
+        "address:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"profile_updated\"),address.clone()),()"
+      ]
+    },
+    "profile_verified": {
+      "params": [
+        "address:&Address",
+        "status:bool"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"profile_verified\"),address.clone()),status,"
+      ]
+    },
+    "profile_version": {
+      "params": [
+        "address:&Address",
+        "version:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"profile_version\"),address.clone()),version,"
+      ]
+    },
+    "revocation_reason_recorded": {
+      "params": [
+        "address:&Address",
+        "reason_hash:&soroban_sdk::BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"revocation_reason_recorded\"),address.clone(),),reason_hash.clone(),"
+      ]
+    },
+    "unpaused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"unpaused\"),admin.clone()),()"
+      ]
+    },
+    "upgraded": {
+      "params": [
+        "wasm_hash:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    },
+    "verifier_removed": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verifier_removed\"),admin.clone()),()"
+      ]
+    },
+    "verifier_set": {
+      "params": [
+        "admin:&Address",
+        "verifier:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verifier_set\"),admin.clone()),verifier.clone(),"
+      ]
+    }
+  }
+}

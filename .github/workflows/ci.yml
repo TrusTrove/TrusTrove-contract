@@ -65,6 +65,12 @@ jobs:
       - name: Test contract API generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_contract_api.py'
 
+      - name: Check contract event schema fixture
+        run: python3 scripts/check_event_schema.py --check
+
+      - name: Test event schema checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_event_schema.py'
+
       - name: Test TypeScript bindings generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_ts_bindings.py'
 
