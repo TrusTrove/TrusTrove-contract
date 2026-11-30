@@ -51,7 +51,9 @@ pub enum EscrowAction {
 /// An entry in the escrow event history for a given invoice.
 ///
 /// History is stored under [`DataKey::History`] as a `Vec<EscrowEvent>`
-/// and is append-only — see [`EscrowContract::append_history`].
+/// and is append-only — see [`EscrowContract::append_history`]. Legacy entries
+/// without a release sequence remain readable and are returned with sequence
+/// `0`.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EscrowEvent {
@@ -64,6 +66,21 @@ pub struct EscrowEvent {
     /// Unix timestamp (seconds) when this event was recorded.
     pub timestamp: u64,
     /// The caller address that triggered this event (for DefaultHandled events).
+    pub caller: Option<soroban_sdk::Address>,
+    /// One-based sequence of this successful release within the current lock.
+    /// Lock entries and legacy history entries use `0`.
+    pub sequence: u64,
+}
+
+/// The pre-#1203 history layout. Kept for decoding entries already persisted
+/// by deployed contracts; new history writes use [`EscrowEvent`].
+#[contracttype]
+#[derive(Clone, Debug)]
+pub(crate) struct LegacyEscrowEvent {
+    pub invoice_id: BytesN<32>,
+    pub action: EscrowAction,
+    pub amount: u128,
+    pub timestamp: u64,
     pub caller: Option<soroban_sdk::Address>,
 }
 
@@ -127,4 +144,89 @@ pub enum DataKey {
     /// **Storage-key layout:** appended at the end of the unnumbered enum
     /// (index 7) — see the note on [`DataKey::IssuerReleased`].
     InvoiceContract,
+    /// Ledger sequence in which the lock for a given invoice was created.
+    /// The inner `BytesN<32>` is the invoice ID. Value type: `u64`.
+    ///
+    /// Written by [`EscrowContract::lock`] and removed when the lock record is
+    /// removed. Records created before this key existed have no entry, so
+    /// [`EscrowContract::get_locked_ledger`] returns `0` to mean "unknown".
+    /// A partial `release_to_pool` preserves both the lock and this key.
+    ///
+    /// **Storage-key layout:** appended at the end of the unnumbered enum
+    /// (index 8) — see the note on [`DataKey::IssuerReleased`].
+    LockedLedger(BytesN<32>),
+    /// Minimum seconds before default handling. Instance key with a u64 value
+    /// (index 9).
+    MinLockSeconds,
+    /// One-based successful-release counter for the current/most recent lock.
+    /// The invoice ID is the suffix. Value type: `u64` (index 10). This key is
+    /// intentionally appended to preserve the positional encoding of existing
+    /// `DataKey` variants.
+    ReleaseSequence(BytesN<32>),
+    /// Minimum amount accepted by future `lock` calls (#1297). Instance key;
+    /// value type: `u128` (index 11). Absent means `0`. This key is
+    /// intentionally appended to preserve the positional encoding of existing
+    /// `DataKey` variants.
+    MinLockAmount,
+    /// Recipient of the most recent successful release/default for an invoice
+    /// (#1296). The invoice ID is the suffix. Value type: `Address` (index 12).
+    /// This key is intentionally appended to preserve the positional encoding
+    /// of existing `DataKey` variants.
+    LastReleaseRecipient(BytesN<32>),
+}
+
+/// Which escrow write entry points an address may call under the current
+/// configuration, returned by
+/// [`EscrowContract::get_release_authorization`](crate::EscrowContract::get_release_authorization)
+/// (issue #1198).
+///
+/// Each action flag is `true` only when the address passes that entry
+/// point's caller rule **and** the contract is not paused. Conditions that
+/// depend on a particular invoice rather than on the caller are not
+/// evaluated: whether a lock or issuer-release marker exists, the recorded
+/// issuer, the default grace period and the timeout deadline.
+///
+/// This is a preview only. It never replaces authorization: every write still
+/// runs its own `require_auth` and checks, whatever this struct reported.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseAuthorization {
+    /// `true` while the emergency pause is engaged. Every action below then
+    /// reverts with `ContractPaused`, so all action flags are `false`.
+    pub paused: bool,
+    /// `lock`: the configured pool contract.
+    pub lock: bool,
+    /// `release_to_issuer`: the configured pool contract.
+    pub release_to_issuer: bool,
+    /// `release_to_pool`: the invoice contract reported by the pool's
+    /// `get_invoice_contract`, which must also equal the reference pinned with
+    /// `set_invoice_contract` when one is set.
+    pub release_to_pool: bool,
+    /// `handle_default`: the stored admin or the configured pool contract.
+    pub handle_default: bool,
+    /// `release_after_timeout`: permissionless, so any address.
+    pub release_after_timeout: bool,
+}
+
+/// Read-only custody coverage preview for one invoice, returned by
+/// [`EscrowContract::get_custody_coverage`](crate::EscrowContract::get_custody_coverage)
+/// (issue #1298).
+///
+/// The view compares the amount the contract tracks as locked against the
+/// tokens it actually holds, letting an operator decide whether a proposed
+/// release can succeed before submitting a transaction. It transfers nothing
+/// and writes no storage, so it can be called while the contract is paused.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustodyCoverage {
+    /// Amount tracked in the invoice's active [`DataKey::Locked`] record, or
+    /// `0` when no lock exists.
+    pub tracked_amount: u128,
+    /// Actual balance of the configured asset held by the escrow contract, in
+    /// stroops. Includes unsolicited transfers and residual dust, so it may
+    /// exceed the sum of tracked locks.
+    pub token_balance: i128,
+    /// `true` when an active lock exists and `token_balance` covers
+    /// `tracked_amount`; `false` otherwise (including when there is no lock).
+    pub can_release: bool,
 }
