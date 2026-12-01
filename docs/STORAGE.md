@@ -221,6 +221,9 @@ let status = if !profile_exists {
   rewritten or freed, and revoked profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
+- `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
+  with `NotFound` if no profile exists. It reads the stored profile directly
+  and does not require authorization.
 - `get_verification_status(address)` returns a three-valued enum
   (`Unregistered`, `Verified`, `Revoked`).
 

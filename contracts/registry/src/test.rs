@@ -2387,7 +2387,7 @@ fn test_documented_verification_state_transitions() {
     );
 }
 
-// ============== GET_ROLE VIEW TESTS (#609) ==============
+// ============== GET_ROLE VIEW TESTS (#1115) ==============
 
 #[test]
 fn test_get_role_returns_issuer_role() {
@@ -2395,7 +2395,7 @@ fn test_get_role_returns_issuer_role() {
     let issuer = Address::generate(&env);
     client.register_issuer(&issuer, &map![&env]);
     // Decoded on-chain: no need to reverse-engineer packed_flags (#609).
-    assert_eq!(client.get_role(&issuer), Some(Role::Issuer));
+    assert_eq!(client.get_role(&issuer), Role::Issuer);
 }
 
 #[test]
@@ -2404,17 +2404,53 @@ fn test_get_role_returns_buyer_and_survives_verification_changes() {
     let buyer = Address::generate(&env);
     client.register_buyer(&buyer, &map![&env]);
     client.verify_profile(&admin, &buyer, &true);
-    assert_eq!(client.get_role(&buyer), Some(Role::Buyer));
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
     client.revoke(&buyer);
     // The role is stable across verification state changes.
-    assert_eq!(client.get_role(&buyer), Some(Role::Buyer));
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
 }
 
 #[test]
-fn test_get_role_unregistered_returns_none() {
+fn test_get_role_survives_metadata_updates() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.register_buyer(&buyer, &map![&env]);
+
+    client.update_profile(
+        &issuer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Updated issuer")
+            )
+        ],
+    );
+    client.update_metadata(
+        &buyer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Updated buyer")
+            )
+        ],
+    );
+
+    assert_eq!(client.get_role(&issuer), Role::Issuer);
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
+}
+
+#[test]
+fn test_get_role_unregistered_returns_not_found() {
     let (env, _admin, client) = setup();
     let unknown = Address::generate(&env);
-    assert_eq!(client.get_role(&unknown), None);
+    assert_eq!(
+        client.try_get_role(&unknown),
+        Err(Ok(RegistryError::NotFound.into()))
+    );
 }
 
 #[test]

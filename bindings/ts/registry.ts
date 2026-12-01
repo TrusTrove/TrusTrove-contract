@@ -78,7 +78,7 @@ export interface RegistryClient {
   get_profile_metadata_hash(args: { address: Address }): Promise<BytesN<32>>;
   get_profile_version(args: { address: Address }): Promise<u64>;
   get_revocation_reason_hash(args: { address: Address }): Promise<Option<BytesN<32>>>;
-  get_role(args: { address: Address }): Promise<Option<Role>>;
+  get_role(args: { address: Address }): Promise<Role>;
   get_verification_changed_at(args: { address: Address }): Promise<Option<u64>>;
   get_verification_status(args: { address: Address }): Promise<VerificationStatus>;
   get_verified_since(args: { address: Address }): Promise<Option<u64>>;
