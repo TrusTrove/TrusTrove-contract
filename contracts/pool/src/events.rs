@@ -203,14 +203,13 @@ pub fn max_maturity_updated(env: &Env, old_max_seconds: u64, new_max_seconds: u6
     );
 }
 
-/// Emitted by `set_min_time_to_maturity` when the admin changes the minimum
-/// remaining time to maturity required for newly funded invoices (issue
-/// #1183). Like `min_discount_updated` and `max_maturity_updated`, it carries
-/// the old value as well as the new one; `0` means disabled. A rejected
-/// change emits nothing.
-pub fn min_maturity_updated(env: &Env, old_min_seconds: u64, new_min_seconds: u64) {
+/// Emitted by `set_max_invoice_exposure` when the admin changes the maximum
+/// percentage of pool deposits (in basis points) a single newly funded invoice
+/// may consume (issue #1180). Carries both the old and new values; `0` means
+/// unrestricted. A rejected change emits nothing.
+pub fn max_invoice_exposure_updated(env: &Env, old_max_bps: u32, new_max_bps: u32) {
     env.events().publish(
-        (Symbol::new(env, "min_maturity_updated"),),
-        (old_min_seconds, new_min_seconds),
+        (Symbol::new(env, "max_invoice_exposure_updated"),),
+        (old_max_bps, new_max_bps),
     );
 }

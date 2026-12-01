@@ -159,11 +159,12 @@ pub enum DataKey {
     /// calls, before any buyer refund is netted out. Stored in persistent
     /// storage (#1174).
     LifetimeRepaidVolume,
-    /// Admin-configured minimum remaining time to maturity, in seconds, that
-    /// an invoice must have when `fund_invoice` funds it (issue #1183).
-    /// `0` (the default when never set) means disabled. Appended after
-    /// `LifetimeRepaidVolume` to keep existing discriminants stable.
-    MinTimeToMaturity,
+    /// Admin-configured maximum percentage of `TotalDeposits` (in basis points,
+    /// where `10_000` = 100%) that a single newly funded invoice may consume
+    /// (issue #1180). `0` (the default when never set) means unrestricted.
+    /// Appended after `LifetimeRepaidVolume` to keep existing discriminants
+    /// stable.
+    MaxInvoiceExposureBps,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -205,6 +206,37 @@ pub struct PoolConfig {
     /// Maximum number of invoices accepted by one `batch_fund_invoice` call
     /// (`MAX_BATCH_SIZE`).
     pub max_batch_size: u32,
+}
+
+/// Canonical XDR payload hashed by `get_pool_state_hash`.
+///
+/// The snapshot includes the public aggregate statistics and configuration,
+/// plus counters and immutable token metadata not currently represented in
+/// those views. Its field order is part of the hash format; append new
+/// fields rather than reordering existing ones.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct PoolStateSnapshot {
+    /// Aggregate pool statistics.
+    pub stats: PoolStats,
+    /// Contract references and funding policy.
+    pub config: PoolConfig,
+    /// Maximum remaining invoice maturity accepted for funding.
+    pub max_time_to_maturity: u64,
+    /// SEP-41 share token name.
+    pub share_name: soroban_sdk::String,
+    /// SEP-41 share token symbol.
+    pub share_symbol: soroban_sdk::String,
+    /// SEP-41 share token decimal precision.
+    pub share_decimals: u32,
+    /// Lifetime principal funded, including principal already repaid/defaulted.
+    pub cumulative_funded: u128,
+    /// Lifetime gross LP deposits.
+    pub lifetime_deposited_volume: u128,
+    /// Lifetime gross LP withdrawals.
+    pub lifetime_withdrawn_volume: u128,
+    /// Lifetime gross repayments.
+    pub lifetime_repaid_volume: u128,
 }
 
 /// Why a listed invoice would currently be rejected by `fund_invoice`.
