@@ -2099,6 +2099,8 @@ impl PoolContract {
     /// * `u128` - Available liquidity in USDC stroops.
     pub fn get_available_liquidity(env: Env) -> u128 {
         Self::get_stats(env).available_liquidity
+    }
+
     /// Returns the current LP share price as an 18-decimal fixed-point number.
     ///
     /// The price is `TotalDeposits / TotalShares` scaled by
