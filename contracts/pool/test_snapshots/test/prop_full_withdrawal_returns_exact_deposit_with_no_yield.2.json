@@ -239,7 +239,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "u128": "675242611177"
+                  "u128": "770096083694"
                 }
               ]
             }
@@ -261,7 +261,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "u128": "675242611177"
+                  "u128": "770096083694"
                 }
               ]
             }
@@ -1134,7 +1134,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "u128": "675242611177"
+                  "u128": "770096083694"
                 }
               }
             },
@@ -1173,7 +1173,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "u128": "675242611177"
+                  "u128": "770096083694"
                 }
               }
             },

@@ -76,5 +76,4 @@ pub enum PoolError {
     /// cap defaults to `0` (disabled), where the check is skipped entirely
     /// (issue #1182).
     IssuerConcentrationExceeded = 32,
-
 }

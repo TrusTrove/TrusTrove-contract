@@ -187,7 +187,6 @@ pub enum DataKey {
     /// caller, so Soroban's no-re-entry rule forbids resolving it then —
     /// the same constraint that produced `FundedInvoiceBuyer` (#969).
     FundedInvoiceIssuer(BytesN<32>),
-
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
