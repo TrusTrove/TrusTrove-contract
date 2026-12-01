@@ -1285,6 +1285,8 @@ impl PoolContract {
     /// 4. Funding would not cause pool utilization to exceed the `max_utilization_bps` cap
     /// 5. Invoice `discount_bps` must meet the admin-configured minimum
     ///    discount floor (`set_min_discount`, default `0` = disabled, #829)
+    /// 6. Invoice remaining time to maturity must meet the admin-configured
+    ///    minimum (`set_min_time_to_maturity`, default `0` = disabled, #1183)
     ///
     /// See README §"Known Centralization Risks & Roadmap" for the longer-term
     /// governance design that will let LPs signal approval on funding decisions.
@@ -1459,6 +1461,33 @@ impl PoolContract {
             let remaining = due_date.saturating_sub(env.ledger().timestamp());
             if remaining > max_time_to_maturity {
                 panic_with_error!(&env, PoolError::MaturityTooLong);
+            }
+        }
+        // Admin-set minimum time to maturity (issue #1183), the mirror of the
+        // maximum above: an eligibility rule that panics in single and batch
+        // mode alike, checked only when an invoice is newly funded so
+        // invoices the pool already funded are never re-checked. It runs
+        // after every other eligibility check and before any pool state is
+        // written or any cross-contract mutation happens, so a rejected
+        // invoice leaves existing positions and totals untouched. At the
+        // default of 0 (disabled) the extra `get_due_date` read is skipped,
+        // exactly like the maximum. An already-matured invoice
+        // (`due_date <= now`) reads back as 0 remaining seconds and is
+        // therefore rejected by the same comparison whenever the minimum is
+        // non-zero.
+        let min_time_to_maturity: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MinTimeToMaturity)
+            .unwrap_or(0u64);
+        if min_time_to_maturity > 0 {
+            let mut args = Vec::new(&env);
+            args.push_back(invoice_id.clone().into_val(&env));
+            let due_date: u64 =
+                env.invoke_contract(&invoice_contract, &Symbol::new(&env, "get_due_date"), args);
+            let remaining = due_date.saturating_sub(env.ledger().timestamp());
+            if remaining < min_time_to_maturity {
+                panic_with_error!(&env, PoolError::MaturityTooShort);
             }
         }
         let funded_amount = face_value
