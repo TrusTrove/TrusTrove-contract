@@ -221,6 +221,9 @@ let status = if !profile_exists {
   rewritten or freed, and revoked profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
+- `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
+  with `NotFound` if no profile exists. It reads the stored profile directly
+  and does not require authorization.
 - `get_verification_status(address)` returns a three-valued enum
   (`Unregistered`, `Verified`, `Revoked`).
 
@@ -244,6 +247,7 @@ let status = if !profile_exists {
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
 | `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
+| `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -253,9 +257,15 @@ let status = if !profile_exists {
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `Invoice(BytesN<32>)` | `Invoice` | Full invoice record keyed by SHA-256 invoice ID. Never deleted; `exists(invoice_id)` checks its presence without reading, writing or TTL-bumping it |
-| `IssuerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the issuer's delivery confirmation, exposed by `get_issuer_confirmed_at` (issue #1137). Stored separately from the `Invoice` record so already-stored invoices keep decoding unchanged |
-| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash attached after shipment by the buyer or issuer, exposed by `get_delivery_evidence` (issue #1162). Only the hash is stored; documents stay off-chain |
+| `Invoice(BytesN<32>)` | `Invoice` | Full invoice record keyed by SHA-256 invoice ID |
+| `StatusRevision(BytesN<32>)` | `u64` | Per-invoice lifecycle revision; absent values read as `0` | Each successful status transition |
+| `BuyerListingAcknowledgement(BytesN<32>)` | `bool` | Buyer acknowledgement marker for pre-listing consent | `acknowledge_listing()` |
+
+Status revision and acknowledgement metadata are stored separately from
+`Invoice`, so adding them does not alter the serialized invoice layout or
+prevent older invoice records from decoding. The acknowledgement gate is
+disabled by default; disabling it permits all otherwise-valid created invoices
+to be listed, including invoices created before the setting was introduced.
 
 #### Supported Asset Allow-List
 
@@ -514,6 +524,7 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MinDiscountBps` | `u32` | Admin-settable minimum invoice discount (yield floor, in bps) enforced by `fund_invoice`; max 5000 bps, `0` disables the check (issue #829) | `initialize() = 0` |
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
+| `MinFundPrincipal` | `u128` | Admin-settable minimum discounted principal, in `FundingAsset` base units, that `fund_invoice` and `batch_fund_invoice` will advance; `0` means no floor (issue #1293) | not set (reads as `0`) |
 | `MaxLossThresholdBps` | `Option<u32>` | Optional maximum realised-loss threshold in basis points (loss / cumulative funded volume) that gates new funding; `None` disables the check (issue #1289) | `initialize() = None` |
 
 ### Persistent Storage

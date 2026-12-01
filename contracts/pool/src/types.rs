@@ -165,10 +165,15 @@ pub enum DataKey {
     /// Appended after `LifetimeRepaidVolume` to keep existing discriminants
     /// stable.
     MaxInvoiceExposureBps,
+    /// Admin-configured minimum discounted principal, in funding-asset base
+    /// units, that `fund_invoice` will advance (issue #1293). Defaults to `0`
+    /// (no floor). Appended after `MaxInvoiceExposureBps` so existing storage
+    /// key encodings stay stable.
+    MinFundPrincipal,
     /// Optional maximum realised-loss threshold in basis points, compared
     /// against cumulative realised loss over cumulative funded volume before
     /// new funding is allowed (issue #1289). Unset means disabled. Appended
-    /// after `MaxInvoiceExposureBps` to keep existing discriminants stable.
+    /// after `MinFundPrincipal` to keep existing discriminants stable.
     MaxLossThresholdBps,
 }
 
@@ -229,6 +234,37 @@ pub struct AssetBalanceReconciliation {
     /// `actual_token_balance - recorded_available_liquidity`, negative when
     /// the pool holds less than its books report.
     pub signed_difference: i128,
+}
+
+/// Canonical XDR payload hashed by `get_pool_state_hash`.
+///
+/// The snapshot includes the public aggregate statistics and configuration,
+/// plus counters and immutable token metadata not currently represented in
+/// those views. Its field order is part of the hash format; append new
+/// fields rather than reordering existing ones.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct PoolStateSnapshot {
+    /// Aggregate pool statistics.
+    pub stats: PoolStats,
+    /// Contract references and funding policy.
+    pub config: PoolConfig,
+    /// Maximum remaining invoice maturity accepted for funding.
+    pub max_time_to_maturity: u64,
+    /// SEP-41 share token name.
+    pub share_name: soroban_sdk::String,
+    /// SEP-41 share token symbol.
+    pub share_symbol: soroban_sdk::String,
+    /// SEP-41 share token decimal precision.
+    pub share_decimals: u32,
+    /// Lifetime principal funded, including principal already repaid/defaulted.
+    pub cumulative_funded: u128,
+    /// Lifetime gross LP deposits.
+    pub lifetime_deposited_volume: u128,
+    /// Lifetime gross LP withdrawals.
+    pub lifetime_withdrawn_volume: u128,
+    /// Lifetime gross repayments.
+    pub lifetime_repaid_volume: u128,
 }
 
 /// Why a listed invoice would currently be rejected by `fund_invoice`.

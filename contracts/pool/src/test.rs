@@ -9015,6 +9015,12 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// release recipient (one persistent write + TTL bump) on the funding payout
 /// path. The flow now measures cpu = 1,763,382 / mem = 392,926; the ceilings
 /// below leave headroom on top of that intentional cost.
+///
+/// Re-pinned by #1203: the escrow release paths now read, increment and store a
+/// per-invoice `ReleaseSequence` (one persistent read + write + TTL bump) and
+/// stamp it into the history entry, so `release_to_issuer` on the funding
+/// payout path costs more than the #1296 ceilings. The flow measures
+/// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9028,12 +9034,12 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 1_790_000,
-        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient) must stay within its re-pinned CPU budget: {cpu}"
+        cpu < 1_990_000,
+        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 405_000,
-        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient) must stay within its re-pinned memory budget: {mem}"
+        mem < 450_000,
+        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
     );
 }
 
@@ -10622,6 +10628,95 @@ fn test_get_pool_config_is_read_only_and_needs_no_auth() {
 }
 
 // ---------------------------------------------------------------------------
+// Canonical aggregate state hash (issue #1170)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_pool_state_hash_is_deterministic_read_only_and_permissionless() {
+    let te = setup();
+    te.env.set_auths(&[]);
+
+    let first = te.pool.get_pool_state_hash();
+    let second = te.pool.get_pool_state_hash();
+
+    assert_eq!(first, second);
+    assert!(te.env.auths().is_empty());
+}
+
+#[test]
+fn test_pool_state_hash_tracks_aggregate_operations() {
+    let te = setup();
+    let mut previous = te.pool.get_pool_state_hash();
+
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let after_deposit = te.pool.get_pool_state_hash();
+    assert_ne!(after_deposit, previous);
+    assert_eq!(after_deposit, te.pool.get_pool_state_hash());
+    previous = after_deposit;
+
+    te.pool.withdraw(&te.lp, &1_000_000_000);
+    let after_withdrawal = te.pool.get_pool_state_hash();
+    assert_ne!(after_withdrawal, previous);
+    previous = after_withdrawal;
+
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    let after_funding = te.pool.get_pool_state_hash();
+    assert_ne!(after_funding, previous);
+    previous = after_funding;
+
+    te.pool
+        .receive_repayment(&invoice_id, &DEFAULT_FUNDED_AMOUNT);
+    let after_repayment = te.pool.get_pool_state_hash();
+    assert_ne!(after_repayment, previous);
+
+    let defaulted_invoice = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&defaulted_invoice);
+    previous = te.pool.get_pool_state_hash();
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + 86_401);
+    assert!(te.pool.handle_default(&defaulted_invoice));
+    let after_default = te.pool.get_pool_state_hash();
+    assert_ne!(after_default, previous);
+}
+
+#[test]
+fn test_pool_state_hash_tracks_configuration_and_rejected_calls_are_unchanged() {
+    let te = setup();
+    let before = te.pool.get_pool_state_hash();
+
+    assert!(te.pool.try_deposit(&te.lp, &0).is_err());
+    assert_eq!(te.pool.get_pool_state_hash(), before);
+
+    // The constructor configured the cap to 100%; writing the same value is
+    // idempotent and leaves the canonical snapshot unchanged.
+    assert!(te.pool.set_max_utilization(&te.admin, &10_000));
+    assert_eq!(te.pool.get_pool_state_hash(), before);
+    assert!(te.pool.try_set_max_utilization(&te.admin, &10_001).is_err());
+    assert_eq!(te.pool.get_pool_state_hash(), before);
+
+    te.pool.set_min_discount(&300);
+    assert_ne!(te.pool.get_pool_state_hash(), before);
+}
+
+#[test]
+fn test_pool_state_hash_does_not_require_auth_and_uninitialized_pool_rejects_it() {
+    let te = setup();
+    te.env.set_auths(&[]);
+    let before = te.pool.get_pool_state_hash();
+
+    assert!(te
+        .pool
+        .try_deposit(&te.lp, &DEFAULT_MIN_INITIAL_DEPOSIT)
+        .is_err());
+    assert_eq!(te.pool.get_pool_state_hash(), before);
+
+    let (_env, uninitialized) = uninitialized_pool();
+    assert!(uninitialized.try_get_pool_state_hash().is_err());
+}
+
+// ---------------------------------------------------------------------------
 // ISSUES #1171-#1174: SHARE-PRICE EVENT AND LIFETIME VOLUME COUNTERS
 // ---------------------------------------------------------------------------
 
@@ -11346,4 +11441,205 @@ fn test_set_max_loss_threshold_requires_admin_authorization() {
     let te = setup();
     te.env.set_auths(&[]);
     te.pool.set_max_loss_threshold(&Some(500));
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1293: ADMIN-SETTABLE MINIMUM FUNDING AMOUNT
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_min_fund_principal_defaults_to_zero() {
+    let te = setup();
+    assert_eq!(te.pool.get_min_fund_principal(), 0);
+}
+
+#[test]
+fn test_set_min_fund_principal_reads_back_and_emits_event() {
+    let te = setup();
+
+    assert!(te.pool.set_min_fund_principal(&1_000_000));
+
+    let events = te.env.events().all();
+    assert_eq!(events.len(), 1);
+    let (contract, topics, data) = events.get(events.len() - 1).unwrap();
+    assert_eq!(contract, te.pool_id);
+    assert_eq!(topics.len(), 1);
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "min_fund_principal_updated")
+    );
+    assert_eq!(
+        <(u128, u128)>::try_from_val(&te.env, &data).unwrap(),
+        (0u128, 1_000_000u128)
+    );
+    assert_eq!(te.pool.get_min_fund_principal(), 1_000_000);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn test_set_min_fund_principal_requires_admin_authorization() {
+    let te = setup();
+    te.env.set_auths(&[]);
+    te.pool.set_min_fund_principal(&1_000_000);
+}
+
+#[test]
+fn test_set_min_fund_principal_rejects_self_authorizing_non_admin() {
+    let te = setup();
+    let non_admin = Address::generate(&te.env);
+    te.env.mock_auths(&[MockAuth {
+        address: &non_admin,
+        invoke: &MockAuthInvoke {
+            contract: &te.pool_id,
+            fn_name: "set_min_fund_principal",
+            args: (1_000_000u128,).into_val(&te.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(te.pool.try_set_min_fund_principal(&1_000_000).is_err());
+    assert_eq!(te.pool.get_min_fund_principal(), 0);
+}
+
+#[test]
+fn test_fund_invoice_below_min_fund_principal_rejected_before_escrow() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_fund_principal(&(DEFAULT_FUNDED_AMOUNT + 1));
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+
+    let funded_key = DataKey::FundedInvoice(invoice_id.clone());
+    let stats_before = te.pool.get_stats();
+    let escrow_balance_before = MockTokenClient::new(&te.env, &te.usdc_id).balance(&te.escrow_id);
+
+    assert_eq!(
+        te.pool.try_fund_invoice(&invoice_id),
+        Err(Ok(soroban_sdk::Error::from(PoolError::UnderMinimumFunding)))
+    );
+    // A rejected call emits nothing in its own per-invocation buffer.
+    assert_eq!(te.env.events().all().len(), 0);
+
+    let stats_after = te.pool.get_stats();
+    assert_eq!(stats_after.total_funded, stats_before.total_funded);
+    assert_eq!(
+        stats_after.active_invoice_count,
+        stats_before.active_invoice_count
+    );
+    assert!(!te.env.as_contract(&te.pool_id, || {
+        te.env.storage().persistent().has(&funded_key)
+    }));
+    assert_eq!(
+        MockTokenClient::new(&te.env, &te.usdc_id).balance(&te.escrow_id),
+        escrow_balance_before
+    );
+}
+
+#[test]
+fn test_fund_invoice_exact_min_fund_principal_boundary_accepted() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_fund_principal(&DEFAULT_FUNDED_AMOUNT);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+
+    assert!(te.pool.fund_invoice(&invoice_id));
+    assert_eq!(te.pool.get_stats().total_funded, DEFAULT_FUNDED_AMOUNT);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #32)")]
+fn test_batch_fund_invoice_below_min_fund_principal_rejected() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_fund_principal(&(DEFAULT_FUNDED_AMOUNT + 1));
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    let ids = vec![&te.env, invoice_id];
+    te.pool.batch_fund_invoice(&ids);
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1290: UTILIZATION CHANGE EVENT
+// ---------------------------------------------------------------------------
+
+fn utilization_event_data(
+    te: &TestEnv,
+    events: &Vec<(Address, Vec<Val>, Val)>,
+) -> Option<(u32, u32)> {
+    for i in 0..events.len() {
+        let (_contract, topics, data) = events.get(i).unwrap();
+        if topics.len() != 1 {
+            continue;
+        }
+        let topic = Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap();
+        if topic == Symbol::new(&te.env, "utilization_updated") {
+            return Some(<(u32, u32)>::try_from_val(&te.env, &data).unwrap());
+        }
+    }
+    None
+}
+
+#[test]
+fn test_fund_invoice_emits_utilization_change() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+
+    te.pool.fund_invoice(&invoice_id);
+
+    let events = te.env.events().all();
+    assert_eq!(
+        utilization_event_data(&te, &events),
+        Some((0, 980)),
+        "funding should report utilization moving from 0 to 980 bps"
+    );
+}
+
+#[test]
+fn test_deposit_emits_utilization_change_after_funding() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+
+    // Second deposit: funded stays 9.8B while deposits double to 200B, so
+    // utilization falls from 980 bps to 490 bps.
+    te.pool.deposit(&te.lp, &100_000_000_000);
+
+    let events = te.env.events().all();
+    assert_eq!(
+        utilization_event_data(&te, &events),
+        Some((980, 490)),
+        "deposit should report the utilization drop"
+    );
+}
+
+#[test]
+fn test_deposit_without_funding_does_not_emit_utilization_change() {
+    let te = setup();
+
+    te.pool.deposit(&te.lp, &100_000_000_000);
+
+    let events = te.env.events().all();
+    assert_eq!(utilization_event_data(&te, &events), None);
+}
+
+#[test]
+fn test_repayment_emits_utilization_change() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    te.invoice.mark_shipped(&invoice_id);
+    te.invoice.confirm_delivery(&invoice_id, &te.issuer);
+    te.invoice.confirm_delivery(&invoice_id, &te.buyer);
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + 86401);
+
+    te.invoice.repay(&invoice_id);
+
+    let events = te.env.events().all();
+    assert_eq!(
+        utilization_event_data(&te, &events),
+        Some((980, 0)),
+        "repayment should report utilization returning to 0 bps"
+    );
 }
