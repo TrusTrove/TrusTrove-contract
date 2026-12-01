@@ -634,6 +634,23 @@ When escrow still held the principal at default time (e.g., pre-#819 locks or un
 
 ---
 
+### `utilization_updated`
+
+Emitted whenever a successful pool operation changes utilization (deposit,
+withdrawal, funding, repayment, or default), carrying the before and after
+values in basis points (`10_000` = 100%). Only emitted when the value actually
+changes; rejected calls revert and emit nothing (issue #1290).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"utilization_updated"` |
+| **Data** | `(u32, u32)` | `(old_bps, new_bps)` in basis points |
+
+**Source:** `contracts/pool/src/events.rs:137`
+
+---
+
 ### `max_utilization_updated`
 
 Emitted after the admin successfully changes the pool's maximum utilization
@@ -722,6 +739,25 @@ bps) emits nothing.
 
 **Emitted by:** `set_max_invoice_exposure()` in `contracts/pool/src/lib.rs`  
 **Source:** `contracts/pool/src/events.rs:195`
+
+---
+
+### `min_fund_principal_updated`
+
+Emitted when the admin changes the minimum discounted principal that
+`fund_invoice` and `batch_fund_invoice` will advance, via
+`set_min_fund_principal` (issue #1293). Carries both the old and new values in
+funding-asset base units; `0` means no floor. A rejected call (non-admin) emits
+nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"min_fund_principal_updated"` |
+| **Data** | `(u128, u128)` | `(old_min, new_min)` |
+
+**Emitted by:** `set_min_fund_principal()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs:147`
 
 ---
 

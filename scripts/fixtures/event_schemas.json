@@ -516,6 +516,15 @@
         "(Symbol::new(env,\"min_discount_updated\"),),(old_min_bps,new_min_bps),"
       ]
     },
+    "min_fund_principal_updated": {
+      "params": [
+        "old_min:u128",
+        "new_min:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"min_fund_principal_updated\"),),(old_min,new_min),"
+      ]
+    },
     "ownership_transferred": {
       "params": [
         "old_admin:&Address",
@@ -599,6 +608,15 @@
       ],
       "publish": [
         "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    },
+    "utilization_updated": {
+      "params": [
+        "old_bps:u32",
+        "new_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"utilization_updated\"),),(old_bps,new_bps),"
       ]
     }
   },
