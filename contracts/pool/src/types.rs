@@ -6,7 +6,7 @@
 //! equals `100%` and `1` bp equals `0.01%`. For example, a
 //! `utilization_rate_bps` value of `7500` represents a utilization of `75%`.
 
-use soroban_sdk::{contracttype, Address, BytesN};
+use soroban_sdk::{contracttype, Address, BytesN, Vec};
 
 /// Aggregate, pool-wide accounting snapshot returned by `get_pool_stats`.
 #[contracttype]
@@ -142,6 +142,10 @@ pub enum DataKey {
     /// `0` (the default when never set) means unrestricted. Appended after
     /// `FundedInvoiceBuyer` to keep existing discriminants stable.
     MaxTimeToMaturity,
+    /// Lifetime principal successfully deployed by this pool. Never decremented
+    /// on repayment or default; used as the realized-loss ratio denominator.
+    /// Appended to preserve existing key encoding.
+    CumulativeFunded,
     /// Lifetime gross USDC (funding-asset base units) deposited by LPs across
     /// all successful `deposit` calls. Never reduced by withdrawals and stored
     /// in persistent storage so the instance footprint stays unchanged (#1172).
@@ -155,6 +159,17 @@ pub enum DataKey {
     /// calls, before any buyer refund is netted out. Stored in persistent
     /// storage (#1174).
     LifetimeRepaidVolume,
+    /// Admin-configured maximum percentage of `TotalDeposits` (in basis points,
+    /// where `10_000` = 100%) that a single newly funded invoice may consume
+    /// (issue #1180). `0` (the default when never set) means unrestricted.
+    /// Appended after `LifetimeRepaidVolume` to keep existing discriminants
+    /// stable.
+    MaxInvoiceExposureBps,
+    /// Admin-configured minimum discounted principal, in funding-asset base
+    /// units, that `fund_invoice` will advance (issue #1293). Defaults to `0`
+    /// (no floor). Appended after `MaxInvoiceExposureBps` so existing storage
+    /// key encodings stay stable.
+    MinFundPrincipal,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -196,4 +211,77 @@ pub struct PoolConfig {
     /// Maximum number of invoices accepted by one `batch_fund_invoice` call
     /// (`MAX_BATCH_SIZE`).
     pub max_batch_size: u32,
+}
+
+/// Canonical XDR payload hashed by `get_pool_state_hash`.
+///
+/// The snapshot includes the public aggregate statistics and configuration,
+/// plus counters and immutable token metadata not currently represented in
+/// those views. Its field order is part of the hash format; append new
+/// fields rather than reordering existing ones.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct PoolStateSnapshot {
+    /// Aggregate pool statistics.
+    pub stats: PoolStats,
+    /// Contract references and funding policy.
+    pub config: PoolConfig,
+    /// Maximum remaining invoice maturity accepted for funding.
+    pub max_time_to_maturity: u64,
+    /// SEP-41 share token name.
+    pub share_name: soroban_sdk::String,
+    /// SEP-41 share token symbol.
+    pub share_symbol: soroban_sdk::String,
+    /// SEP-41 share token decimal precision.
+    pub share_decimals: u32,
+    /// Lifetime principal funded, including principal already repaid/defaulted.
+    pub cumulative_funded: u128,
+    /// Lifetime gross LP deposits.
+    pub lifetime_deposited_volume: u128,
+    /// Lifetime gross LP withdrawals.
+    pub lifetime_withdrawn_volume: u128,
+    /// Lifetime gross repayments.
+    pub lifetime_repaid_volume: u128,
+}
+
+/// Why a listed invoice would currently be rejected by `fund_invoice`.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FundingRejectionReason {
+    ContractPaused,
+    AlreadyFunded,
+    InvoiceNotListed,
+    IssuerNotVerified,
+    BuyerNotVerified,
+    AssetMismatch,
+    InvalidAmount,
+    DiscountBelowMinimum,
+    MaturityTooLong,
+    InsufficientLiquidity,
+    UtilizationCapExceeded,
+    Overflow,
+}
+
+/// Read-only snapshot of an invoice's current funding eligibility.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct FundingEligibility {
+    /// Invoice status discriminant; `1` means `Listed`.
+    pub invoice_status: u32,
+    /// Whether the invoice funding asset matches this pool.
+    pub funding_asset_matches: bool,
+    /// Computed principal in funding-asset base units, or `0` when invalid.
+    pub funded_amount: u128,
+    /// Pool liquidity currently available for funding.
+    pub available_liquidity: u128,
+    /// Largest additional principal the pool can fund under current capacity.
+    pub max_fundable_amount: u128,
+    /// Current utilization in basis points.
+    pub utilization_rate_bps: u32,
+    /// Configured utilization cap in basis points.
+    pub max_utilization_bps: u32,
+    /// True when no funding rejection reasons apply.
+    pub is_eligible: bool,
+    /// Every currently applicable funding rejection reason.
+    pub rejection_reasons: Vec<FundingRejectionReason>,
 }
