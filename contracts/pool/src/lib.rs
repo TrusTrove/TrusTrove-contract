@@ -2190,6 +2190,8 @@ impl PoolContract {
     /// * `u128` - Available liquidity in USDC stroops.
     pub fn get_available_liquidity(env: Env) -> u128 {
         Self::get_stats(env).available_liquidity
+    }
+
     /// Returns the canonical SHA-256 hash of this pool's aggregate state.
     ///
     /// The digest is computed from the XDR encoding of [`PoolStateSnapshot`],

@@ -3628,6 +3628,8 @@ impl InvoiceContract {
             .persistent()
             .get(&DataKey::DisputeFlag(invoice_id))
             .unwrap_or(false)
+    }
+
     /// Returns the lifecycle revision for an invoice (zero before its first
     /// status transition, including legacy invoices without revision data).
     pub fn get_status_revision(env: Env, invoice_id: BytesN<32>) -> u64 {
