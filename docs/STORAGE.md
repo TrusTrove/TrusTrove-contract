@@ -267,6 +267,12 @@ prevent older invoice records from decoding. The acknowledgement gate is
 disabled by default; disabling it permits all otherwise-valid created invoices
 to be listed, including invoices created before the setting was introduced.
 
+#### Dispute Flag
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `DisputeFlag(BytesN<32>)` | `bool` | Presence/true marker that the issuer or buyer raised a dispute. Missing markers (including on invoices created before this feature) mean `false`; stored separately so existing `Invoice` records remain decodable. |
+
 #### Supported Asset Allow-List
 
 | DataKey | Type | Description | TTL extended |

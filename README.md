@@ -159,6 +159,8 @@ batch_list_for_financing(entries) → Vec<invoice_id>  ← tolerant, max 50 entr
 mark_funded(invoice_id, funded_amount) → bool   ← pool_contract only
 mark_shipped(invoice_id) → bool
 confirm_delivery(invoice_id, confirmer) → bool  ← dual confirmation required
+raise_dispute(invoice_id, disputer) → bool  ← issuer or buyer; informational
+is_disputed(invoice_id) → bool
 repay(invoice_id) → bool
 repay_partial(invoice_id, amount) → bool
 repay_early(invoice_id) → bool
@@ -302,6 +304,10 @@ if client.exists(&invoice_id) {
 - **Tolerant**: entries that fail validation (already listed, no attestation, discount of 0 or above 5,000) are skipped, not reverted. Returns the IDs that failed, in entry order; an empty result means every entry listed.
 - Each listed invoice's own `issuer` authorizes, but only **once per distinct issuer** per batch.
 
+#### `raise_dispute(invoice_id, disputer) → bool` / `is_disputed(invoice_id) → bool`
+- Either the issuer or buyer may authorize a dispute for a `Funded`, `Active`, or `Confirmed` invoice.
+- The flag is idempotent and emits one `invoice_disputed` event on its first successful raise.
+- Disputes are informational: they do not automatically move or freeze funds and do not block repayment or default processing.
 #### `get_issuer_invoice_ids(address, page, page_size) → Vec<invoice_id>`
 - ID-only view of an issuer's invoices for issuers with too many invoices to fetch through `get_by_issuer` (#1150). It reads only the issuer index and never loads an `Invoice` record, so each call costs at most `page_size` index reads.
 - `page` is zero-based, and `page_size` must be in `1..=MAX_PAGE_SIZE` (50). `0` or anything above 50 panics with `InvalidPageSize` (`#27`).
@@ -375,6 +381,7 @@ get_min_discount_bps() → u32
 set_max_time_to_maturity(max_seconds) → bool  ← admin only, 0 = unrestricted, enforced in fund_invoice (#1184)
 get_max_time_to_maturity() → u64
 get_stats() → PoolStats
+get_available_liquidity() → u128
 get_pool_config() → PoolConfig          ← references + funding policy in one read (#1188)
 get_max_fundable_amount() → u128        ← available principal under liquidity and utilization caps
 get_funding_eligibility(invoice_id) → FundingEligibility  ← invoice state and funding rejection reasons
@@ -483,6 +490,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `mark_funded` | `mark_funded(invoice_id: BytesN<32>, pool_address: Address, asset_address: Address, funded_amount: u128) -> bool` |
 | Invoice | `mark_shipped` | `mark_shipped(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `confirm_delivery` | `confirm_delivery(invoice_id: BytesN<32>, confirmer: Address) -> bool` |
+| Invoice | `raise_dispute` | `raise_dispute(invoice_id: BytesN<32>, disputer: Address) -> bool` |
 | Invoice | `get_issuer_confirmed_at` | `get_issuer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
@@ -520,6 +528,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_funding_asset` | `get_funding_asset(invoice_id: BytesN<32>) -> Address` |
 | Invoice | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> u128` |
 | Invoice | `get` | `get(invoice_id: BytesN<32>) -> Invoice` |
+| Invoice | `is_disputed` | `is_disputed(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `get_status_revision` | `get_status_revision(invoice_id: BytesN<32>) -> u64` |
 | Invoice | `get_buyer_listing_acknowledged` | `get_buyer_listing_acknowledged(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `get_by_status` | `get_by_status(status: InvoiceStatus, page: u32, page_size: u32) -> Vec<Invoice>` |
@@ -609,6 +618,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `balance` | `balance(id: Address) -> i128` |
 | Pool | `total_supply` | `total_supply() -> i128` |
 | Pool | `get_stats` | `get_stats() -> PoolStats` |
+| Pool | `get_available_liquidity` | `get_available_liquidity() -> u128` |
 | Pool | `get_pool_state_hash` | `get_pool_state_hash() -> BytesN<32>` |
 | Pool | `get_realized_loss_ratio_bps` | `get_realized_loss_ratio_bps() -> u32` |
 | Pool | `backfill_cumulative_funded` | `backfill_cumulative_funded(total_funded: u128) -> ()` |
@@ -642,7 +652,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 237 public entry points across five deployable contracts.**
+**Total: 240 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
