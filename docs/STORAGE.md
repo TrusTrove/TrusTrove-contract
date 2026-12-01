@@ -59,6 +59,11 @@ All contracts follow a consistent TTL extension pattern:
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin address | `initialize()` |
+| `Verifier` | `Address` | Optional verifier role | `set_verifier()` |
+| `Guardian` | `Address` | Optional emergency guardian (#1125) | `set_guardian()` |
+| `AdminFrozen` | `bool` | `true` while the guardian has frozen admin-only writes | `freeze_admin()` / `unfreeze_admin()` |
+| `PendingAdmin` | `PendingAdminTransfer { new_admin: Address, activates_at: u64 }` | Pending delayed admin transfer (#1124); removed on accept, cancel or any immediate transfer | `propose_admin()` |
+| `MetadataKeyPolicy` | `MetadataKeyPolicy` | Active metadata key policy (#1120); absent = `Unrestricted` | `set_metadata_key_policy()` |
 
 ### Persistent Storage
 
@@ -67,6 +72,18 @@ All contracts follow a consistent TTL extension pattern:
 | DataKey | Type | Description |
 |---------|------|-------------|
 | `Profile(Address)` | `Profile` | Profile record keyed by Stellar address |
+
+#### Profile Update Sequence Number (#1128)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `ProfileVersion(Address)` | `u64` | Per-profile update counter, read with `get_profile_version(address)` |
+
+- Stored beside `Profile(Address)`, not inside it, so existing `Profile`
+  entries decode unchanged after the upgrade.
+- Set to `1` on registration and incremented only when a write changes the
+  stored profile. Profiles registered before #1128 have no entry and report
+  `0` until their first change.
 
 #### Profile Enumeration Index
 
@@ -209,8 +226,9 @@ let status = if !profile_exists {
 
 ### Storage Key Count
 
-**Approximately 2 keys per registered address** — one `Profile` record and one
-`ProfileIndex(role, n)` slot — **plus 2 constant `ProfileCount(role)` keys**
+**Approximately 3 keys per registered address** — one `Profile` record, one
+`ProfileIndex(role, n)` slot and one `ProfileVersion(address)` counter —
+**plus 2 constant `ProfileCount(role)` keys**
 (one per role) that exist once the first profile of that role is registered.
 
 ---
@@ -226,6 +244,7 @@ let status = if !profile_exists {
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
 | `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
+| `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -236,6 +255,14 @@ let status = if !profile_exists {
 | DataKey | Type | Description |
 |---------|------|-------------|
 | `Invoice(BytesN<32>)` | `Invoice` | Full invoice record keyed by SHA-256 invoice ID |
+| `StatusRevision(BytesN<32>)` | `u64` | Per-invoice lifecycle revision; absent values read as `0` | Each successful status transition |
+| `BuyerListingAcknowledgement(BytesN<32>)` | `bool` | Buyer acknowledgement marker for pre-listing consent | `acknowledge_listing()` |
+
+Status revision and acknowledgement metadata are stored separately from
+`Invoice`, so adding them does not alter the serialized invoice layout or
+prevent older invoice records from decoding. The acknowledgement gate is
+disabled by default; disabling it permits all otherwise-valid created invoices
+to be listed, including invoices created before the setting was introduced.
 
 #### Supported Asset Allow-List
 
@@ -295,10 +322,10 @@ Cancelled = 8   // issuer cancelled before listing
 
 | DataKey | Type | Description | TTL extended |
 |---------|------|-------------|--------------|
-| `IssuerIndexCount(Address)` | `u32` | Number of invoices for this issuer | On write (`extend_issuer_index`) and on read (`get_by_issuer`) |
-| `IssuerIndexEntry(Address, u32)` | `BytesN<32>` | Invoice ID by issuer + index | On write (`extend_issuer_index`) and on read (`get_by_issuer`) |
-| `BuyerIndexCount(Address)` | `u32` | Number of invoices for this buyer | On write (`extend_buyer_index`) and on read (`get_by_buyer`) |
-| `BuyerIndexEntry(Address, u32)` | `BytesN<32>` | Invoice ID by buyer + index | On write (`extend_buyer_index`) and on read (`get_by_buyer`) |
+| `IssuerIndexCount(Address)` | `u32` | Number of invoices for this issuer | On write (`extend_issuer_index`) and on read (`get_by_issuer`, `get_issuer_invoice_ids`) |
+| `IssuerIndexEntry(Address, u32)` | `BytesN<32>` | Invoice ID by issuer + index | On write (`extend_issuer_index`) and on read (`get_by_issuer`, `get_issuer_invoice_ids`) |
+| `BuyerIndexCount(Address)` | `u32` | Number of invoices for this buyer | On write (`extend_buyer_index`) and on read (`get_by_buyer`, `get_buyer_invoice_ids`) |
+| `BuyerIndexEntry(Address, u32)` | `BytesN<32>` | Invoice ID by buyer + index | On write (`extend_buyer_index`) and on read (`get_by_buyer`, `get_buyer_invoice_ids`) |
 | `StatusIndexCount(u32)` | `u32` | Number of invoices in this status | On write (`extend_status_index` / `remove_from_status_index`) and on read (`get_by_status`, `get_invoice_ids_by_status`) |
 | `StatusIndexEntry(u32, u32)` | `BytesN<32>` | Invoice ID by status + index | On write (`extend_status_index` / `remove_from_status_index`) and on read (`get_by_status`, `get_invoice_ids_by_status`) |
 | `StatusCount(u32)` | `u64` | Count of invoices in each status | On write (`increment_status_count` / `decrement_status_count`, issue #830) |
@@ -319,9 +346,17 @@ Cancelled = 8   // issuer cancelled before listing
 - `get_by_status()`, `get_by_issuer()`, and `get_by_buyer()` are paginated
   (`page`, `page_size`, capped at `MAX_PAGE_SIZE`). Each call reads at most
   `page_size` index entries, so cost is bounded regardless of index size.
+- `get_issuer_invoice_ids()` uses the same `page`/`page_size` paging over
+  the issuer index (`page_size` in `1..=MAX_PAGE_SIZE`) but returns only the
+  `IssuerIndexEntry` IDs. It never reads `Invoice` records, so its cost does
+  not depend on invoice size either (#1150).
 - `get_by_status()` still filters each page to entries whose current
   `invoice.status` matches (to handle stale index entries), so a page may
   contain fewer than `page_size` results.
+- `get_buyer_invoice_ids()` uses the same `page`/`page_size` paging over the
+  buyer index (`page_size` in `1..=MAX_PAGE_SIZE`) but returns only the
+  `BuyerIndexEntry` IDs. It never reads `Invoice` records, so its cost does
+  not depend on invoice size either (#1151).
 
 ### Storage Key Count
 
@@ -346,6 +381,7 @@ Cancelled = 8   // issuer cancelled before listing
 | `UsdcAsset` | `Address` | USDC token contract address | `initialize()` |
 | `Paused` | `bool` | Emergency circuit-breaker flag, via `trusttrove_pause::PauseState::Paused` (issue #716). Absent means not paused. | `pause()` / `unpause()` |
 | `TimeoutWindow` | `u64` | Seconds after `locked_at` before `release_after_timeout` may permissionlessly return a lock to the pool. Absent means the 30-day default; capped at 365 days. | `set_timeout_window()` |
+| `MinLockAmount` | `u128` | Minimum amount accepted by future `lock` calls (#1297). Absent means `0`, preserving the previous any-non-zero-amount behaviour. Applies only to new locks; existing locks stay releasable. | `set_min_lock_amount()` |
 
 ### Persistent Storage
 
@@ -356,6 +392,7 @@ Cancelled = 8   // issuer cancelled before listing
 | `Locked(BytesN<32>)` | `EscrowRecord` | Lock record keyed by invoice ID. Created by `lock()` and removed by `release_to_pool()` (full release), `handle_default()`, or when the residual is fully repaid. |
 | `LockedLedger(BytesN<32>)` | `u64` | Ledger sequence in which the lock was created (#1196). Written by `lock()` and removed when the `Locked` record is removed. Absent for locks created before ledger tracking existed; `get_locked_ledger()` returns `0` for those records. A partial `release_to_pool` preserves it. |
 | `IssuerReleased(BytesN<32>)` | `u128` | Durable payout evidence written by `release_to_issuer` when it consumes the `Locked` record (issue #819); consumed by exactly one `release_to_pool` and read by `was_released_to_issuer` for `pool.handle_default`. Written when the `Locked` record is removed during `release_to_issuer`. |
+| `LastReleaseRecipient(BytesN<32>)` | `Address` | Recipient of the most recent successful release/default for the invoice (#1296). Written after the token transfer succeeds by `release_to_issuer` (issuer), `release_to_pool`, `handle_default`, and `release_after_timeout` (pool). A failed transfer reverts before the write, so it never overwrites the previous recipient. Read with `get_last_release_recipient()`. |
 
 ```
 EscrowRecord {
@@ -392,6 +429,34 @@ EscrowEvent {
     caller:     Option<Address>, // Set for `DefaultHandled` events
 }
 ```
+
+The read-only `get_history_count(invoice_id)` view returns the number of history events recorded for an invoice (or `0` when absent), enabling callers to plan paginated reads via `get_history_page` without loading the full event vector into memory. History events and their count remain accessible even after the invoice's active lock is removed.
+
+#### Last Release Recipient
+
+The read-only `get_last_release_recipient(invoice_id)` view returns the address
+that received the most recent successful release or default for the invoice, or
+`None` when no release has succeeded yet (#1296). It is recorded for
+`release_to_issuer`, `release_to_pool`, `handle_default`, and
+`release_after_timeout`, and only after the token transfer succeeds. It lives
+in its own key (`LastReleaseRecipient`) rather than on `EscrowRecord`, so
+existing deployed lock records keep decoding unchanged and a new lock does not
+inherit a stale recipient from a previous lock on the same invoice.
+
+#### Custody Coverage Preflight
+
+The read-only `get_custody_coverage(invoice_id)` view (#1298) returns a
+`CustodyCoverage { tracked_amount, token_balance, can_release }`:
+
+* `tracked_amount` is the invoice's active `Locked.amount` (or `0`).
+* `token_balance` is the escrow contract's actual balance of the configured
+  asset, including unsolicited transfers and residual dust.
+* `can_release` is `true` only when a lock exists, its amount is representable
+  as a token amount, and `token_balance >= tracked_amount`.
+
+The view performs no transfer, writes no storage, and does not extend TTL, so
+it is safe to call as a preflight (including while paused) before submitting a
+release that might otherwise fail for insufficient custody.
 
 #### Partial Release and Residual Lock
 
@@ -455,7 +520,7 @@ The `History` vector entries are never removed — they form an append-only log 
 | `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | `initialize()` |
 | `MinDiscountBps` | `u32` | Admin-settable minimum invoice discount (yield floor, in bps) enforced by `fund_invoice`; max 5000 bps, `0` disables the check (issue #829) | `initialize() = 0` |
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
-| `IssuerConcentrationLimit` | `i128` | Admin-settable per-issuer active funded exposure cap, in `FundingAsset` base units, enforced by `fund_invoice`; `0` disables the check (issue #1182) | not set (reads as `0`) |
+| `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
 
 ### Persistent Storage
 
@@ -512,17 +577,6 @@ deposit would create it.
 |---------|------|-------------|
 | `FundedInvoice(BytesN<32>)` | `u128` | Funded amount keyed by invoice ID |
 | `FundedInvoiceBuyer(BytesN<32>)` | `Address` | Buyer snapshotted from the invoice contract at funding time (issue #969). `receive_repayment_with_refund` rejects a refund destination that differs from it. Removed together with `FundedInvoice` on settlement. |
-| `FundedInvoiceIssuer(BytesN<32>)` | `Address` | Issuer snapshotted from the invoice's funding context at funding time (issue #1182). Repayment and default handling use it to release the issuer's `IssuerExposure` without re-entering the invoice contract — during both the invoice is the active caller, so `get_issuer` cannot be resolved (the same no-re-entry constraint as the buyer snapshot). Removed together with `FundedInvoice` on settlement. Invoices funded before this key existed have no snapshot and no tracked exposure, so their settlement is a no-op for exposure. |
-
-#### Issuer Exposure Keys (issue #1182)
-
-| DataKey | Type | Description |
-|---------|------|-------------|
-| `IssuerExposure(Address)` | `i128` | Active funded exposure currently attributed to one issuer, in `FundingAsset` base units. Every successful `fund_invoice` adds the funded amount; `receive_repayment` / `receive_repayment_with_refund` and `handle_default` subtract it for the snapshotted issuer, saturating at `0`, so capacity is freed when the invoice settles or defaults. Reads as `0` for issuers with no live funding and on instances predating the key. Persistent rather than instance, like the per-LP position keys: exposure is per-issuer state, not pool-wide config. |
-
-The cap itself (`IssuerConcentrationLimit`, instance storage) is read by the
-funding check and by `get_issuer_concentration_limit`; the exposure keys are
-read by that check and by the `get_issuer_exposure(issuer)` view.
 
 ### Protocol Fee & Yield Distribution Math
 
@@ -539,14 +593,13 @@ $$\text{lp\_yield} = \text{yield\_amount} - \text{protocol\_cut}$$
 
 ### Storage Key Count
 
-**Approximately 8 instance + 3 lifetime counters + (5 × number_of_LPs) + (3 × number_of_funded_invoices) + (1 × number_of_issuers_funded).**
+**Approximately 8 instance + 3 lifetime counters + (5 × number_of_LPs) + (2 × number_of_funded_invoices).**
 
 In practice most pools will have:
 - 8 instance keys (constant)
 - up to 3 persistent lifetime counters (created lazily on first use)
 - 5 keys per active LP
-- 3 keys per funded invoice — `FundedInvoice`, `FundedInvoiceBuyer` and `FundedInvoiceIssuer` (all removed on repayment/default)
-- 1 key per issuer that has been funded (`IssuerExposure`, kept at `0` once all of that issuer's invoices have settled; issue #1182)
+- 2 keys per funded invoice (removed on repayment/default)
 
 ---
 
@@ -597,6 +650,25 @@ unchanged, and an `upgraded` event carrying the new Wasm hash is emitted. Calls
 from any address other than the stored admin fail authorization. Protect the admin
 with a multisig as described in [DEPLOYMENT.md](../DEPLOYMENT.md). See that
 document for the redeployment rollback procedure.
+
+### Storage compatibility check (issue #1207)
+
+Before every upgrade, prove that state written by the Wasm currently on-chain
+still decodes under the new Wasm. `scripts/migration_fixture.sh` builds the
+baseline and candidate contracts, writes representative registry, invoice,
+escrow and pool state through the baseline, upgrades each contract with
+`upgrade`, and asserts that every read returns the same decoded value and that
+the upgraded contracts still accept writes. See "Pre-upgrade storage migration
+check" in [DEPLOYMENT.md](../DEPLOYMENT.md).
+
+### Escrow token recovery (issue #1201)
+
+`recover_token(token, to, amount)` lets the admin move a token that was sent to
+the escrow by mistake. It reads only the `Admin` and `UsdcAsset` instance keys
+and never reads or writes `Locked`, `LockedLedger`, `History` or
+`IssuerReleased` entries. The funding asset (`UsdcAsset`) is rejected with
+`InvalidToken`, because every active lock is collateral in that asset. No new
+storage key was added, so existing entries decode unchanged.
 
 ### Construction vs. upgrade (issue #827)
 
