@@ -825,7 +825,7 @@ impl RegistryContract {
         }
     }
 
-    /// Returns the decoded [`Role`] of a registered address, if any.
+    /// Returns the decoded [`Role`] of a registered address.
     ///
     /// Lightweight decoded accessor that sits alongside
     /// [`is_verified`](Self::is_verified) and
@@ -845,31 +845,27 @@ impl RegistryContract {
     /// * No `require_auth()` call is made — this is a read-only view.
     ///
     /// # Panics
-    /// * Does not panic — unregistered addresses are reported as `None`,
-    ///   mirroring how `get_verification_status` reports `Unregistered`.
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
     ///
     /// # Returns
-    /// * `Option<Role>` - `Some(role)` when a profile is stored for
-    ///   `address`, `None` otherwise. When the entry exists, its TTL is
-    ///   extended using the same threshold and target duration as the write
-    ///   path.
+    /// * `Role` - The stored role. The profile TTL is extended using the same
+    ///   threshold and target duration as the write path.
     ///
     /// # Example
     /// ```ignore
-    /// let role = client.get_role(&issuer); // Some(Role::Issuer)
+    /// let role = client.get_role(&issuer); // Role::Issuer
     /// ```
-    pub fn get_role(env: Env, address: Address) -> Option<Role> {
+    pub fn get_role(env: Env, address: Address) -> Role {
         let key = DataKey::Profile(address);
-        match env.storage().persistent().get::<_, Profile>(&key) {
-            Some(profile) => {
-                let role = profile.role();
-                env.storage()
-                    .persistent()
-                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-                Some(role)
-            }
-            None => None,
-        }
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        profile.role()
     }
 
     /// Returns how many profiles are registered for `role`.
