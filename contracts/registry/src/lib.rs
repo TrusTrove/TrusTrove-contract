@@ -619,6 +619,32 @@ impl RegistryContract {
         env.crypto().sha256(&payload).into()
     }
 
+    /// Returns when a profile was registered without returning its metadata.
+    ///
+    /// Reads the profile entry from persistent storage and extends its TTL
+    /// using the same threshold and target duration as the write path.
+    ///
+    /// # Auth
+    /// No authorization is required — this is a read-only view.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    ///
+    /// # Returns
+    /// * `u64` - Unix timestamp when the profile was registered.
+    pub fn get_registered_at(env: Env, address: Address) -> u64 {
+        let key = DataKey::Profile(address);
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        profile.registered_at
+    }
+
     /// Retrieves a registered profile by address.
     ///
     /// Reads the profile entry from persistent storage, extends its TTL using
