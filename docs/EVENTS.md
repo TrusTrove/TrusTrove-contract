@@ -891,7 +891,7 @@ Emitted when locked funds are released back to the pool (on repayment).
 | `topic[0]` | `Symbol` | `"released_to_pool"` |
 | `topic[1]` | `BytesN<32>` | Invoice ID |
 | `topic[2]` | `Address` | Pool contract address |
-| **Data** | `u128` | Released amount (repayment amount) |
+| **Data** | `(u128, u64)` | Released amount and release sequence |
 
 **Emitted by:** `release_to_pool()` in `contracts/escrow/src/lib.rs:243`
 
@@ -916,6 +916,27 @@ This append-only history means the `EscrowEvent` log records every `ReleasedToPo
 `get_total_returned_to_pool(invoice_id)` returns that running total on-chain:
 it sums `ReleasedToPool` and `DefaultHandled` amounts with checked `u128`
 arithmetic and excludes issuer and timeout releases.
+
+---
+
+### `final_release`
+
+Emitted when a successful `release_to_pool` leaves no residual locked amount
+for the invoice. Partial releases that leave a residual do not emit this event.
+Its data is the cumulative amount released for the invoice, including prior
+issuer and pool releases. It is emitted at most once; replayed releases fail.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"final_release"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `u128` | Cumulative amount released |
+
+**Emitted by:** `release_to_pool()` in `contracts/escrow/src/lib.rs`
+
+The event is published immediately before `released_to_pool`, which remains
+the last event emitted by that call.
 
 ---
 
