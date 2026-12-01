@@ -78,6 +78,7 @@ batch_register_issuers(entries) → Vec<Address>   ← admin only, max 50, retur
 batch_register_buyers(entries) → Vec<Address>    ← admin only, max 50, returns skipped
 is_verified(address) → bool
 get_profile(address) → Profile
+has_profile(address) → bool                         ← true regardless of verification status
 get_profile_count(role) → u32                    ← issuers/buyers registered, O(1)
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
 revoke(address) → bool
@@ -373,8 +374,6 @@ set_min_discount(bps) → bool               ← admin only, yield floor enforce
 get_min_discount_bps() → u32
 set_max_time_to_maturity(max_seconds) → bool  ← admin only, 0 = unrestricted, enforced in fund_invoice (#1184)
 get_max_time_to_maturity() → u64
-set_max_invoice_exposure(max_bps) → bool   ← admin only, 0 = unrestricted, enforced in fund_invoice (#1180)
-get_max_invoice_exposure_bps() → u32
 get_stats() → PoolStats
 get_pool_config() → PoolConfig          ← references + funding policy in one read (#1188)
 get_max_fundable_amount() → u128        ← available principal under liquidity and utilization caps
@@ -415,14 +414,20 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `update_metadata` | `update_metadata(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
+| Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
+| Registry | `get_registered_at` | `get_registered_at(address: Address) -> u64` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
+| Registry | `has_profile` | `has_profile(address: Address) -> bool` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
+| Registry | `get_verification_changed_at` | `get_verification_changed_at(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
-| Registry | `get_role` | `get_role(address: Address) -> Option<Role>` |
+| Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
+| Registry | `revoke_with_reason` | `revoke_with_reason(address: Address, reason_hash: BytesN<32>) -> bool` |
+| Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
@@ -490,7 +495,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_default_grace_seconds` | `get_default_grace_seconds() -> u64` |
 | Invoice | `mark_defaulted` | `mark_defaulted(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `set_expiry_window` | `set_expiry_window(window: u64) -> ()` |
-| Invoice | `get_listing_expiry_preview` | `get_listing_expiry_preview(invoice_id: BytesN<32>) -> ListingExpiryPreview` |
+| Invoice | `set_buyer_acknowledgement` | `set_buyer_acknowledgement(required: bool) -> ()` |
+| Invoice | `get_buyer_acknowledgement` | `get_buyer_acknowledgement() -> bool` |
+| Invoice | `acknowledge_listing` | `acknowledge_listing(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `get_expiry_window` | `get_expiry_window() -> u64` |
 | Invoice | `set_max_invoice_lifetime` | `set_max_invoice_lifetime(lifetime: u64) -> ()` |
 | Invoice | `get_max_invoice_lifetime` | `get_max_invoice_lifetime() -> u64` |
@@ -513,7 +520,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_funding_asset` | `get_funding_asset(invoice_id: BytesN<32>) -> Address` |
 | Invoice | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> u128` |
 | Invoice | `get` | `get(invoice_id: BytesN<32>) -> Invoice` |
-| Invoice | `exists` | `exists(invoice_id: BytesN<32>) -> bool` |
+| Invoice | `get_status_revision` | `get_status_revision(invoice_id: BytesN<32>) -> u64` |
+| Invoice | `get_buyer_listing_acknowledged` | `get_buyer_listing_acknowledged(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `get_by_status` | `get_by_status(status: InvoiceStatus, page: u32, page_size: u32) -> Vec<Invoice>` |
 | Invoice | `get_invoice_ids_by_status` | `get_invoice_ids_by_status(status: InvoiceStatus, cursor: Option<u32>, page_size: u32) -> InvoiceIdPage` |
 | Invoice | `get_ids_by_created_at_range` | `get_ids_by_created_at_range(start_time: u64, end_time: u64, cursor: Option<u32>, page_size: u32) -> InvoiceIdPage` |
@@ -560,6 +568,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_locked_batch` | `get_locked_batch(invoice_ids: Vec<BytesN<32>>) -> Vec<LockState>` |
 | Escrow | `get_lock_expiration` | `get_lock_expiration(invoice_id: BytesN<32>) -> Option<u64>` |
 | Escrow | `get_locked_ledger` | `get_locked_ledger(invoice_id: BytesN<32>) -> u64` |
+| Escrow | `get_release_sequence` | `get_release_sequence(invoice_id: BytesN<32>) -> u64` |
 | Escrow | `get_total_returned_to_pool` | `get_total_returned_to_pool(invoice_id: BytesN<32>) -> u128` |
 | Escrow | `get_custody_balance` | `get_custody_balance() -> i128` |
 | Escrow | `get_lock_checksum` | `get_lock_checksum(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
@@ -600,6 +609,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `balance` | `balance(id: Address) -> i128` |
 | Pool | `total_supply` | `total_supply() -> i128` |
 | Pool | `get_stats` | `get_stats() -> PoolStats` |
+| Pool | `get_pool_state_hash` | `get_pool_state_hash() -> BytesN<32>` |
 | Pool | `get_realized_loss_ratio_bps` | `get_realized_loss_ratio_bps() -> u32` |
 | Pool | `backfill_cumulative_funded` | `backfill_cumulative_funded(total_funded: u128) -> ()` |
 | Pool | `get_share_price` | `get_share_price() -> u128` |
@@ -632,7 +642,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 226 public entry points across five deployable contracts.**
+**Total: 237 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
@@ -748,8 +758,6 @@ Invoice status: → Repaid
 **Yield Floor (min_discount_bps):** Defaults to 0 bps (disabled) at deployment, so funding behavior is unchanged until an admin opts in. `fund_invoice` is permissionless and, before this mechanism, accepted any listed invoice regardless of discount — an issuer/buyer pair could list at 1 bp and deploy LP capital for near-zero yield. The stored admin can set a floor between 0 and 5000 bps via `pool.set_min_discount(bps)` (bounded by the invoice contract's 5000-bps discount cap); `fund_invoice` then rejects any invoice whose `discount_bps` is below the floor with `PoolError::DiscountBelowMinimum`, and `pool.get_min_discount_bps()` reads the current value. Choosing the actual floor value is an admin/policy decision (#829).
 
 **Maximum Time to Maturity (max_time_to_maturity):** Defaults to 0 (unrestricted), so funding behavior is unchanged until an admin opts in. The stored admin can cap how far out a newly funded invoice may be due via `pool.set_max_time_to_maturity(max_seconds)`; `fund_invoice` and `batch_fund_invoice` then reject an invoice whose remaining time to maturity (`due_date - now`) exceeds the maximum with `PoolError::MaturityTooLong`. An invoice exactly at the maximum is accepted, and setting `0` removes the limit. The rule is checked only when an invoice is newly funded, so invoices the pool already funded are unaffected by a later change. `pool.get_max_time_to_maturity()` reads the current value (#1184).
-
-**Per-Invoice Exposure Limit (max_invoice_exposure_bps):** Defaults to 0 (unrestricted), so funding behavior is unchanged until an admin opts in. The stored admin can cap the maximum percentage of `TotalDeposits` (0–10,000 bps) that a single newly funded invoice may consume via `pool.set_max_invoice_exposure(max_bps)`; `fund_invoice` and `batch_fund_invoice` then reject an invoice whose `funded_amount` exceeds `total_deposits * max_bps / 10_000` with `PoolError::InvoiceExposureLimitExceeded`, even when overall pool utilization is low. An invoice exactly at the limit is accepted, and setting `0` removes the limit. The rule is checked only when an invoice is newly funded, so invoices the pool already funded remain valid. `pool.get_max_invoice_exposure_bps()` reads the current value (#1180).
 
 Repayment does **not** rest on the funding lock: the buyer's USDC settles through escrow (`escrow.release_to_pool` consumes either a live lock or the Step 4 issuer-release marker) and lands at the pool. The escrow contract is otherwise involved in funding and issuer payout (Steps 3–4) and default handling (Step 7).
 
