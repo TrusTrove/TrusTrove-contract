@@ -146,9 +146,6 @@ Emitted when the invoice's issuer or buyer raises the dispute flag for an
 invoice with funds in flight. The flag is informational and does not freeze
 funds or block repayment or default processing. Repeated calls do not emit
 duplicate events.
-### `delivery_evidence_recorded`
-
-Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence hash after shipment (issue #1162). Only the hash is published — the delivery documents themselves stay off-chain.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -159,6 +156,16 @@ Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence h
 | **Data** | `()` | None |
 
 **Emitted by:** `raise_dispute()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `delivery_evidence_recorded`
+
+Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence hash after shipment (issue #1162). Only the hash is published — the delivery documents themselves stay off-chain.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
 | `topic[0]` | `Symbol` | `"delivery_evidence_recorded"` |
 | `topic[1]` | `BytesN<32>` | Invoice ID |
 | `topic[2]` | `Address` | Actor (buyer or issuer) that attached the hash |
