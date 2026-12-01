@@ -165,6 +165,11 @@ pub enum DataKey {
     /// Appended after `LifetimeRepaidVolume` to keep existing discriminants
     /// stable.
     MaxInvoiceExposureBps,
+    /// Admin-configured minimum discounted principal, in funding-asset base
+    /// units, that `fund_invoice` will advance (issue #1293). Defaults to `0`
+    /// (no floor). Appended after `MaxInvoiceExposureBps` so existing storage
+    /// key encodings stay stable.
+    MinFundPrincipal,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,

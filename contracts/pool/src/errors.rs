@@ -68,4 +68,10 @@ pub enum PoolError {
     /// checked when an invoice is newly funded, and never while the limit is
     /// at its default of `0` (unrestricted) (issue #1180).
     InvoiceExposureLimitExceeded = 31,
+    /// The discounted principal that would be funded is below the
+    /// admin-configured minimum funding amount (`DataKey::MinFundPrincipal`,
+    /// set via `set_min_fund_principal`). Checked before any escrow
+    /// interaction so dust advances never consume storage or event budget
+    /// (issue #1293).
+    UnderMinimumFunding = 32,
 }

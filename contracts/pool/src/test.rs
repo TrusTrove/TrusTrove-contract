@@ -11143,7 +11143,7 @@ fn test_fund_invoice_exact_min_fund_principal_boundary_accepted() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #31)")]
+#[should_panic(expected = "Error(Contract, #32)")]
 fn test_batch_fund_invoice_below_min_fund_principal_rejected() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
