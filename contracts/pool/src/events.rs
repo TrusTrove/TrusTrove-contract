@@ -226,3 +226,9 @@ pub fn issuer_concentration_updated(env: &Env, old_cap: i128, new_cap: i128) {
         (old_cap, new_cap),
     );
 }
+
+
+    );
+}
+    );
+}

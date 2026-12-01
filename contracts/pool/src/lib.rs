@@ -1336,6 +1336,7 @@ impl PoolContract {
     ///   `set_issuer_concentration_limit`). An amount landing exactly on the
     ///   cap is accepted; the cap defaults to 0 (disabled), where the check
     ///   is skipped (issue #1182).
+
     ///
     /// # Returns
     /// * `bool` - `true` when the invoice is funded.
