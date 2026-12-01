@@ -719,6 +719,24 @@ bps) emits nothing.
 
 ---
 
+### `max_loss_threshold_updated`
+
+Emitted when the admin changes the optional realised-loss threshold that gates
+new funding, via `set_max_loss_threshold` (issue #1289). `None` disables the
+check. A rejected call (non-admin, or threshold above 10,000 bps) emits
+nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_loss_threshold_updated"` |
+| **Data** | `(Option<u32>, Option<u32>)` | `(old_threshold_bps, new_threshold_bps)` |
+
+**Emitted by:** `set_max_loss_threshold()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs`
+
+---
+
 ### `allowance_approved`
 
 Emitted by the SEP-41 `approve()` whenever an LP's spending grant changes.

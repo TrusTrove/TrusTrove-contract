@@ -165,6 +165,11 @@ pub enum DataKey {
     /// Appended after `LifetimeRepaidVolume` to keep existing discriminants
     /// stable.
     MaxInvoiceExposureBps,
+    /// Optional maximum realised-loss threshold in basis points, compared
+    /// against cumulative realised loss over cumulative funded volume before
+    /// new funding is allowed (issue #1289). Unset means disabled. Appended
+    /// after `MaxInvoiceExposureBps` to keep existing discriminants stable.
+    MaxLossThresholdBps,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
