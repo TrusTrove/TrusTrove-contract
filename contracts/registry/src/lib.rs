@@ -249,7 +249,7 @@ impl RegistryContract {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
-        let admin = Self::require_admin_auth(&env);
+        Self::require_admin_auth(&env);
 
         // Pre-validate ALL entries' metadata before processing any of them.
         // This ensures atomicity: if any entry has invalid metadata, the
@@ -1023,7 +1023,7 @@ impl RegistryContract {
     /// ```
     pub fn revoke(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_auth(&env);
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -1165,7 +1165,7 @@ impl RegistryContract {
     /// ```
     pub fn reinstate(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_auth(&env);
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
