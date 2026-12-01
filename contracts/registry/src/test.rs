@@ -2446,10 +2446,7 @@ fn test_get_registered_at_returns_registration_time_after_metadata_update() {
 fn test_get_registered_at_unregistered_returns_not_found() {
     let (env, _admin, client) = setup();
     let unknown = Address::generate(&env);
-    let err = client
-        .try_get_registered_at(&unknown)
-        .unwrap_err()
-        .unwrap();
+    let err = client.try_get_registered_at(&unknown).unwrap_err().unwrap();
     assert_eq!(err, RegistryError::NotFound.into());
 }
 
