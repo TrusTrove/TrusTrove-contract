@@ -24,7 +24,14 @@ jobs:
       # needs no toolchain, so syntax errors fail fast and cheap.
       - name: Install actionlint
         run: |
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) 1.7.11
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --location --silent --show-error \
+            --retry 5 --retry-all-errors --retry-delay 2 \
+            --output "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.11/actionlint_1.7.11_linux_amd64.tar.gz
+          echo "900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a  $archive" | sha256sum --check --status
+          tar -xzf "$archive" actionlint
           ./actionlint -version
         shell: bash
 
@@ -65,6 +72,24 @@ jobs:
       - name: Test contract API generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_contract_api.py'
 
+      - name: Check contract event schema fixture
+        run: python3 scripts/check_event_schema.py --check
+
+      - name: Test event schema checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_event_schema.py'
+
+      - name: Test TypeScript bindings generator
+        run: python3 -m unittest discover -s scripts -p 'test_generate_ts_bindings.py'
+
+      - name: Test ABI compatibility checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_abi_compat.py'
+
+      - name: Test release checklist verifier
+        run: python3 -m unittest discover -s scripts -p 'test_verify_release.py'
+
+      - name: Test deployed code hash preflight
+        run: python3 -m unittest discover -s scripts -p 'test_check_deployed_hashes.py'
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -76,6 +101,19 @@ jobs:
 
       - name: Build wasm (release)
         run: cargo build --workspace --release --target wasm32v1-none
+
+      - name: Verify deployment manifest against release WASMs
+        run: |
+          # Use placeholder addresses to check local build provenance without a deployment.
+          python3 scripts/deployment_manifest.py write deployments.json \
+            ci-registry ci-invoice ci-escrow-usdc ci-escrow-xlm ci-pool-usdc ci-pool-xlm
+          python3 scripts/deployment_manifest.py verify deployments.json
+
+      - name: Verify generated TypeScript client bindings match WASM specs
+        run: python3 scripts/generate_ts_bindings.py --check
+
+      - name: Verify compiled WASM release artifacts
+        run: python3 scripts/verify_release.py --check-wasm-only
 
       - name: Test (default features)
         run: cargo test --workspace
@@ -112,6 +150,42 @@ jobs:
           [ "$INVOICE" -le "$INVOICE_BUDGET" ] || exit 1
           [ "$ESCROW" -le "$ESCROW_BUDGET" ] || exit 1
           [ "$POOL" -le "$POOL_BUDGET" ] || exit 1
+
+  migration-fixture:
+    name: storage migration fixture
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The fixture builds the pull request's base commit, so it needs history.
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: 1.85.0
+          targets: wasm32v1-none
+
+      - name: Ensure wasm32v1-none target
+        run: rustup target add wasm32v1-none --toolchain 1.85.0
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run storage migration fixture
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE_SHA:-}"
+          if [ -z "$base" ]; then
+            base="${PUSH_BEFORE_SHA:-}"
+          fi
+          case "$base" in
+            ''|0000000000000000000000000000000000000000) base="HEAD~1" ;;
+          esac
+          bash scripts/migration_fixture.sh --base-ref "$base"
+        shell: bash
 
   coverage:
     name: coverage
