@@ -249,8 +249,7 @@ impl RegistryContract {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
 
         // Pre-validate ALL entries' metadata before processing any of them.
         // This ensures atomicity: if any entry has invalid metadata, the
@@ -1024,8 +1023,7 @@ impl RegistryContract {
     /// ```
     pub fn revoke(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -1167,8 +1165,7 @@ impl RegistryContract {
     /// ```
     pub fn reinstate(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -1307,8 +1304,7 @@ impl RegistryContract {
     /// * `RegistryError::NotInitialized` if the contract has not been initialized.
     pub fn transfer_ownership(env: Env, new_admin: Address) {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        let admin = Self::require_admin_auth(&env);
         new_admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         // A proposal made by the outgoing admin must not outlive it.
@@ -1349,8 +1345,7 @@ impl RegistryContract {
     /// ```
     pub fn transfer_admin(env: Env, new_admin: Address) {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        let admin = Self::require_admin_auth(&env);
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         // A proposal made by the outgoing admin must not outlive it.
         env.storage().instance().remove(&DataKey::PendingAdmin);
@@ -1911,6 +1906,12 @@ impl RegistryContract {
     fn require_admin_unfrozen(env: &Env) -> Address {
         Self::require_not_frozen(env);
         Self::require_admin(env)
+    }
+
+    fn require_admin_auth(env: &Env) -> Address {
+        let admin = Self::require_admin_unfrozen(env);
+        admin.require_auth();
+        admin
     }
 
     fn require_guardian(env: &Env) -> Address {

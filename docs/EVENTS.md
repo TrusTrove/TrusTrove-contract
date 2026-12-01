@@ -895,6 +895,20 @@ Emitted when locked funds are released back to the pool (on repayment).
 
 **Emitted by:** `release_to_pool()` in `contracts/escrow/src/lib.rs:243`
 
+### `final_release`
+
+Emitted once when a release clears an invoice's residual locked amount. The
+event is published before `released_to_pool`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"final_release"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `u128` | Cumulative amount released for the invoice |
+
+**Emitted by:** `release_to_pool()` in `contracts/escrow/src/lib.rs`
+
 #### Last release recipient
 
 After a successful transfer, the pool address is recorded as the invoice's
