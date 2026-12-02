@@ -9034,12 +9034,12 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 1_990_000,
-        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
+        cpu < 2_100_000,
+        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence + #1182 issuer exposure) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 450_000,
-        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
+        mem < 490_000,
+        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence + #1182 issuer exposure) must stay within its re-pinned memory budget: {mem}"
     );
 }
 

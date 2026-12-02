@@ -279,3 +279,16 @@ pub fn max_invoice_exposure_updated(env: &Env, old_max_bps: u32, new_max_bps: u3
         (old_max_bps, new_max_bps),
     );
 }
+
+/// Emitted by set_issuer_concentration_limit when the admin changes the
+/// per-issuer active funded exposure cap enforced at funding (issue #1182).
+/// Like max_maturity_updated, it carries the old value as well as the new
+/// one;   means disabled. A rejected change (non-admin caller or a
+/// negative cap) emits nothing. The name stays within Soroban's 32-character
+/// symbol limit (issuer_concentration_limit_updated would be 34).
+pub fn issuer_concentration_updated(env: &Env, old_cap: i128, new_cap: i128) {
+    env.events().publish(
+        (Symbol::new(env, "issuer_concentration_updated"),),
+        (old_cap, new_cap),
+    );
+}

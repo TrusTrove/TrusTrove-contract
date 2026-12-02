@@ -1291,6 +1291,16 @@
                         "key": {
                           "vec": [
                             {
+                              "symbol": "MaxLossThresholdBps"
+                            }
+                          ]
+                        },
+                        "val": "void"
+                      },
+                      {
+                        "key": {
+                          "vec": [
+                            {
                               "symbol": "MaxUtilizationBps"
                             }
                           ]
@@ -1989,7 +1999,7 @@
                   "u128": "9800000000"
                 },
                 {
-                  "u64": "60"
+                  "u64": "1"
                 }
               ]
             }
