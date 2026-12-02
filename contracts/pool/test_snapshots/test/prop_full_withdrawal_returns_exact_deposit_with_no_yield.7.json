@@ -239,7 +239,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "u128": "209193441568"
+                  "u128": "366532280793"
                 }
               ]
             }
@@ -261,7 +261,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "u128": "209193441568"
+                  "u128": "366532280793"
                 }
               ]
             }
@@ -1134,7 +1134,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "u128": "209193441568"
+                  "u128": "366532280793"
                 }
               }
             },
@@ -1173,7 +1173,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "u128": "209193441568"
+                  "u128": "366532280793"
                 }
               }
             },
@@ -1288,6 +1288,16 @@
                         "val": {
                           "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON"
                         }
+                      },
+                      {
+                        "key": {
+                          "vec": [
+                            {
+                              "symbol": "MaxLossThresholdBps"
+                            }
+                          ]
+                        },
+                        "val": "void"
                       },
                       {
                         "key": {

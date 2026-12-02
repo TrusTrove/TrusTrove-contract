@@ -31,6 +31,15 @@
         "(Symbol::new(env,\"default_resolved\"),invoice_id.clone(),pool.clone(),caller.clone(),),(amount,sequence),"
       ]
     },
+    "final_release": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "total_released:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"final_release\"),invoice_id.clone()),total_released,"
+      ]
+    },
     "funds_locked": {
       "params": [
         "invoice_id:&BytesN<32>",
@@ -442,6 +451,15 @@
         "(Symbol::new(env,\"allowance_approved\"),from.clone()),(spender.clone(),amount,expiration_ledger),"
       ]
     },
+    "donation_reconciled": {
+      "params": [
+        "donated:u128",
+        "total_deposits:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"donation_reconciled\"),),(donated,total_deposits),"
+      ]
+    },
     "invoice_defaulted": {
       "params": [
         "invoice_id:&BytesN<32>",
@@ -468,6 +486,17 @@
       ],
       "publish": [
         "(Symbol::new(env,\"lp_deposited\"),lp.clone()),(usdc_amount,shares_issued),"
+      ]
+    },
+    "lp_position_checkpoint": {
+      "params": [
+        "lp:&Address",
+        "resulting_shares:u128",
+        "principal:u128",
+        "ledger_time:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_position_checkpoint\"),lp.clone()),(resulting_shares,principal,ledger_time),"
       ]
     },
     "lp_withdrawn": {
@@ -498,6 +527,15 @@
         "(Symbol::new(env,\"max_invoice_exposure_updated\"),),(old_max_bps,new_max_bps),"
       ]
     },
+    "max_loss_threshold_updated": {
+      "params": [
+        "old_threshold_bps:Option<u32>",
+        "new_threshold_bps:Option<u32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_loss_threshold_updated\"),),(old_threshold_bps,new_threshold_bps),"
+      ]
+    },
     "max_maturity_updated": {
       "params": [
         "old_max_seconds:u64",
@@ -523,6 +561,15 @@
       ],
       "publish": [
         "(Symbol::new(env,\"min_discount_updated\"),),(old_min_bps,new_min_bps),"
+      ]
+    },
+    "min_fund_principal_updated": {
+      "params": [
+        "old_min:u128",
+        "new_min:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"min_fund_principal_updated\"),),(old_min,new_min),"
       ]
     },
     "ownership_transferred": {
@@ -608,6 +655,15 @@
       ],
       "publish": [
         "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    },
+    "utilization_updated": {
+      "params": [
+        "old_bps:u32",
+        "new_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"utilization_updated\"),),(old_bps,new_bps),"
       ]
     }
   },

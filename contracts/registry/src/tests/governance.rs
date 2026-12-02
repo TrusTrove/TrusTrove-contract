@@ -6,7 +6,7 @@ extern crate std;
 
 use crate::{
     DataKey, MetadataKeyPolicy, PendingAdminTransfer, RegistryContract, RegistryContractClient,
-    RegistryError, METADATA_KEYS_V1, MIN_ADMIN_TRANSFER_DELAY,
+    RegistryError, Role, METADATA_KEYS_V1, MIN_ADMIN_TRANSFER_DELAY,
 };
 use soroban_sdk::{
     map,
@@ -442,7 +442,7 @@ fn freeze_keeps_reads_results_and_self_service_writes() {
     client.update_profile(&issuer, &meta(&env, "name", "Acme"));
     let buyer = Address::generate(&env);
     client.register_buyer(&buyer, &map![&env]);
-    assert!(client.get_role(&buyer).is_some());
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
 }
 
 #[test]
@@ -582,7 +582,10 @@ fn allowlist_v1_rejects_unknown_keys_on_every_write_path() {
         client.try_batch_register_buyers(&entries),
         Err(Ok(RegistryError::UnknownMetadataKey.into()))
     );
-    assert!(client.get_role(&other).is_none());
+    assert_eq!(
+        client.try_get_role(&other),
+        Err(Ok(RegistryError::NotFound.into()))
+    );
     // Key match is exact (case-sensitive).
     assert_eq!(
         client.try_register_issuer(&other, &meta(&env, "Name", "Acme")),

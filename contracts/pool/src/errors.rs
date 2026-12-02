@@ -75,5 +75,20 @@ pub enum PoolError {
     /// the cap is accepted; only `current + amount > cap` is rejected. The
     /// cap defaults to `0` (disabled), where the check is skipped entirely
     /// (issue #1182).
-    IssuerConcentrationExceeded = 32,
+    IssuerConcentrationExceeded = 35,
+    /// The discounted principal that would be funded is below the
+    /// admin-configured minimum funding amount (`DataKey::MinFundPrincipal`,
+    /// set via `set_min_fund_principal`). Checked before any escrow
+    /// interaction so dust advances never consume storage or event budget
+    /// (issue #1293).
+    UnderMinimumFunding = 32,
+    /// Cumulative realised loss exceeds the admin-configured maximum loss
+    /// threshold (`DataKey::MaxLossThresholdBps`, set via
+    /// `set_max_loss_threshold`), so new funding is halted until reviewed.
+    /// Never triggers while the threshold is unset (issue #1289).
+    MaxLossExceeded = 33,
+    /// `reconcile_donation` found no unaccounted funding-asset balance to
+    /// reconcile (the actual token balance does not exceed the pool's
+    /// recorded available liquidity) (issue #1291).
+    NoDonationToReconcile = 34,
 }

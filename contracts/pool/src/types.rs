@@ -187,6 +187,16 @@ pub enum DataKey {
     /// caller, so Soroban's no-re-entry rule forbids resolving it then —
     /// the same constraint that produced `FundedInvoiceBuyer` (#969).
     FundedInvoiceIssuer(BytesN<32>),
+    /// Admin-configured minimum discounted principal, in funding-asset base
+    /// units, that `fund_invoice` will advance (issue #1293). Defaults to `0`
+    /// (no floor). Appended after `MaxInvoiceExposureBps` so existing storage
+    /// key encodings stay stable.
+    MinFundPrincipal,
+    /// Optional maximum realised-loss threshold in basis points, compared
+    /// against cumulative realised loss over cumulative funded volume before
+    /// new funding is allowed (issue #1289). Unset means disabled. Appended
+    /// after `MinFundPrincipal` to keep existing discriminants stable.
+    MaxLossThresholdBps,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -228,6 +238,24 @@ pub struct PoolConfig {
     /// Maximum number of invoices accepted by one `batch_fund_invoice` call
     /// (`MAX_BATCH_SIZE`).
     pub max_batch_size: u32,
+    /// Maximum realised-loss threshold in basis points enforced before new
+    /// funding, or `None` when unset (no threshold, issue #1289).
+    pub max_loss_threshold_bps: Option<u32>,
+}
+
+/// Read-only asset balance reconciliation snapshot returned by
+/// `get_asset_balance_reconciliation` (issue #1288).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssetBalanceReconciliation {
+    /// Recorded available liquidity (`TotalDeposits - TotalFunded`) in
+    /// funding-asset base units.
+    pub recorded_available_liquidity: u128,
+    /// Actual funding-asset balance held by the pool contract.
+    pub actual_token_balance: u128,
+    /// `actual_token_balance - recorded_available_liquidity`, negative when
+    /// the pool holds less than its books report.
+    pub signed_difference: i128,
 }
 
 /// Canonical XDR payload hashed by `get_pool_state_hash`.
@@ -276,6 +304,9 @@ pub enum FundingRejectionReason {
     MaturityTooLong,
     InsufficientLiquidity,
     UtilizationCapExceeded,
+    /// Cumulative realised loss exceeds the admin-configured maximum loss
+    /// threshold (issue #1289).
+    MaxLossExceeded,
     Overflow,
 }
 
