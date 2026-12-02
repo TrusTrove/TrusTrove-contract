@@ -221,6 +221,9 @@ let status = if !profile_exists {
   rewritten or freed, and revoked profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
+- `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
+  with `NotFound` if no profile exists. It reads the stored profile directly
+  and does not require authorization.
 - `get_verification_status(address)` returns a three-valued enum
   (`Unregistered`, `Verified`, `Revoked`).
 
@@ -522,6 +525,7 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
 | `TotalDepositCap` | `u128` | Admin-settable cap on `TotalDeposits`, in funding-asset stroops, enforced by `deposit` before the transfer; `0` means uncapped (issue #1179). Appended last so earlier discriminants are unchanged | not set (reads as `0`) |
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
+| `MinFundPrincipal` | `u128` | Admin-settable minimum discounted principal, in `FundingAsset` base units, that `fund_invoice` and `batch_fund_invoice` will advance; `0` means no floor (issue #1293) | not set (reads as `0`) |
 
 ### Persistent Storage
 

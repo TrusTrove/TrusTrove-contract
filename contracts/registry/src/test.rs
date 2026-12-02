@@ -84,6 +84,54 @@ fn test_is_verified_returns_false_for_unknown() {
 }
 
 #[test]
+fn test_has_profile_for_all_verification_states_without_changing_state() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    assert!(!client.has_profile(&unknown));
+    assert!(!client.has_profile(&unknown));
+    assert_eq!(
+        client.get_verification_status(&unknown),
+        VerificationStatus::Unregistered
+    );
+
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Pending
+    );
+    assert!(client.has_profile(&issuer));
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Pending
+    );
+
+    client.verify_profile(&admin, &issuer, &true);
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Verified
+    );
+
+    client.revoke(&issuer);
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+
+    // Existence checks are public read views and do not require authorization.
+    env.set_auths(&[]);
+    assert!(client.has_profile(&issuer));
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+}
+
+#[test]
 fn test_revoke_sets_verified_false() {
     let (env, admin, client) = setup();
     let issuer = Address::generate(&env);
@@ -2339,7 +2387,7 @@ fn test_documented_verification_state_transitions() {
     );
 }
 
-// ============== GET_ROLE VIEW TESTS (#609) ==============
+// ============== GET_ROLE VIEW TESTS (#1115) ==============
 
 #[test]
 fn test_get_role_returns_issuer_role() {
@@ -2347,7 +2395,7 @@ fn test_get_role_returns_issuer_role() {
     let issuer = Address::generate(&env);
     client.register_issuer(&issuer, &map![&env]);
     // Decoded on-chain: no need to reverse-engineer packed_flags (#609).
-    assert_eq!(client.get_role(&issuer), Some(Role::Issuer));
+    assert_eq!(client.get_role(&issuer), Role::Issuer);
 }
 
 #[test]
@@ -2356,17 +2404,86 @@ fn test_get_role_returns_buyer_and_survives_verification_changes() {
     let buyer = Address::generate(&env);
     client.register_buyer(&buyer, &map![&env]);
     client.verify_profile(&admin, &buyer, &true);
-    assert_eq!(client.get_role(&buyer), Some(Role::Buyer));
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
     client.revoke(&buyer);
     // The role is stable across verification state changes.
-    assert_eq!(client.get_role(&buyer), Some(Role::Buyer));
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
 }
 
 #[test]
-fn test_get_role_unregistered_returns_none() {
+fn test_get_role_survives_metadata_updates() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.register_buyer(&buyer, &map![&env]);
+
+    client.update_profile(
+        &issuer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Updated issuer")
+            )
+        ],
+    );
+    client.update_metadata(
+        &buyer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Updated buyer")
+            )
+        ],
+    );
+
+    assert_eq!(client.get_role(&issuer), Role::Issuer);
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
+}
+
+#[test]
+fn test_get_role_unregistered_returns_not_found() {
     let (env, _admin, client) = setup();
     let unknown = Address::generate(&env);
-    assert_eq!(client.get_role(&unknown), None);
+    assert_eq!(
+        client.try_get_role(&unknown),
+        Err(Ok(RegistryError::NotFound.into()))
+    );
+}
+
+// ============== ISSUE #1116: REGISTRATION TIMESTAMP VIEW ==============
+
+#[test]
+fn test_get_registered_at_returns_registration_time_after_metadata_update() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    env.ledger().set_timestamp(1_000);
+    client.register_issuer(&issuer, &map![&env]);
+
+    assert_eq!(client.get_registered_at(&issuer), 1_000);
+
+    env.ledger().set_timestamp(2_000);
+    client.update_metadata(
+        &issuer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Acme Corp")
+            )
+        ],
+    );
+    assert_eq!(client.get_registered_at(&issuer), 1_000);
+}
+
+#[test]
+fn test_get_registered_at_unregistered_returns_not_found() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client.try_get_registered_at(&unknown).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
 }
 
 #[test]
@@ -3000,6 +3117,41 @@ fn test_get_profile_extends_ttl() {
     assert!(
         ttl_after_read > ttl_before_read,
         "get_profile should extend TTL: before={ttl_before_read}, after={ttl_after_read}"
+    );
+    assert!(
+        ttl_after_read >= 1_999_000,
+        "TTL should be extended close to EXTEND_TO (2_000_000), got {ttl_after_read}"
+    );
+}
+
+#[test]
+fn test_get_registered_at_extends_profile_ttl() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    env.ledger().set_timestamp(1_000);
+    client.register_issuer(&issuer, &map![&env]);
+
+    let contract_id = client.address.clone();
+    let key = DataKey::Profile(issuer.clone());
+    let ttl_before_drain: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + ttl_before_drain - 50);
+
+    let ttl_before_read: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    assert!(
+        ttl_before_read < TTL_THRESHOLD,
+        "TTL should be below threshold before read, got {ttl_before_read}"
+    );
+
+    assert_eq!(client.get_registered_at(&issuer), 1_000);
+
+    let ttl_after_read: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    assert!(
+        ttl_after_read > ttl_before_read,
+        "get_registered_at should extend TTL: before={ttl_before_read}, after={ttl_after_read}"
     );
     assert!(
         ttl_after_read >= 1_999_000,
@@ -3757,6 +3909,73 @@ fn test_pause_and_unpause_emit_events() {
     );
 }
 
+/// Event schema fixture (#1211): pins the exact topic layout and data shape of
+/// the registry events indexers decode. Mirrors the reviewed static fixture in
+/// `scripts/fixtures/event_schemas.json`; a change here is a schema change.
+#[test]
+fn test_event_schema_fixture_success_path() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+
+    // `register_issuer` emits `issuer_registered` and then a profile-version
+    // bump event, and `setup()` leaves a `contract_initialized` event in the
+    // buffer, so locate the schema-bearing event by name rather than assuming
+    // its position. Topics: (name, issuer); data: void.
+    client.register_issuer(&issuer, &map![&env]);
+    let events = env.events().all();
+    let has_issuer_registered = events.iter().any(|(contract, topics, _data)| {
+        contract == client.address
+            && topics.len() == 2
+            && Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(Symbol::new(&env, "issuer_registered"))
+            && Address::try_from_val(&env, &topics.get_unchecked(1)) == Ok(issuer.clone())
+    });
+    assert!(has_issuer_registered, "issuer_registered schema mismatch");
+
+    // Topics: (name, issuer); data: the new verification bool.
+    client.verify_profile(&admin, &issuer, &true);
+    let events = env.events().all();
+    let has_profile_verified = events.iter().any(|(contract, topics, data)| {
+        contract == client.address
+            && topics.len() == 2
+            && Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(Symbol::new(&env, "profile_verified"))
+            && Address::try_from_val(&env, &topics.get_unchecked(1)) == Ok(issuer.clone())
+            && bool::try_from_val(&env, &data) == Ok(true)
+    });
+    assert!(has_profile_verified, "profile_verified schema mismatch");
+}
+
+/// Rejection: a failed call must not emit any event, so indexers never see a
+/// schema-bearing event for a reverted action.
+#[test]
+fn test_event_schema_fixture_rejection_emits_nothing() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(
+        client.try_register_buyer(&issuer, &map![&env]),
+        Err(Ok(RegistryError::AlreadyRegistered.into()))
+    );
+    let events = env.events().all();
+    assert_eq!(count_named_in(&env, &events, "buyer_registered"), 0);
+}
+
+/// Idempotency: a repeated revoke is accepted but re-emits the same
+/// `address_revoked` schema only on the first transition.
+#[test]
+fn test_event_schema_fixture_revoke_idempotent() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.revoke(&issuer);
+    let first = env.events().all();
+    client.revoke(&issuer);
+    let second = env.events().all();
+    assert_eq!(count_named_in(&env, &first, "address_revoked"), 1);
+    assert_eq!(count_named_in(&env, &second, "address_revoked"), 0);
+}
+
 /// Admin ownership transfer is a state change, so the breaker gates it too:
 /// while paused it reverts and the admin is unchanged.
 #[test]
@@ -4384,11 +4603,83 @@ fn test_verified_since_reset_on_reinstate() {
 }
 
 #[test]
+fn test_verification_changed_at_tracks_transitions_not_registration_edits_or_noops() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(client.get_verification_changed_at(&issuer), None);
+
+    env.ledger().with_mut(|l| l.timestamp = 1_000);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(1_000));
+
+    // Same-state verify calls still emit the existing audit event, but are
+    // not status transitions and must not move this timestamp.
+    env.ledger().with_mut(|l| l.timestamp = 1_500);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(1_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 1_750);
+    assert!(client.update_metadata(&issuer, &map![&env]));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(1_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 2_000);
+    assert!(client.verify_profile(&admin, &issuer, &false));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(2_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 2_500);
+    assert!(client.verify_profile(&admin, &issuer, &false));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(2_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 3_000);
+    assert!(client.verify_profile(&admin, &issuer, &true));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(3_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 4_000);
+    assert!(client.revoke(&issuer));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(4_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 4_500);
+    assert!(client.revoke(&issuer));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(4_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 5_000);
+    assert!(client.reinstate(&issuer));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(5_000));
+
+    env.ledger().with_mut(|l| l.timestamp = 5_500);
+    assert!(client.update_profile(&issuer, &map![&env]));
+    assert_eq!(client.get_verification_changed_at(&issuer), Some(5_000));
+}
+
+#[test]
+fn test_verification_changed_at_records_pending_to_revoked_transition() {
+    let (env, _admin, client) = setup();
+    let buyer = Address::generate(&env);
+    client.register_buyer(&buyer, &map![&env]);
+
+    env.ledger().with_mut(|l| l.timestamp = 2_500);
+    assert!(client.revoke(&buyer));
+    assert_eq!(client.get_verification_changed_at(&buyer), Some(2_500));
+}
+
+#[test]
 fn test_verified_since_not_found_panics() {
     let (env, _admin, client) = setup();
     let unknown = Address::generate(&env);
     let err = client
         .try_get_verified_since(&unknown)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
+}
+
+#[test]
+fn test_verification_changed_at_unregistered_returns_not_found() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client
+        .try_get_verification_changed_at(&unknown)
         .unwrap_err()
         .unwrap();
     assert_eq!(err, RegistryError::NotFound.into());
