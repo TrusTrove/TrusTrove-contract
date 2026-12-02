@@ -9021,6 +9021,11 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// stamp it into the history entry, so `release_to_issuer` on the funding
 /// payout path costs more than the #1296 ceilings. The flow measures
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
+///
+/// Re-pinned by #1295: `escrow.append_history` now also records each entry's
+/// ledger sequence under `DataKey::HistoryLedgers` (persistent read + write +
+/// TTL bump per history append). The flow measures cpu = 2,083,532 /
+/// mem = 462,637; the ceilings below leave headroom on top of that cost.
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9034,12 +9039,12 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 1_990_000,
-        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
+        cpu < 2_180_000,
+        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence + #1295 history ledger sequence) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 450_000,
-        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
+        mem < 490_000,
+        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence + #1295 history ledger sequence) must stay within its re-pinned memory budget: {mem}"
     );
 }
 
