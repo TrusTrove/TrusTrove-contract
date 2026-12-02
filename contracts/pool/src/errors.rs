@@ -74,4 +74,13 @@ pub enum PoolError {
     /// interaction so dust advances never consume storage or event budget
     /// (issue #1293).
     UnderMinimumFunding = 32,
+    /// Cumulative realised loss exceeds the admin-configured maximum loss
+    /// threshold (`DataKey::MaxLossThresholdBps`, set via
+    /// `set_max_loss_threshold`), so new funding is halted until reviewed.
+    /// Never triggers while the threshold is unset (issue #1289).
+    MaxLossExceeded = 33,
+    /// `reconcile_donation` found no unaccounted funding-asset balance to
+    /// reconcile (the actual token balance does not exceed the pool's
+    /// recorded available liquidity) (issue #1291).
+    NoDonationToReconcile = 34,
 }

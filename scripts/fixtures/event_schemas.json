@@ -442,6 +442,15 @@
         "(Symbol::new(env,\"allowance_approved\"),from.clone()),(spender.clone(),amount,expiration_ledger),"
       ]
     },
+    "donation_reconciled": {
+      "params": [
+        "donated:u128",
+        "total_deposits:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"donation_reconciled\"),),(donated,total_deposits),"
+      ]
+    },
     "invoice_defaulted": {
       "params": [
         "invoice_id:&BytesN<32>",
@@ -470,6 +479,17 @@
         "(Symbol::new(env,\"lp_deposited\"),lp.clone()),(usdc_amount,shares_issued),"
       ]
     },
+    "lp_position_checkpoint": {
+      "params": [
+        "lp:&Address",
+        "resulting_shares:u128",
+        "principal:u128",
+        "ledger_time:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_position_checkpoint\"),lp.clone()),(resulting_shares,principal,ledger_time),"
+      ]
+    },
     "lp_withdrawn": {
       "params": [
         "lp:&Address",
@@ -487,6 +507,15 @@
       ],
       "publish": [
         "(Symbol::new(env,\"max_invoice_exposure_updated\"),),(old_max_bps,new_max_bps),"
+      ]
+    },
+    "max_loss_threshold_updated": {
+      "params": [
+        "old_threshold_bps:Option<u32>",
+        "new_threshold_bps:Option<u32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_loss_threshold_updated\"),),(old_threshold_bps,new_threshold_bps),"
       ]
     },
     "max_maturity_updated": {
