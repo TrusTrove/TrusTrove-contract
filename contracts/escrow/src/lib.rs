@@ -2,7 +2,8 @@
 
 use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, token, Address, Bytes, BytesN, Env, Symbol, Vec,
+    contract, contractimpl, panic_with_error, token, Address, Bytes, BytesN, Env, Map, Symbol,
+    TryFromVal, Val, Vec,
 };
 use trusttrove_pause::{is_paused, require_not_paused, set_paused};
 
@@ -10,7 +11,11 @@ mod constants;
 mod errors;
 mod events;
 mod test;
+#[cfg(test)]
+mod tests;
 mod types;
+
+use types::LegacyEscrowEvent;
 
 pub use constants::*;
 pub use errors::*;
@@ -21,6 +26,10 @@ const DEFAULT_MIN_LOCK_SECONDS: u64 = 60;
 /// any non-zero amount was accepted.
 const DEFAULT_MIN_LOCK_AMOUNT: u128 = 0;
 const MAX_HISTORY_PAGE_SIZE: u32 = 100;
+/// Upper bound on the number of invoice IDs accepted by `get_locked_batch`.
+/// Keeps the worst-case cost of one batch read within the transaction budget
+/// (issue #1294).
+pub const MAX_LOCK_BATCH_SIZE: u32 = 100;
 /// Default `release_after_timeout` window (30 days) used until the admin sets one.
 pub const DEFAULT_TIMEOUT_WINDOW_SECONDS: u64 = 30 * 24 * 60 * 60;
 /// Upper bound accepted by `set_timeout_window` (365 days), matching invoice's expiry cap.
@@ -374,7 +383,12 @@ impl EscrowContract {
         env.storage()
             .persistent()
             .extend_ttl(&ledger_key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        Self::append_history(&env, &invoice_id, EscrowAction::Locked, amount, None);
+        let sequence_key = DataKey::ReleaseSequence(invoice_id.clone());
+        env.storage().persistent().set(&sequence_key, &0u64);
+        env.storage()
+            .persistent()
+            .extend_ttl(&sequence_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::append_history(&env, &invoice_id, EscrowAction::Locked, amount, None, 0);
         Self::extend_instance_ttl(&env);
         events::funds_locked(&env, &invoice_id, &issuer, amount);
 
@@ -452,6 +466,7 @@ impl EscrowContract {
         // invalid token amount.
         let amount = i128::try_from(record.amount)
             .unwrap_or_else(|_| panic_with_error!(&env, EscrowError::InvalidAmount));
+        let sequence = Self::next_release_sequence(&env, &invoice_id);
         // Pay from the locked invoice record, never from the caller-supplied
         // address after it has merely passed validation.
         usdc.transfer(&env.current_contract_address(), &recorded_issuer, &amount);
@@ -460,12 +475,14 @@ impl EscrowContract {
         // is preserved.
         Self::record_last_release_recipient(&env, &invoice_id, &recorded_issuer);
 
+        Self::store_release_sequence(&env, &invoice_id, sequence);
         Self::append_history(
             &env,
             &invoice_id,
             EscrowAction::ReleasedToIssuer,
             record.amount,
             None,
+            sequence,
         );
         env.storage().persistent().remove(&key);
         env.storage()
@@ -484,7 +501,7 @@ impl EscrowContract {
             .persistent()
             .extend_ttl(&released_key, TTL_THRESHOLD, TTL_EXTEND_TO);
         Self::extend_instance_ttl(&env);
-        events::released_to_issuer(&env, &invoice_id, &recorded_issuer, record.amount);
+        events::released_to_issuer(&env, &invoice_id, &recorded_issuer, record.amount, sequence);
         true
     }
 
@@ -508,6 +525,13 @@ impl EscrowContract {
     /// repaid portion and its original `locked_at` unchanged, so the escrow
     /// still custodies the outstanding principal. Repaying the remainder (or
     /// any amount at least equal to the residual) removes the record.
+    ///
+    /// When a release leaves no residual (live lock cleared, or the
+    /// issuer-release marker consumed), a `final_release` event is emitted
+    /// with topics `(final_release, invoice_id)` and data equal to the
+    /// cumulative amount released for the invoice (issuer + pool releases from
+    /// history). Partial repayments that leave a residual emit nothing extra;
+    /// replays fail with `NotFound`, so the event fires at most once.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -600,6 +624,7 @@ impl EscrowContract {
             panic_with_error!(&env, EscrowError::NotFound);
         }
 
+        let sequence = Self::next_release_sequence(&env, &invoice_id);
         let usdc = Self::usdc_client(&env);
         usdc.transfer(
             &env.current_contract_address(),
@@ -608,13 +633,16 @@ impl EscrowContract {
         );
         Self::record_last_release_recipient(&env, &invoice_id, &pool);
 
+        Self::store_release_sequence(&env, &invoice_id, sequence);
         Self::append_history(
             &env,
             &invoice_id,
             EscrowAction::ReleasedToPool,
             repayment_amount,
             None,
+            sequence,
         );
+        let mut residual_cleared = true;
         if let Some(mut record) = record.take() {
             if repayment_amount < record.amount {
                 record.amount -= repayment_amount;
@@ -622,6 +650,7 @@ impl EscrowContract {
                 env.storage()
                     .persistent()
                     .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                residual_cleared = false;
             } else {
                 env.storage().persistent().remove(&key);
                 env.storage()
@@ -635,7 +664,12 @@ impl EscrowContract {
                 .remove(&DataKey::LockedLedger(invoice_id.clone()));
         }
         Self::extend_instance_ttl(&env);
-        events::released_to_pool(&env, &invoice_id, &pool, repayment_amount);
+        if residual_cleared {
+            // Emitted before `released_to_pool` so that event stays last.
+            let total = Self::cumulative_released(&env, &invoice_id);
+            events::final_release(&env, &invoice_id, total);
+        }
+        events::released_to_pool(&env, &invoice_id, &pool, repayment_amount, sequence);
         true
     }
 
@@ -747,6 +781,7 @@ impl EscrowContract {
         if record.amount > i128::MAX as u128 {
             panic_with_error!(&env, EscrowError::InvalidAmount);
         }
+        let sequence = Self::next_release_sequence(&env, &invoice_id);
         usdc.transfer(
             &env.current_contract_address(),
             &pool,
@@ -754,20 +789,21 @@ impl EscrowContract {
         );
         Self::record_last_release_recipient(&env, &invoice_id, &pool);
 
+        Self::store_release_sequence(&env, &invoice_id, sequence);
         Self::append_history(
             &env,
             &invoice_id,
             EscrowAction::DefaultHandled,
             record.amount,
             Some(caller.clone()),
+            sequence,
         );
         env.storage().persistent().remove(&key);
         env.storage()
             .persistent()
             .remove(&DataKey::LockedLedger(invoice_id.clone()));
         Self::extend_instance_ttl(&env);
-        let lock_age = now.saturating_sub(record.locked_at);
-        events::default_resolved(&env, &invoice_id, &pool, &caller, record.amount, lock_age);
+        events::default_resolved(&env, &invoice_id, &pool, &caller, record.amount, sequence);
         true
     }
 
@@ -1014,6 +1050,7 @@ impl EscrowContract {
         if record.amount > i128::MAX as u128 {
             panic_with_error!(&env, EscrowError::InvalidAmount);
         }
+        let sequence = Self::next_release_sequence(&env, &invoice_id);
         Self::usdc_client(&env).transfer(
             &env.current_contract_address(),
             &pool,
@@ -1021,19 +1058,21 @@ impl EscrowContract {
         );
         Self::record_last_release_recipient(&env, &invoice_id, &pool);
 
+        Self::store_release_sequence(&env, &invoice_id, sequence);
         Self::append_history(
             &env,
             &invoice_id,
             EscrowAction::TimeoutReleased,
             record.amount,
             None,
+            sequence,
         );
         env.storage().persistent().remove(&key);
         env.storage()
             .persistent()
             .remove(&DataKey::LockedLedger(invoice_id.clone()));
         Self::extend_instance_ttl(&env);
-        events::timeout_released(&env, &invoice_id, &pool, record.amount);
+        events::timeout_released(&env, &invoice_id, &pool, record.amount, sequence);
         true
     }
 
@@ -1300,6 +1339,61 @@ impl EscrowContract {
         }
     }
 
+    /// Returns `amount`, `locked_at`, and presence for each supplied invoice
+    /// ID, in the same order as the input (issue #1294).
+    ///
+    /// Dashboards inspecting several invoices can read every lock in one call
+    /// instead of one RPC per invoice. Missing IDs do not fail the batch: they
+    /// produce a [`LockState`] with `exists == false` and zero values. The
+    /// batch is bounded by [`MAX_LOCK_BATCH_SIZE`].
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_ids` - Invoice IDs to inspect, in the order they should be
+    ///   returned.
+    ///
+    /// # Auth
+    /// None. This is a read-only view, callable while the contract is paused.
+    ///
+    /// # Panics
+    /// * `BatchTooLarge` if `invoice_ids` contains more than
+    ///   [`MAX_LOCK_BATCH_SIZE`] entries.
+    ///
+    /// # Returns
+    /// * `Vec<LockState>` - One entry per requested invoice, in input order.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let states = client.get_locked_batch(&ids);
+    /// ```
+    pub fn get_locked_batch(env: Env, invoice_ids: Vec<BytesN<32>>) -> Vec<LockState> {
+        if invoice_ids.len() > MAX_LOCK_BATCH_SIZE {
+            panic_with_error!(&env, EscrowError::BatchTooLarge);
+        }
+        let mut states = Vec::new(&env);
+        for invoice_id in invoice_ids.iter() {
+            let key = DataKey::Locked(invoice_id);
+            match env.storage().persistent().get::<_, EscrowRecord>(&key) {
+                Some(record) => {
+                    env.storage()
+                        .persistent()
+                        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                    states.push_back(LockState {
+                        amount: record.amount,
+                        locked_at: record.locked_at,
+                        exists: true,
+                    });
+                }
+                None => states.push_back(LockState {
+                    amount: 0,
+                    locked_at: 0,
+                    exists: false,
+                }),
+            }
+        }
+        states
+    }
+
     fn min_lock_seconds(env: &Env) -> u64 {
         env.storage()
             .instance()
@@ -1377,6 +1471,25 @@ impl EscrowContract {
                 ledger
             }
             // Legacy records created before #1196 have no ledger key.
+            None => 0,
+        }
+    }
+
+    /// Returns the one-based sequence of successful releases for the current
+    /// or most recent lock. A new lock resets the sequence to zero; missing
+    /// sequence data from older deployments is treated as zero.
+    ///
+    /// # Auth
+    /// None. This is a read-only view.
+    pub fn get_release_sequence(env: Env, invoice_id: BytesN<32>) -> u64 {
+        let key = DataKey::ReleaseSequence(invoice_id);
+        match env.storage().persistent().get::<_, u64>(&key) {
+            Some(sequence) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                sequence
+            }
             None => 0,
         }
     }
@@ -1491,8 +1604,8 @@ impl EscrowContract {
     /// ```
     pub fn get_history(env: Env, invoice_id: BytesN<32>) -> Vec<EscrowEvent> {
         let key = DataKey::History(invoice_id.clone());
-        match env.storage().persistent().get::<_, Vec<EscrowEvent>>(&key) {
-            Some(history) => {
+        match env.storage().persistent().get::<_, Val>(&key) {
+            Some(value) => {
                 env.storage()
                     .persistent()
                     .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -1504,7 +1617,7 @@ impl EscrowContract {
                         TTL_EXTEND_TO,
                     );
                 }
-                history
+                Self::decode_history(&env, &value)
             }
             None => Vec::new(&env),
         }
@@ -1545,6 +1658,26 @@ impl EscrowContract {
         entries
     }
 
+    /// Sums every `ReleasedToIssuer` / `ReleasedToPool` history amount.
+    fn cumulative_released(env: &Env, invoice_id: &BytesN<32>) -> u128 {
+        let history = env
+            .storage()
+            .persistent()
+            .get::<_, Val>(&DataKey::History(invoice_id.clone()))
+            .map(|value| Self::decode_history(env, &value))
+            .unwrap_or(Vec::new(env));
+        let mut total: u128 = 0;
+        for e in history.iter() {
+            if matches!(
+                e.action,
+                EscrowAction::ReleasedToIssuer | EscrowAction::ReleasedToPool
+            ) {
+                total = total.saturating_add(e.amount);
+            }
+        }
+        total
+    }
+
     /// Returns the number of escrow history events recorded for an invoice.
     ///
     /// This view allows consumers to plan paginated reads without loading the
@@ -1571,8 +1704,8 @@ impl EscrowContract {
     /// ```
     pub fn get_history_count(env: Env, invoice_id: BytesN<32>) -> u32 {
         let key = DataKey::History(invoice_id.clone());
-        match env.storage().persistent().get::<_, Vec<EscrowEvent>>(&key) {
-            Some(history) => {
+        match env.storage().persistent().get::<_, Val>(&key) {
+            Some(value) => {
                 env.storage()
                     .persistent()
                     .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -1584,7 +1717,7 @@ impl EscrowContract {
                         TTL_EXTEND_TO,
                     );
                 }
-                history.len()
+                Self::decode_history(&env, &value).len()
             }
             None => 0,
         }
@@ -1663,12 +1796,13 @@ impl EscrowContract {
         invoice_id: &BytesN<32>,
     ) -> (Vec<EscrowEvent>, Vec<u32>) {
         let key = DataKey::History(invoice_id.clone());
-        let Some(history) = env.storage().persistent().get::<_, Vec<EscrowEvent>>(&key) else {
+        let Some(value) = env.storage().persistent().get::<_, Val>(&key) else {
             return (Vec::new(env), Vec::new(env));
         };
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        let history = Self::decode_history(env, &value);
 
         let ledger_key = DataKey::HistoryLedgers(invoice_id.clone());
         let ledgers = match env.storage().persistent().get::<_, Vec<u32>>(&ledger_key) {
@@ -1700,12 +1834,14 @@ impl EscrowContract {
         action: EscrowAction,
         amount: u128,
         caller: Option<Address>,
+        sequence: u64,
     ) {
         let key = DataKey::History(invoice_id.clone());
-        let mut history: Vec<EscrowEvent> = env
+        let mut history = env
             .storage()
             .persistent()
-            .get(&key)
+            .get::<_, Val>(&key)
+            .map(|value| Self::decode_history(env, &value))
             .unwrap_or(Vec::new(env));
         let prior_len = history.len();
         history.push_back(EscrowEvent {
@@ -1714,6 +1850,7 @@ impl EscrowContract {
             amount,
             timestamp: env.ledger().timestamp(),
             caller,
+            sequence,
         });
         env.storage().persistent().set(&key, &history);
         env.storage()
@@ -1734,6 +1871,55 @@ impl EscrowContract {
         env.storage()
             .persistent()
             .extend_ttl(&ledger_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    fn decode_history(env: &Env, value: &Val) -> Vec<EscrowEvent> {
+        let raw_history = Vec::<Val>::try_from_val(env, value)
+            .unwrap_or_else(|_| panic_with_error!(env, EscrowError::InvalidConfig));
+        let mut history = Vec::new(env);
+
+        for raw_event in raw_history.iter() {
+            if let Ok(map) = Map::<Val, Val>::try_from_val(env, &raw_event) {
+                if map.len() == 5 {
+                    if let Ok(event) = LegacyEscrowEvent::try_from_val(env, &raw_event) {
+                        history.push_back(EscrowEvent {
+                            invoice_id: event.invoice_id,
+                            action: event.action,
+                            amount: event.amount,
+                            timestamp: event.timestamp,
+                            caller: event.caller,
+                            sequence: 0,
+                        });
+                        continue;
+                    }
+                }
+            }
+
+            if let Ok(event) = EscrowEvent::try_from_val(env, &raw_event) {
+                history.push_back(event);
+            } else {
+                panic_with_error!(env, EscrowError::InvalidConfig);
+            }
+        }
+
+        history
+    }
+
+    fn next_release_sequence(env: &Env, invoice_id: &BytesN<32>) -> u64 {
+        env.storage()
+            .persistent()
+            .get::<_, u64>(&DataKey::ReleaseSequence(invoice_id.clone()))
+            .unwrap_or(0)
+            .checked_add(1)
+            .unwrap_or_else(|| panic_with_error!(env, EscrowError::MathOverflow))
+    }
+
+    fn store_release_sequence(env: &Env, invoice_id: &BytesN<32>, sequence: u64) {
+        let key = DataKey::ReleaseSequence(invoice_id.clone());
+        env.storage().persistent().set(&key, &sequence);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 
     /// Reports which escrow write entry points `caller` may invoke under the
