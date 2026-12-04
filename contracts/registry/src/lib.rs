@@ -245,8 +245,7 @@ impl RegistryContract {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
 
         // Pre-validate ALL entries' metadata before processing any of them.
         // This ensures atomicity: if any entry has invalid metadata, the
@@ -597,6 +596,32 @@ impl RegistryContract {
         env.crypto().sha256(&payload).into()
     }
 
+    /// Returns when a profile was registered without returning its metadata.
+    ///
+    /// Reads the profile entry from persistent storage and extends its TTL
+    /// using the same threshold and target duration as the write path.
+    ///
+    /// # Auth
+    /// No authorization is required — this is a read-only view.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    ///
+    /// # Returns
+    /// * `u64` - Unix timestamp when the profile was registered.
+    pub fn get_registered_at(env: Env, address: Address) -> u64 {
+        let key = DataKey::Profile(address);
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        profile.registered_at
+    }
+
     /// Retrieves a registered profile by address.
     ///
     /// Reads the profile entry from persistent storage, extends its TTL using
@@ -818,7 +843,7 @@ impl RegistryContract {
         }
     }
 
-    /// Returns the decoded [`Role`] of a registered address, if any.
+    /// Returns the decoded [`Role`] of a registered address.
     ///
     /// Lightweight decoded accessor that sits alongside
     /// [`is_verified`](Self::is_verified) and
@@ -838,29 +863,27 @@ impl RegistryContract {
     /// * No `require_auth()` call is made — this is a read-only view.
     ///
     /// # Panics
-    /// * Does not panic — unregistered addresses are reported as `None`,
-    ///   mirroring how `get_verification_status` reports `Unregistered`.
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
     ///
     /// # Returns
-    /// * `Option<Role>` - `Some(role)` when a profile is stored for
-    ///   `address`, `None` otherwise. When the entry exists, its TTL is
-    ///   extended using the same threshold and target duration as the write
-    ///   path.
+    /// * `Role` - The stored role. The profile TTL is extended using the same
+    ///   threshold and target duration as the write path.
     ///
     /// # Example
     /// ```ignore
-    /// let role = client.get_role(&issuer); // Some(Role::Issuer)
+    /// let role = client.get_role(&issuer); // Role::Issuer
     /// ```
-    pub fn get_role(env: Env, address: Address) -> Option<Role> {
-        let key = DataKey::Profile(address.clone());
-        match env.storage().persistent().get::<_, Profile>(&key) {
-            Some(profile) => {
-                let role = profile.role();
-                Self::extend_profile_ttl(&env, &address);
-                Some(role)
-            }
-            None => None,
-        }
+    pub fn get_role(env: Env, address: Address) -> Role {
+        let key = DataKey::Profile(address);
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        profile.role()
     }
 
     /// Returns how many profiles are registered for `role`.
@@ -1014,8 +1037,7 @@ impl RegistryContract {
     /// ```
     pub fn revoke(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -1153,8 +1175,7 @@ impl RegistryContract {
     /// ```
     pub fn reinstate(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -1289,8 +1310,7 @@ impl RegistryContract {
     /// * `RegistryError::NotInitialized` if the contract has not been initialized.
     pub fn transfer_ownership(env: Env, new_admin: Address) {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        let admin = Self::require_admin_auth(&env);
         new_admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         // A proposal made by the outgoing admin must not outlive it.
@@ -1331,8 +1351,7 @@ impl RegistryContract {
     /// ```
     pub fn transfer_admin(env: Env, new_admin: Address) {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        let admin = Self::require_admin_auth(&env);
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         // A proposal made by the outgoing admin must not outlive it.
         env.storage().instance().remove(&DataKey::PendingAdmin);
@@ -1918,6 +1937,12 @@ impl RegistryContract {
     fn require_admin_unfrozen(env: &Env) -> Address {
         Self::require_not_frozen(env);
         Self::require_admin(env)
+    }
+
+    fn require_admin_auth(env: &Env) -> Address {
+        let admin = Self::require_admin_unfrozen(env);
+        admin.require_auth();
+        admin
     }
 
     fn require_guardian(env: &Env) -> Address {
