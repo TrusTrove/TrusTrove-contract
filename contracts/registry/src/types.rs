@@ -145,9 +145,12 @@ pub enum DataKey {
     /// Stored separately from [`Profile`] so existing profile storage decoding
     /// is preserved.
     ///
-    /// Keep this variant last so the serialized discriminants of existing
-    /// storage keys remain unchanged.
     VerificationChangedAt(Address),
+    /// Schema version for the profile at this address. Profiles created before
+    /// this key existed are treated as schema version 1. Keep this variant
+    /// last so the serialized discriminants of existing storage keys remain
+    /// unchanged.
+    ProfileSchemaVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).

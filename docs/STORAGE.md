@@ -72,6 +72,14 @@ All contracts follow a consistent TTL extension pattern:
 | DataKey | Type | Description |
 |---------|------|-------------|
 | `Profile(Address)` | `Profile` | Profile record keyed by Stellar address |
+| `ProfileSchemaVersion(Address)` | `u32` | Explicit schema version; missing entries on pre-marker profiles mean v1 |
+
+`get_profile_schema_version(address)` returns the explicit schema version for a
+registered profile, or v1 when its marker is absent. New profiles write the
+current `PROFILE_SCHEMA_VERSION` (v1). The marker is stored separately from
+`Profile`, preserving the existing contract-type encoding for profiles already
+in persistent storage. Profile reads and writes extend the marker TTL alongside
+the profile TTL when a marker exists.
 
 #### Profile Update Sequence Number (#1128)
 

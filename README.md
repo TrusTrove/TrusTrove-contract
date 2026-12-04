@@ -417,6 +417,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_registered_at` | `get_registered_at(address: Address) -> u64` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
+| Registry | `get_profile_schema_version` | `get_profile_schema_version(address: Address) -> u32` |
 | Registry | `has_profile` | `has_profile(address: Address) -> bool` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
