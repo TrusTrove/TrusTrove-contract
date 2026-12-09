@@ -2387,7 +2387,7 @@ fn test_documented_verification_state_transitions() {
     );
 }
 
-// ============== GET_ROLE VIEW TESTS (#609) ==============
+// ============== GET_ROLE VIEW TESTS (#1115) ==============
 
 #[test]
 fn test_get_role_returns_issuer_role() {
@@ -2395,7 +2395,7 @@ fn test_get_role_returns_issuer_role() {
     let issuer = Address::generate(&env);
     client.register_issuer(&issuer, &map![&env]);
     // Decoded on-chain: no need to reverse-engineer packed_flags (#609).
-    assert_eq!(client.get_role(&issuer), Some(Role::Issuer));
+    assert_eq!(client.get_role(&issuer), Role::Issuer);
 }
 
 #[test]
@@ -2404,17 +2404,86 @@ fn test_get_role_returns_buyer_and_survives_verification_changes() {
     let buyer = Address::generate(&env);
     client.register_buyer(&buyer, &map![&env]);
     client.verify_profile(&admin, &buyer, &true);
-    assert_eq!(client.get_role(&buyer), Some(Role::Buyer));
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
     client.revoke(&buyer);
     // The role is stable across verification state changes.
-    assert_eq!(client.get_role(&buyer), Some(Role::Buyer));
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
 }
 
 #[test]
-fn test_get_role_unregistered_returns_none() {
+fn test_get_role_survives_metadata_updates() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.register_buyer(&buyer, &map![&env]);
+
+    client.update_profile(
+        &issuer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Updated issuer")
+            )
+        ],
+    );
+    client.update_metadata(
+        &buyer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Updated buyer")
+            )
+        ],
+    );
+
+    assert_eq!(client.get_role(&issuer), Role::Issuer);
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
+}
+
+#[test]
+fn test_get_role_unregistered_returns_not_found() {
     let (env, _admin, client) = setup();
     let unknown = Address::generate(&env);
-    assert_eq!(client.get_role(&unknown), None);
+    assert_eq!(
+        client.try_get_role(&unknown),
+        Err(Ok(RegistryError::NotFound.into()))
+    );
+}
+
+// ============== ISSUE #1116: REGISTRATION TIMESTAMP VIEW ==============
+
+#[test]
+fn test_get_registered_at_returns_registration_time_after_metadata_update() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    env.ledger().set_timestamp(1_000);
+    client.register_issuer(&issuer, &map![&env]);
+
+    assert_eq!(client.get_registered_at(&issuer), 1_000);
+
+    env.ledger().set_timestamp(2_000);
+    client.update_metadata(
+        &issuer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Acme Corp")
+            )
+        ],
+    );
+    assert_eq!(client.get_registered_at(&issuer), 1_000);
+}
+
+#[test]
+fn test_get_registered_at_unregistered_returns_not_found() {
+    let (env, _admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let err = client.try_get_registered_at(&unknown).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::NotFound.into());
 }
 
 #[test]
@@ -3048,6 +3117,41 @@ fn test_get_profile_extends_ttl() {
     assert!(
         ttl_after_read > ttl_before_read,
         "get_profile should extend TTL: before={ttl_before_read}, after={ttl_after_read}"
+    );
+    assert!(
+        ttl_after_read >= 1_999_000,
+        "TTL should be extended close to EXTEND_TO (2_000_000), got {ttl_after_read}"
+    );
+}
+
+#[test]
+fn test_get_registered_at_extends_profile_ttl() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    env.ledger().set_timestamp(1_000);
+    client.register_issuer(&issuer, &map![&env]);
+
+    let contract_id = client.address.clone();
+    let key = DataKey::Profile(issuer.clone());
+    let ttl_before_drain: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + ttl_before_drain - 50);
+
+    let ttl_before_read: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    assert!(
+        ttl_before_read < TTL_THRESHOLD,
+        "TTL should be below threshold before read, got {ttl_before_read}"
+    );
+
+    assert_eq!(client.get_registered_at(&issuer), 1_000);
+
+    let ttl_after_read: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    assert!(
+        ttl_after_read > ttl_before_read,
+        "get_registered_at should extend TTL: before={ttl_before_read}, after={ttl_after_read}"
     );
     assert!(
         ttl_after_read >= 1_999_000,
