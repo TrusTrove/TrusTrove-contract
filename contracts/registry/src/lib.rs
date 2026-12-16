@@ -1,7 +1,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, Address, BytesN, Env, Map, String, Vec,
+    contract, contractimpl, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env, Map, String,
+    Vec,
 };
 use trusttrove_pause::{require_not_paused, set_paused};
 
@@ -248,8 +249,7 @@ impl RegistryContract {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
 
         // Pre-validate ALL entries' metadata before processing any of them.
         // This ensures atomicity: if any entry has invalid metadata, the
@@ -574,6 +574,76 @@ impl RegistryContract {
         profile.metadata.len()
     }
 
+    /// Returns a deterministic SHA-256 digest of the canonical key/value
+    /// encoding of `address`'s profile metadata.
+    ///
+    /// Clients can compute the same digest locally to verify whether their
+    /// off-chain metadata copy matches the on-chain record without fetching
+    /// the full map.
+    ///
+    /// # Canonical Encoding
+    /// The preimage is encoded as:
+    /// 1. `count`: 4-byte big-endian `u32` number of entries.
+    /// 2. For each `(key, value)` pair in ascending key order (the canonical
+    ///    iteration order of Soroban `Map<String, String>`): `key.to_xdr(env)`
+    ///    followed by `value.to_xdr(env)`.
+    ///
+    /// Because entries are ordered by key and each string is length-prefixed
+    /// by XDR, map insertion order does not affect the digest and distinct
+    /// key/value splits cannot collide.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    /// * `RegistryError::NotFound` if no profile exists for `address`.
+    pub fn get_profile_metadata_hash(env: Env, address: Address) -> BytesN<32> {
+        Self::require_initialized(&env);
+        let key = DataKey::Profile(address);
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::extend_instance_ttl(&env);
+
+        let mut payload = Bytes::new(&env);
+        payload.extend_from_array(&profile.metadata.len().to_be_bytes());
+        for (k, v) in profile.metadata.iter() {
+            payload.append(&k.to_xdr(&env));
+            payload.append(&v.to_xdr(&env));
+        }
+        env.crypto().sha256(&payload).into()
+    }
+
+    /// Returns when a profile was registered without returning its metadata.
+    ///
+    /// Reads the profile entry from persistent storage and extends its TTL
+    /// using the same threshold and target duration as the write path.
+    ///
+    /// # Auth
+    /// No authorization is required — this is a read-only view.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    ///
+    /// # Returns
+    /// * `u64` - Unix timestamp when the profile was registered.
+    pub fn get_registered_at(env: Env, address: Address) -> u64 {
+        let key = DataKey::Profile(address);
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        profile.registered_at
+    }
+
     /// Retrieves a registered profile by address.
     ///
     /// Reads the profile entry from persistent storage, extends its TTL using
@@ -616,6 +686,35 @@ impl RegistryContract {
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
         profile
+    }
+
+    /// Checks whether an address has a registered profile.
+    ///
+    /// Returns `true` for profiles in any verification state, including
+    /// Pending, Verified, and Revoked. When the entry exists, its TTL is
+    /// extended using the same threshold and target duration as the write
+    /// path.
+    ///
+    /// # Auth
+    /// No authorization is required — this is a read-only view.
+    ///
+    /// # Panics
+    /// This function does not panic; addresses without a profile are reported
+    /// as `false`.
+    ///
+    /// # Returns
+    /// * `bool` - `true` if the address has a registered profile.
+    pub fn has_profile(env: Env, address: Address) -> bool {
+        let key = DataKey::Profile(address);
+        match env.storage().persistent().get::<_, Profile>(&key) {
+            Some(_) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Checks whether a registered profile is verified.
@@ -696,6 +795,43 @@ impl RegistryContract {
         }
     }
 
+    /// Returns the ledger timestamp of the most recent verification-status
+    /// transition for `address`.
+    ///
+    /// The timestamp is retained when a profile is revoked and is updated when
+    /// `verify_profile`, `revoke`, or `reinstate` changes its status. Registration,
+    /// metadata edits, and verification calls that leave the status unchanged
+    /// do not update it. Profiles registered before this value was introduced
+    /// return `None` until their next status transition.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    pub fn get_verification_changed_at(env: Env, address: Address) -> Option<u64> {
+        Self::require_initialized(&env);
+        let profile_key = DataKey::Profile(address.clone());
+        let _: Profile = env
+            .storage()
+            .persistent()
+            .get(&profile_key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&profile_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        let changed_at_key = DataKey::VerificationChangedAt(address);
+        let changed_at: Option<u64> = env.storage().persistent().get(&changed_at_key);
+        if changed_at.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&changed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+        Self::extend_instance_ttl(&env);
+        changed_at
+    }
+
     pub fn get_verification_status(env: Env, address: Address) -> VerificationStatus {
         let key = DataKey::Profile(address);
         match env.storage().persistent().get::<_, Profile>(&key) {
@@ -715,7 +851,7 @@ impl RegistryContract {
         }
     }
 
-    /// Returns the decoded [`Role`] of a registered address, if any.
+    /// Returns the decoded [`Role`] of a registered address.
     ///
     /// Lightweight decoded accessor that sits alongside
     /// [`is_verified`](Self::is_verified) and
@@ -735,31 +871,27 @@ impl RegistryContract {
     /// * No `require_auth()` call is made — this is a read-only view.
     ///
     /// # Panics
-    /// * Does not panic — unregistered addresses are reported as `None`,
-    ///   mirroring how `get_verification_status` reports `Unregistered`.
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
     ///
     /// # Returns
-    /// * `Option<Role>` - `Some(role)` when a profile is stored for
-    ///   `address`, `None` otherwise. When the entry exists, its TTL is
-    ///   extended using the same threshold and target duration as the write
-    ///   path.
+    /// * `Role` - The stored role. The profile TTL is extended using the same
+    ///   threshold and target duration as the write path.
     ///
     /// # Example
     /// ```ignore
-    /// let role = client.get_role(&issuer); // Some(Role::Issuer)
+    /// let role = client.get_role(&issuer); // Role::Issuer
     /// ```
-    pub fn get_role(env: Env, address: Address) -> Option<Role> {
+    pub fn get_role(env: Env, address: Address) -> Role {
         let key = DataKey::Profile(address);
-        match env.storage().persistent().get::<_, Profile>(&key) {
-            Some(profile) => {
-                let role = profile.role();
-                env.storage()
-                    .persistent()
-                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-                Some(role)
-            }
-            None => None,
-        }
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        profile.role()
     }
 
     /// Returns how many profiles are registered for `role`.
@@ -913,8 +1045,7 @@ impl RegistryContract {
     /// ```
     pub fn revoke(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -935,6 +1066,14 @@ impl RegistryContract {
                     TTL_EXTEND_TO,
                 );
             }
+            let changed_at_key = DataKey::VerificationChangedAt(address.clone());
+            if env.storage().persistent().has(&changed_at_key) {
+                env.storage().persistent().extend_ttl(
+                    &changed_at_key,
+                    TTL_THRESHOLD,
+                    TTL_EXTEND_TO,
+                );
+            }
             Self::extend_instance_ttl(&env);
             return true;
         }
@@ -942,6 +1081,13 @@ impl RegistryContract {
         profile.set_revoked(true);
         let verified_since_key = DataKey::VerifiedSince(address.clone());
         env.storage().persistent().remove(&verified_since_key);
+        let changed_at_key = DataKey::VerificationChangedAt(address.clone());
+        env.storage()
+            .persistent()
+            .set(&changed_at_key, &env.ledger().timestamp());
+        env.storage()
+            .persistent()
+            .extend_ttl(&changed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
         env.storage().persistent().set(&key, &profile);
         env.storage()
             .persistent()
@@ -950,6 +1096,53 @@ impl RegistryContract {
         Self::bump_profile_version(&env, &address);
         Self::extend_instance_ttl(&env);
         true
+    }
+
+    /// Revokes `address` and records an operator-supplied `reason_hash` (#1118).
+    ///
+    /// Preserves all existing `revoke` verification semantics and storage
+    /// layout: `Profile` is unchanged, while `reason_hash` (e.g. a SHA-256
+    /// digest of off-chain evidence) is stored under
+    /// `DataKey::RevocationReasonHash(address)` so no personal information is
+    /// placed on chain.
+    ///
+    /// Emits `address_revoked(address)` (when transitioning from non-revoked)
+    /// and `revocation_reason_recorded(address, reason_hash)`.
+    ///
+    /// # Auth
+    /// * Requires admin authorization (`DataKey::Admin`) and unfrozen admin.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if `address` is not registered.
+    pub fn revoke_with_reason(env: Env, address: Address, reason_hash: BytesN<32>) -> bool {
+        Self::revoke(env.clone(), address.clone());
+        let reason_key = DataKey::RevocationReasonHash(address.clone());
+        env.storage().persistent().set(&reason_key, &reason_hash);
+        env.storage()
+            .persistent()
+            .extend_ttl(&reason_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        events::revocation_reason_recorded(&env, &address, &reason_hash);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns the operator-supplied revocation reason hash for `address`, if
+    /// one was recorded via `revoke_with_reason`.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    pub fn get_revocation_reason_hash(env: Env, address: Address) -> Option<BytesN<32>> {
+        Self::require_initialized(&env);
+        let reason_key = DataKey::RevocationReasonHash(address);
+        let result: Option<BytesN<32>> = env.storage().persistent().get(&reason_key);
+        if result.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&reason_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+        Self::extend_instance_ttl(&env);
+        result
     }
 
     /// Reinstates verification for a previously revoked profile.
@@ -994,8 +1187,7 @@ impl RegistryContract {
     /// ```
     pub fn reinstate(env: Env, address: Address) -> bool {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        Self::require_admin_auth(&env);
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
             .storage()
@@ -1014,6 +1206,13 @@ impl RegistryContract {
         env.storage()
             .persistent()
             .extend_ttl(&verified_since_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        let changed_at_key = DataKey::VerificationChangedAt(address.clone());
+        env.storage()
+            .persistent()
+            .set(&changed_at_key, &env.ledger().timestamp());
+        env.storage()
+            .persistent()
+            .extend_ttl(&changed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
         env.storage().persistent().set(&key, &profile);
         env.storage()
             .persistent()
@@ -1074,6 +1273,8 @@ impl RegistryContract {
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
         let flags_before = profile.packed_flags;
         let verified_since_key = DataKey::VerifiedSince(address.clone());
+        let should_be_revoked = !verify;
+        let status_changed = profile.verified() != verify || profile.revoked() != should_be_revoked;
         profile.set_verified(verify);
         if verify {
             profile.set_revoked(false);
@@ -1088,6 +1289,15 @@ impl RegistryContract {
         } else {
             profile.set_revoked(true);
             env.storage().persistent().remove(&verified_since_key);
+        }
+        if status_changed {
+            let changed_at_key = DataKey::VerificationChangedAt(address.clone());
+            env.storage()
+                .persistent()
+                .set(&changed_at_key, &env.ledger().timestamp());
+            env.storage()
+                .persistent()
+                .extend_ttl(&changed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
         }
         env.storage().persistent().set(&key, &profile);
         env.storage()
@@ -1116,8 +1326,7 @@ impl RegistryContract {
     /// * `RegistryError::NotInitialized` if the contract has not been initialized.
     pub fn transfer_ownership(env: Env, new_admin: Address) {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        let admin = Self::require_admin_auth(&env);
         new_admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         // A proposal made by the outgoing admin must not outlive it.
@@ -1158,8 +1367,7 @@ impl RegistryContract {
     /// ```
     pub fn transfer_admin(env: Env, new_admin: Address) {
         require_not_paused(&env);
-        let admin = Self::require_admin_unfrozen(&env);
-        admin.require_auth();
+        let admin = Self::require_admin_auth(&env);
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         // A proposal made by the outgoing admin must not outlive it.
         env.storage().instance().remove(&DataKey::PendingAdmin);
@@ -1720,6 +1928,12 @@ impl RegistryContract {
     fn require_admin_unfrozen(env: &Env) -> Address {
         Self::require_not_frozen(env);
         Self::require_admin(env)
+    }
+
+    fn require_admin_auth(env: &Env) -> Address {
+        let admin = Self::require_admin_unfrozen(env);
+        admin.require_auth();
+        admin
     }
 
     fn require_guardian(env: &Env) -> Address {

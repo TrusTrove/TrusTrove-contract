@@ -143,12 +143,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `PoolError::MaturityTooLong` (#30); an invoice exactly at the maximum is
   accepted. The default `0` means unrestricted and skips the extra
   `get_due_date` read, and already-funded invoices are never re-checked (#1184)
-- `pool`: `preview_withdraw_breakdown(lp, shares)` view, returning a
-  `WithdrawalBreakdown { usdc_amount, principal, yield_amount }` so an LP can
-  see how much of a redemption is returned principal and how much is realised
-  yield before withdrawing. It shares its checks and truncating division with
-  `withdraw` through one internal helper, so the preview matches what
-  `withdraw` returns and records for the same state (#1185)
+- `pool`: `lp_position_checkpoint` event emitted after a successful `deposit`
+  or `withdraw`, carrying the LP's resulting shares and USDC value so indexers
+  can track positions without replaying every transfer (#1292)
+- `pool`: `get_asset_balance_reconciliation()` view returning the recorded
+  available liquidity (`TotalDeposits - TotalFunded`), the live funding-asset
+  balance, and their signed difference, so callers can detect unsolicited
+  transfers or accounting drift without moving funds (#1288)
+- `pool`: permissionless `reconcile_donation()` that measures unsolicited
+  funding-asset tokens held by the pool and credits them to `TotalDeposits`
+  without minting shares, accruing the donation to existing LPs through the
+  share price. Rejects a zero surplus with `NoDonationToReconcile` (#1291)
+- `pool`: optional maximum realised-loss threshold for new funding. The
+  admin-only `set_max_loss_threshold(Option<u32>)` (max `10_000` bps, emits
+  `max_loss_threshold_updated(old, new)`) and `get_max_loss_threshold()`,
+  stored as `DataKey::MaxLossThresholdBps`; `fund_invoice` and
+  `batch_fund_invoice` reject funding above it with the new
+  `PoolError::MaxLossExceeded` (#32). `None` means disabled, and settlement
+  paths remain available (#1289)
 - `registry`: `get_profile_count(role)` view, returning how many profiles are
   registered for `Role::Issuer` / `Role::Buyer` in O(1) from a single stored
   counter (#841)

@@ -356,6 +356,26 @@ Mainnet deployment is not yet supported. Before mainnet:
 When mainnet support is added, the same `deploy.sh` script
 will work with `--network public` by updating `.env`.
 
+## Event Schema Fixture (Issue #1211)
+
+Indexers decode events positionally, so topic or data changes must be
+reviewed. `scripts/fixtures/event_schemas.json` captures, for every emitter in
+each contract's `events.rs`, its typed parameters and the normalized
+`publish(topics, data)` call.
+
+```bash
+python3 scripts/check_event_schema.py --check   # fail on unreviewed differences
+python3 scripts/check_event_schema.py --write   # regenerate after an intended change
+python3 scripts/test_check_event_schema.py      # tooling unit tests
+```
+
+Release procedure: if `--check` fails, confirm the change is intended, update
+`docs/EVENTS.md`, notify indexer owners, run `--write` and commit the fixture
+diff in the same pull request. Run `--check` in CI next to
+`generate_contract_api.py --check`. The registry tests
+`test_event_schema_fixture_*` additionally pin the emitted topics/data on a
+successful path, a rejected call and an idempotent repeat.
+
 ## Contract Verification
 
 After deployment, verify all contracts are live:
@@ -428,6 +448,17 @@ You can also verify on [Stellar Expert Testnet](https://stellar.expert/explorer/
 ## Contract Address Lifecycle & Rotation Policy
 
 Testnet contract addresses are ephemeral and may be rotated at any time during development. When rotated, old addresses will drift silently and are no longer maintained.
+
+Every push, pull request, and nightly schedule runs the CI `readme-addresses`
+job, which executes `scripts/maintainer/check-readme-addresses.sh` to
+structurally validate the deployed-addresses table in `README.md`: marker
+integrity, the expected `Contract | Address` header, the four contract rows
+(`registry_contract`, `invoice_contract`, `escrow_contract`, `pool_contract`)
+each present exactly once, and Stellar contract-ID format for every address.
+Note this check is **structural only**: it does NOT verify that the recorded
+addresses are live or correct on-chain, because no committed source of truth
+exists to compare against (`.deployed-addresses` and `deployments.json` are
+gitignored).
 
 ### Rotation Conditions
 
