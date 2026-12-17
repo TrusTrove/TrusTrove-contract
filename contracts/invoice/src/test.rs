@@ -10179,3 +10179,79 @@ fn test_record_delivery_evidence_is_write_once() {
     client.record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[1u8; 32]));
     client.record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[2u8; 32]));
 }
+
+// ============== ISSUE #1164: INVOICE DISPUTE FLAG ==============
+
+#[test]
+fn test_flag_dispute_by_buyer_emits_once_and_is_readable() {
+    let (env, client, _issuer, buyer, invoice_id) = shipped_invoice();
+    assert!(!client.is_disputed(&invoice_id));
+
+    assert!(client.flag_dispute(&invoice_id, &buyer));
+    let events = env.events().all();
+    let event_count = events.len();
+    assert!(event_count > 0);
+    let (event_contract, topics, data) = events.last().expect("expected dispute event");
+    assert_eq!(event_contract, client.address);
+    assert_eq!(
+        topics,
+        (
+            Symbol::new(&env, "invoice_disputed"),
+            invoice_id.clone(),
+            buyer.clone()
+        )
+            .into_val(&env)
+    );
+    <()>::try_from_val(&env, &data).unwrap();
+
+    assert!(client.flag_dispute(&invoice_id, &buyer));
+    assert_eq!(env.events().all().len(), 0);
+    assert!(client.is_disputed(&invoice_id));
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Active);
+}
+
+#[test]
+fn test_flag_dispute_by_issuer_is_allowed() {
+    let (_env, client, issuer, _buyer, invoice_id) = shipped_invoice();
+    assert!(client.flag_dispute(&invoice_id, &issuer));
+    assert!(client.is_disputed(&invoice_id));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3)")]
+fn test_flag_dispute_rejects_stranger() {
+    let (env, client, _issuer, _buyer, invoice_id) = shipped_invoice();
+    let stranger = Address::generate(&env);
+    client.flag_dispute(&invoice_id, &stranger);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #8)")]
+fn test_flag_dispute_rejects_created_invoice() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.flag_dispute(&invoice_id, &buyer);
+}
+
+#[test]
+fn test_dispute_does_not_block_repayment() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+    let escrow = mock_escrow_for_pool(&env, &pool, &usdc);
+    client.set_escrow_contract(&escrow);
+    client.mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
+    client.mark_shipped(&invoice_id);
+    assert!(client.flag_dispute(&invoice_id, &buyer));
+
+    mint_tokens(&env, &usdc, &buyer, DEFAULT_FACE_VALUE as i128);
+    assert!(client.repay(&invoice_id));
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Repaid);
+    assert!(client.is_disputed(&invoice_id));
+}

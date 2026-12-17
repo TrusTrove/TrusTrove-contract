@@ -2133,6 +2133,74 @@ impl InvoiceContract {
             .get(&DataKey::DeliveryEvidence(invoice_id))
     }
 
+    /// Flags a funded, in-flight invoice as disputed.
+    ///
+    /// Either the invoice's buyer or issuer may set this write-once,
+    /// idempotent flag. It records a visible signal for participants and
+    /// indexers only: it does not change invoice status, move funds, or block
+    /// repayment or default settlement.
+    ///
+    /// # Auth
+    /// Requires authorization from `actor`, which must be the invoice's buyer
+    /// or issuer.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice does not exist.
+    /// * `InvoiceError::NotAuthorized` if `actor` is neither buyer nor issuer.
+    /// * `InvoiceError::InvalidStatusTransition` unless the invoice is
+    ///   `Funded`, `Active`, or `Confirmed`.
+    ///
+    /// # Events
+    /// Emits `invoice_disputed` once, with topics `(invoice_id, actor)` and
+    /// payload `()`. Repeated calls while the invoice is in flight are
+    /// successful no-ops and emit no additional event.
+    pub fn flag_dispute(env: Env, invoice_id: BytesN<32>, actor: Address) -> bool {
+        require_not_paused(&env);
+        let invoice = Self::get_invoice(&env, invoice_id.clone());
+        actor.require_auth();
+        if actor != invoice.buyer && actor != invoice.issuer {
+            panic_with_error!(&env, InvoiceError::NotAuthorized);
+        }
+        if invoice.status != InvoiceStatus::Funded
+            && invoice.status != InvoiceStatus::Active
+            && invoice.status != InvoiceStatus::Confirmed
+        {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+
+        let key = DataKey::InvoiceDisputed(invoice_id.clone());
+        if env
+            .storage()
+            .persistent()
+            .get::<_, bool>(&key)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        env.storage().persistent().set(&key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::extend_instance_ttl(&env);
+        events::invoice_disputed(&env, &invoice_id, &actor);
+        true
+    }
+
+    /// Returns whether a buyer or issuer has flagged this invoice as disputed.
+    ///
+    /// Returns `false` for existing invoices without a dispute flag, including
+    /// invoices stored before this view was introduced.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice does not exist.
+    pub fn is_disputed(env: Env, invoice_id: BytesN<32>) -> bool {
+        Self::get_invoice(&env, invoice_id.clone());
+        env.storage()
+            .persistent()
+            .get(&DataKey::InvoiceDisputed(invoice_id))
+            .unwrap_or(false)
+    }
+
     /// Repays an invoice in partial installments or in full.
     ///
     /// Transfers `amount` from the buyer into escrow. If the cumulative
@@ -2148,6 +2216,9 @@ impl InvoiceContract {
     /// (including a zero-length term), the pool earns exactly that discount
     /// and the buyer receives no refund; late repayment adds no extra yield.
     /// Before maturity, the unearned discount is refunded to the buyer.
+    ///
+    /// A dispute flag is informational only: it does not block repayment or
+    /// change the existing settlement calculations.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -2310,6 +2381,7 @@ impl InvoiceContract {
     /// repayments therefore only pulls the remainder from the buyer.
     /// Yield is capped at the full discount at `due_date`, as documented in
     /// [`Self::repay_partial`]; later settlement does not increase it.
+    /// A dispute flag does not prevent this settlement.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -2487,6 +2559,7 @@ impl InvoiceContract {
     /// Default is permitted only when `now > due_date + default_grace_seconds`.
     /// The grace period defaults to [`DEFAULT_GRACE_SECONDS`] and can be
     /// changed by the contract admin with `set_default_grace_seconds`.
+    /// A dispute flag does not block this default settlement path.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
