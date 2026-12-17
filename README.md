@@ -137,9 +137,10 @@ terms are already fixed, so a later `revoke()` does not unwind, freeze, or
 force-default an in-flight invoice. This is a deliberate choice — unwinding
 committed capital on revocation would be disruptive to LPs and gameable
 (e.g. an issuer could grief the pool by getting itself revoked mid-term to
-force a default). Admins who need to stop a specific in-flight invoice have
-`invoice.trigger_default()` (past due date) as the existing mechanism; there
-is no separate "freeze this invoice" primitive.
+force a default). `invoice.flag_dispute()` records an advisory buyer/issuer
+signal only; it does not freeze funds or block settlement. Admins who need to
+stop a specific in-flight invoice have `invoice.trigger_default()` (past due
+date) as the existing mechanism; there is no separate freeze primitive.
 
 ### invoice_contract
 
@@ -159,6 +160,8 @@ batch_list_for_financing(entries) → Vec<invoice_id>  ← tolerant, max 50 entr
 mark_funded(invoice_id, funded_amount) → bool   ← pool_contract only
 mark_shipped(invoice_id) → bool
 confirm_delivery(invoice_id, confirmer) → bool  ← dual confirmation required
+flag_dispute(invoice_id, actor) → bool  ← buyer or issuer; informational, does not block settlement
+is_disputed(invoice_id) → bool
 repay(invoice_id) → bool
 repay_partial(invoice_id, amount) → bool
 repay_early(invoice_id) → bool
@@ -183,6 +186,11 @@ get_lifecycle_timestamps(invoice_id) → LifecycleTimestamps
 get_seconds_to_maturity(invoice_id) → i128
 set_agent_registry_contract(agent_registry_contract) → bool
 ```
+
+`flag_dispute(invoice_id, actor)` is available to the invoice buyer or issuer
+while the invoice is `Funded`, `Active`, or `Confirmed`. It is idempotent and
+emits `invoice_disputed` once. The flag is informational: repayment and
+default paths continue to follow their existing rules.
 
 #### `get_buyer_invoice_ids(address, page, page_size) → Vec<invoice_id>`
 - ID-only view of a buyer's invoices for buyers with too many invoices to fetch through `get_by_buyer` (#1151). It reads only the buyer index and never loads an `Invoice` record, so each call costs at most `page_size` index reads.
@@ -375,6 +383,7 @@ get_min_discount_bps() → u32
 set_max_time_to_maturity(max_seconds) → bool  ← admin only, 0 = unrestricted, enforced in fund_invoice (#1184)
 get_max_time_to_maturity() → u64
 get_stats() → PoolStats
+get_available_liquidity() → u128       ← `total_deposits - total_funded`
 get_pool_config() → PoolConfig          ← references + funding policy in one read (#1188)
 get_max_fundable_amount() → u128        ← available principal under liquidity and utilization caps
 get_funding_eligibility(invoice_id) → FundingEligibility  ← invoice state and funding rejection reasons
@@ -487,6 +496,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
 | Invoice | `get_delivery_evidence` | `get_delivery_evidence(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `flag_dispute` | `flag_dispute(invoice_id: BytesN<32>, actor: Address) -> bool` |
+| Invoice | `is_disputed` | `is_disputed(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `repay_partial` | `repay_partial(invoice_id: BytesN<32>, amount: u128) -> bool` |
 | Invoice | `repay` | `repay(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `repay_early` | `repay_early(invoice_id: BytesN<32>) -> bool` |
@@ -609,6 +620,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `balance` | `balance(id: Address) -> i128` |
 | Pool | `total_supply` | `total_supply() -> i128` |
 | Pool | `get_stats` | `get_stats() -> PoolStats` |
+| Pool | `get_available_liquidity` | `get_available_liquidity() -> u128` |
 | Pool | `get_pool_state_hash` | `get_pool_state_hash() -> BytesN<32>` |
 | Pool | `get_realized_loss_ratio_bps` | `get_realized_loss_ratio_bps() -> u32` |
 | Pool | `backfill_cumulative_funded` | `backfill_cumulative_funded(total_funded: u128) -> ()` |
@@ -646,7 +658,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 241 public entry points across five deployable contracts.**
+**Total: 244 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

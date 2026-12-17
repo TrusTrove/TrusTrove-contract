@@ -149,6 +149,9 @@ pub enum DataKey {
     /// `BytesN<32>` is the invoice ID. Value type: `BytesN<32>` (the evidence
     /// hash), read with `get_delivery_evidence`.
     DeliveryEvidence(BytesN<32>),
+    /// Whether a buyer or issuer has flagged this invoice as disputed.
+    /// Appended to preserve all existing storage-key encodings.
+    InvoiceDisputed(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).

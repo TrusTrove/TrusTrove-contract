@@ -2215,6 +2215,32 @@ impl PoolContract {
         }
     }
 
+    /// Returns the pool's currently available liquidity.
+    ///
+    /// This read-only view returns `TotalDeposits - TotalFunded`, the same
+    /// value exposed as `PoolStats::available_liquidity`, without constructing
+    /// the rest of the statistics snapshot.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool contract has not been initialized.
+    /// * `Overflow` if `TotalFunded > TotalDeposits`.
+    ///
+    /// # Returns
+    /// * `u128` - Available liquidity in funding-asset base units.
+    pub fn get_available_liquidity(env: Env) -> u128 {
+        if Self::admin(&env).is_none() {
+            panic_with_error!(&env, PoolError::NotInitialized);
+        }
+        let totals = Self::totals(&env);
+        if totals.funded > totals.deposits {
+            panic_with_error!(&env, PoolError::Overflow);
+        }
+        totals.deposits - totals.funded
+    }
+
     /// Returns the canonical SHA-256 hash of this pool's aggregate state.
     ///
     /// The digest is computed from the XDR encoding of [`PoolStateSnapshot`],

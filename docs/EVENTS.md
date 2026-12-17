@@ -156,6 +156,25 @@ Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence h
 
 ---
 
+### `invoice_disputed`
+
+Emitted once when the invoice buyer or issuer flags a funded, in-flight invoice
+as disputed. This is an informational signal only; it does not change invoice
+status, move funds, or block repayment or default settlement.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_disputed"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Buyer or issuer that set the flag |
+| **Data** | `()` | None |
+
+Repeated authorized calls are idempotent and do not emit another event.
+The dispute flag remains readable after settlement.
+
+---
+
 ### `both_confirmed`
 
 Emitted when both issuer and buyer have confirmed delivery (invoice advances to Confirmed).
@@ -1581,7 +1600,7 @@ Note that some event names appear in multiple contracts. When indexing, filter b
 1. **Filter by contract address** — each contract has a unique address on Stellar
 2. **Use topics for filtering** — `topic[0]` is always the event name (Symbol)
 3. **Data decoding** — payloads use Soroban SDK xdr encoding; decode based on the schemas above
-4. **Invoice lifecycle** — track `invoice_created` → `invoice_listed` → `invoice_funded` → `invoice_shipped` → `delivery_confirmed` (×2) → `both_confirmed` → `invoice_repaid` / `invoice_defaulted`
+4. **Invoice lifecycle** — track `invoice_created` → `invoice_listed` → `invoice_funded` → `invoice_shipped` → `delivery_confirmed` (×2) → `both_confirmed` → `invoice_repaid` / `invoice_defaulted`; `invoice_disputed` is an advisory signal and does not interrupt settlement
 5. **Pool events** — `lp_position_checkpoint`, `lp_deposited` / `lp_withdrawn` track LP positions; `donation_reconciled` records unsolicited-token donations; `repayment_received` tracks yield accrual and protocol fee cuts; `share_price_updated` tracks the 1e18 fixed-point LP share price before and after a yield-bearing repayment; `invoice_defaulted` tracks defaulted funded principal
 6. **Escrow events** — `funds_locked` → `released_to_issuer` OR `released_to_pool` / `default_resolved`
 7. **Batch events** — `batch_invoices_created` and `batch_invoices_listed` are summary events emitted after the per-invoice events of the same call. `pool::batch_fund_invoice` has no summary event; reconcile it from the individual `invoice_funded` events instead, which is also what tells you which entries a capacity stop skipped.

@@ -318,6 +318,18 @@ pub fn delivery_evidence_recorded(
     );
 }
 
+/// Emitted when a buyer or issuer flags an in-flight invoice as disputed.
+pub fn invoice_disputed(env: &Env, invoice_id: &BytesN<32>, actor: &Address) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_disputed"),
+            invoice_id.clone(),
+            actor.clone(),
+        ),
+        (),
+    );
+}
+
 pub fn max_invoice_lifetime_set(env: &Env, lifetime: u64) {
     env.events()
         .publish((Symbol::new(env, "max_invoice_lifetime_set"),), lifetime);
