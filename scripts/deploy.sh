@@ -128,6 +128,49 @@ else
   load_env .env.example
 fi
 
+# Selected deployment network and its configured passphrase (#1300). Every
+# Stellar CLI call and the pre-write target validation use these values instead
+# of a hardcoded testnet.
+NETWORK="${STELLAR_NETWORK:-testnet}"
+NETWORK_PASSPHRASE="${STELLAR_NETWORK_PASSPHRASE:-}"
+RPC_URL="${STELLAR_RPC_URL:-}"
+
+# ---------------------------------------------------------------------------
+# 4e. Cross-network target validation (#1300)
+# ---------------------------------------------------------------------------
+
+# validate_deploy_target [KEY=CONTRACT_ID...]
+# Checks the configured network passphrase and queries each referenced contract
+# on the selected network before any configuration is written or wiring call is
+# made. Read-only; exits non-zero on mismatch, invalid ID, or unreadable
+# contract so no .env.deployed/deployments.json is produced for a bad target.
+validate_deploy_target() {
+  if [ "$DRY_RUN" = true ]; then
+    echo "  [DRY-RUN] Would validate network '$NETWORK' passphrase and contracts: $*"
+    return 0
+  fi
+
+  local -a target_args=(--network "$NETWORK" --passphrase "$NETWORK_PASSPHRASE")
+  if [ -n "$RPC_URL" ]; then
+    target_args+=(--rpc-url "$RPC_URL")
+  fi
+  local contract_arg
+  for contract_arg in "$@"; do
+    target_args+=(--contract "$contract_arg")
+  done
+
+  echo "=== Preflight: validating network passphrase and on-network contracts ==="
+  if ! python3 "$SCRIPT_DIR/validate_deploy_target.py" "${target_args[@]}"; then
+    echo "ERROR: deployment target validation failed for network '$NETWORK'." 1>&2
+    echo "       Refusing to wire contracts or write configuration." 1>&2
+    exit 1
+  fi
+}
+
+# Validate network + passphrase before touching any address/config file.
+validate_deploy_target
+echo ""
+
 # ---------------------------------------------------------------------------
 # 1. Address persistence helpers
 # ---------------------------------------------------------------------------
@@ -187,7 +230,7 @@ wait_for_contract() {
   while [ $attempt -lt $max_attempts ]; do
     if "$STELLAR" contract fetch \
         --id "$contract_id" \
-        --network testnet \
+        --network "$NETWORK" \
         --output xdr > /dev/null 2>&1; then
       echo "  Confirmed."
       return 0
@@ -253,7 +296,7 @@ deploy_contract() {
   local -a cmd=("$STELLAR" contract deploy
       --wasm "$wasm"
       --source "$DEPLOYER_ACCOUNT"
-      --network testnet)
+      --network "$NETWORK")
   if [ -n "$salt" ]; then
     cmd+=(--salt "$salt")
   fi
@@ -321,7 +364,7 @@ predict_contract_id() {
   id=$("$STELLAR" contract id wasm \
       --salt "$1" \
       --source-account "$DEPLOYER_ADDRESS" \
-      --network testnet 2>/dev/null | grep -oE 'C[A-Z2-7]{55}' | tail -1)
+      --network "$NETWORK" 2>/dev/null | grep -oE 'C[A-Z2-7]{55}' | tail -1)
   if [ -z "$id" ]; then
     echo "ERROR: could not predict contract id for salt $1" >&2
     return 1
@@ -363,7 +406,7 @@ invoke_init() {
   if ! output=$("$STELLAR" contract invoke \
       --id "$contract_id" \
       --source "$DEPLOYER_ACCOUNT" \
-      --network testnet \
+      --network "$NETWORK" \
       "$@" 2>&1); then
     echo "ERROR: Invocation failed for $label:"
     echo "  $output"
@@ -426,7 +469,7 @@ verify_admin() {
   if ! on_chain_admin=$("$STELLAR" contract invoke \
       --id "$contract_id" \
       --source "$DEPLOYER_ACCOUNT" \
-      --network testnet \
+      --network "$NETWORK" \
       -- get_admin 2>&1); then
     echo "ERROR: Could not read on-chain admin for $label ($contract_id):"
     echo "  $on_chain_admin"
@@ -476,7 +519,7 @@ verify_pinned_invoice() {
   if ! on_chain_invoice=$("$STELLAR" contract invoke \
       --id "$escrow_id" \
       --source "$DEPLOYER_ACCOUNT" \
-      --network testnet \
+      --network "$NETWORK" \
       -- get_invoice_contract 2>&1); then
     echo "ERROR: Could not read on-chain invoice contract for $label ($escrow_id):"
     echo "  $on_chain_invoice"
@@ -525,7 +568,7 @@ verify_deployed_code_hashes() {
 
   if ! python3 "$SCRIPT_DIR/check_deployed_hashes.py" \
       "${source_args[@]}" \
-      --network testnet \
+      --network "$NETWORK" \
       "$@"; then
     echo "ERROR: deployed code does not match the intended release." 1>&2
     echo "       Refusing to set contract references. No wiring call was made." 1>&2
@@ -831,6 +874,24 @@ if _should_run "pool_xlm"; then
   fi
   echo "XLM Pool: $POOL_XLM_ID"
   verify_admin "pool_xlm" "$POOL_XLM_ID"
+  echo ""
+fi
+
+# Issue #1300: validate every contract ID about to be wired is readable on the
+# selected network before wiring calls or configuration writes.
+_target_contracts=()
+[ -n "${REGISTRY_ID:-}" ] && _target_contracts+=("registry=$REGISTRY_ID")
+[ -n "${INVOICE_ID:-}" ] && _target_contracts+=("invoice=$INVOICE_ID")
+[ -n "${ESCROW_USDC_ID:-}" ] && _target_contracts+=("escrow_usdc=$ESCROW_USDC_ID")
+[ -n "${POOL_USDC_ID:-}" ] && _target_contracts+=("pool_usdc=$POOL_USDC_ID")
+[ -n "${ESCROW_XLM_ID:-}" ] && _target_contracts+=("escrow_xlm=$ESCROW_XLM_ID")
+[ -n "${POOL_XLM_ID:-}" ] && _target_contracts+=("pool_xlm=$POOL_XLM_ID")
+[ -n "${AGENT_REGISTRY_CONTRACT:-}" ] && _target_contracts+=("agent_registry=$AGENT_REGISTRY_CONTRACT")
+case "${XLM_ASSET:-}" in
+  C*) _target_contracts+=("xlm_asset=$XLM_ASSET") ;;
+esac
+if [ "${#_target_contracts[@]}" -gt 0 ]; then
+  validate_deploy_target "${_target_contracts[@]}"
   echo ""
 fi
 

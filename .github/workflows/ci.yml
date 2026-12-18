@@ -124,6 +124,15 @@ jobs:
       - name: Test deployed code hash preflight
         run: python3 -m unittest discover -s scripts -p 'test_check_deployed_hashes.py'
 
+      - name: Test cross-network deploy target validation
+        run: python3 -m unittest discover -s scripts -p 'test_validate_deploy_target.py'
+
+      - name: Test single-command local Soroban fixture script
+        run: python3 -m unittest discover -s scripts -p 'test_local_fixture.py'
+
+      - name: Test storage budget report comparator
+        run: python3 -m unittest discover -s scripts -p 'test_storage_budget_report.py'
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -154,6 +163,9 @@ jobs:
 
       - name: Test (all features)
         run: cargo test --workspace --all-features
+
+      - name: Storage budget report against preserved baseline
+        run: bash scripts/storage_budget_report.sh --check
 
       - name: Build documentation (warnings as errors)
         run: cargo doc --workspace --no-deps --all-features

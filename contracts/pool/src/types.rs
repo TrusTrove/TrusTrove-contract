@@ -64,6 +64,25 @@ pub struct LPPosition {
     pub deposit_count: u32,
 }
 
+/// Breakdown of a hypothetical LP withdrawal returned by
+/// `preview_withdraw_breakdown` (issue #1185).
+///
+/// The amounts use the same integer rounding and eligibility checks as
+/// `withdraw`: `usdc_amount` equals `(shares * total_deposits) / total_shares`
+/// truncated toward zero, `principal_amount` equals
+/// `(shares * lp_initial_deposit) / lp_shares` truncated toward zero, and
+/// `yield_amount` is `usdc_amount - principal_amount` (saturating at zero).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithdrawalPreview {
+    /// Total funding-asset amount the LP would receive for `shares`.
+    pub usdc_amount: u128,
+    /// Portion of `usdc_amount` that returns the LP's tracked principal.
+    pub principal_amount: u128,
+    /// Portion of `usdc_amount` attributed to yield.
+    pub yield_amount: u128,
+}
+
 /// SEP-41 share allowance granted by an LP to a spender.
 #[contracttype]
 #[derive(Clone, Debug)]

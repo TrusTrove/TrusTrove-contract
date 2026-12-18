@@ -152,6 +152,72 @@ The registry must be deployed first because the invoice constructor wires it
 and pool flows call `is_verified()` on it, so the deploy script passes its
 address as a constructor argument.
 
+### Cross-Network Target Validation (`#1300`)
+
+`deploy.sh` and `deploy.ps1` select the network from `.env` (`STELLAR_NETWORK`,
+`STELLAR_NETWORK_PASSPHRASE`, `STELLAR_RPC_URL`; default `testnet`). Before
+any address/config file is touched they call `scripts/validate_deploy_target.py`
+to check that the configured passphrase and RPC URL match the selected network.
+Before the first wiring call or configuration write they call it again with
+every referenced contract ID (registry, invoice, escrow/pool pairs, optional
+agent registry, and contract assets) and query each one through Soroban RPC.
+A syntactically valid contract ID from another network is not readable on the
+selected network, so the script aborts without wiring or writing `.env.deployed`
+or `deployments.json`.
+
+```bash
+# Standalone, read-only check
+python3 scripts/validate_deploy_target.py \
+  --network testnet \
+  --passphrase "Test SDF Network ; September 2015" \
+  --contract registry=$REGISTRY_ID \
+  --contract invoice=$INVOICE_ID
+```
+
+Exit `0` means passphrase, URL, and all contracts are valid on-network; exit
+`1` means a mismatch, invalid ID, or unreadable contract; exit `2` means an
+unsupported network or invalid CLI arguments.
+
+### Local Soroban Fixture (`#1301`)
+
+Contributors can start a reproducible local stack with one command:
+
+```bash
+bash scripts/local_fixture.sh
+```
+
+The script starts the local network container (`stellar container start local
+--limits unlimited`), configures the `local` network if needed, builds the
+workspace, funds the non-secret fixture accounts (`fixture-admin`,
+`fixture-issuer`, `fixture-buyer`, `fixture-lp`), deploys the native asset plus
+the registry, invoice, escrow, and pool contracts, and wires the references and
+supported asset. It then prints `FIXTURE_*` `KEY=VALUE` lines with addresses
+and contract IDs only — no secret keys. The local network is left running for
+tests. Set `TRUSTTROVE_LOCAL_SKIP_START=1` to reuse an already-running local
+network, or override the CLI with `STELLAR_BIN`.
+
+### Storage Budget Report (`#1303`)
+
+Storage growth from profiles, indexes, histories, and LP records is measured
+against a fixed workload (6 profiles, 2 LPs, 5 invoices covering repaid,
+active, listed, and defaulted states, and 11 escrow actions):
+
+```bash
+# Print entry count, serialized XDR bytes, and deltas against the baseline
+bash scripts/storage_budget_report.sh
+
+# Fail if the report drifted from the committed baseline artifact
+bash scripts/storage_budget_report.sh --check
+
+# Intentionally record a new baseline in scripts/fixtures/storage_budget_baseline.json
+bash scripts/storage_budget_report.sh --update-baseline
+```
+
+The workload test is `tests/integration/tests/storage_budget.rs`. It reports
+total `entry_count`/`serialized_bytes` and contract-data
+`contract_data_entries`/`contract_data_bytes`, and preserves the comparable
+baseline artifact under `scripts/fixtures/`.
+
 ### Deployed Code Hash Preflight (`#1299`)
 
 Before the first reference-setting call, `deploy.sh` / `deploy.ps1` run

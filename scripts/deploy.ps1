@@ -68,9 +68,57 @@ if (-not $stellar -and -not $dryRun) {
 $envFile = if (Test-Path .env) { ".env" } else { ".env.example" }
 Get-Content $envFile | ForEach-Object {
     if ($_ -match '^([^=]+)=(.*)$') {
-        [Environment]::SetEnvironmentVariable($matches[1], $matches[2])
+        $key = $matches[1].Trim()
+        $val = $matches[2].Trim()
+        if ($val -match '^"(.*)"$') { $val = $matches[1] }
+        elseif ($val -match "^'(.*)'$") { $val = $matches[1] }
+        [Environment]::SetEnvironmentVariable($key, $val)
     }
 }
+
+# Selected deployment network and its configured passphrase (#1300).
+$network = if ($env:STELLAR_NETWORK) { $env:STELLAR_NETWORK } else { 'testnet' }
+$networkPassphrase = $env:STELLAR_NETWORK_PASSPHRASE
+$rpcUrl = $env:STELLAR_RPC_URL
+
+# ---------------------------------------------------------------------------
+# 4e. Cross-network target validation (#1300)
+# ---------------------------------------------------------------------------
+
+# Checks the configured network passphrase and queries each referenced contract
+# on the selected network before any configuration is written or wiring call is
+# made. Read-only; aborts on mismatch, invalid ID, or unreadable contract.
+function Assert-DeployTarget {
+    param([string[]]$contracts = @())
+
+    if ($dryRun) {
+        Write-Host "  [DRY-RUN] Would validate network '$network' passphrase and contracts: $($contracts -join ', ')"
+        return
+    }
+
+    $scriptDir = Split-Path -Parent $PSCommandPath
+    $targetArgs = @('--network', $network, '--passphrase', "$networkPassphrase")
+    if ($rpcUrl) {
+        $targetArgs += @('--rpc-url', $rpcUrl)
+    }
+    foreach ($contract in $contracts) {
+        if ($contract) {
+            $targetArgs += @('--contract', $contract)
+        }
+    }
+
+    Write-Host "=== Preflight: validating network passphrase and on-network contracts ==="
+    & python (Join-Path $scriptDir 'validate_deploy_target.py') @targetArgs
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: deployment target validation failed for network '$network'."
+        Write-Host "       Refusing to wire contracts or write configuration."
+        exit 1
+    }
+}
+
+# Validate network + passphrase before touching any address/config file.
+Assert-DeployTarget
+Write-Host ""
 
 # ---------------------------------------------------------------------------
 # 1. Address persistence helpers
@@ -127,7 +175,7 @@ function Wait-ForContract {
 
     Write-Host "  Waiting for contract $contractId to be confirmed on-chain..."
     while ($attempt -lt $maxAttempts) {
-        $output = & $stellar contract fetch --id $contractId --network testnet --output xdr 2>&1
+        $output = & $stellar contract fetch --id $contractId --network $network --output xdr 2>&1
         if ($LASTEXITCODE -eq 0) {
             Write-Host "  Confirmed."
             return $true
@@ -179,7 +227,7 @@ function Deploy-Contract {
 
     Write-Host "  Deploying $key from $wasm ..."
     $deployArgs = @('contract', 'deploy', '--wasm', $wasm,
-                    '--source', $env:DEPLOYER_ACCOUNT, '--network', 'testnet')
+                    '--source', $env:DEPLOYER_ACCOUNT, '--network', $network)
     if ($salt) { $deployArgs += @('--salt', $salt) }
     if ($ctorArgs.Count -gt 0) {
         # Positional args after `--` are forwarded to __constructor.
@@ -237,7 +285,7 @@ function Get-OrCreateSalt {
 function Predict-ContractId {
     param($salt, $deployerAddress)
     $output = & $stellar contract id wasm --salt $salt `
-        --source-account $deployerAddress --network testnet 2>&1
+        --source-account $deployerAddress --network $network 2>&1
     $match = [regex]::Match(($output | Out-String), 'C[A-Z2-7]{55}')
     if (-not $match.Success) {
         Write-Host "ERROR: could not predict contract id for salt $salt"
@@ -272,7 +320,7 @@ function Invoke-Init {
     }
 
     Write-Host "  Invoking $label ($contractId) ..."
-    $output = & $stellar contract invoke --id $contractId --source $env:DEPLOYER_ACCOUNT --network testnet @initArgs 2>&1
+    $output = & $stellar contract invoke --id $contractId --source $env:DEPLOYER_ACCOUNT --network $network @initArgs 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Host "ERROR: Invocation failed for ${label}:"
         Write-Host "  $output"
@@ -314,7 +362,7 @@ function Assert-DeployedCodeHashes {
         Write-Host "=== Preflight: comparing deployed code hashes with locally built WASM ==="
     }
 
-    $checkArgs = $sourceArgs + @('--network', 'testnet')
+    $checkArgs = $sourceArgs + @('--network', $network)
     foreach ($contract in $contracts) {
         $checkArgs += @('--contract', $contract)
     }
@@ -486,6 +534,16 @@ if (-not $dryRun -and $poolXlmId -ne $poolXlmTargetId) {
     exit 1
 }
 Write-Host "XLM Pool: $poolXlmId"
+
+# Issue #1300: validate every contract ID about to be wired is readable on the
+# selected network before wiring calls or configuration writes.
+$targetContracts = @("registry=$registryId", "invoice=$invoiceId", "escrow_usdc=$escrowUsdcId", "pool_usdc=$poolUsdcId")
+if ($escrowXlmId) { $targetContracts += "escrow_xlm=$escrowXlmId" }
+if ($poolXlmId) { $targetContracts += "pool_xlm=$poolXlmId" }
+$agentRegistryContractForTarget = [Environment]::GetEnvironmentVariable('AGENT_REGISTRY_CONTRACT')
+if ($agentRegistryContractForTarget) { $targetContracts += "agent_registry=$agentRegistryContractForTarget" }
+if ($xlmAsset -and $xlmAsset.StartsWith('C')) { $targetContracts += "xlm_asset=$xlmAsset" }
+Assert-DeployTarget $targetContracts
 
 # Issue #1299: verify every contract ID about to be wired is running the WASM
 # this release intends, before the first reference-setting call.

@@ -21,6 +21,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/load_env.sh"
 load_env .env
 
+NETWORK="${STELLAR_NETWORK:-testnet}"
+
 # Tracking execution status
 FAILED=0
 
@@ -97,7 +99,7 @@ verify_admin_match() {
   if ! output=$("$STELLAR" contract invoke \
       --id "$contract_id" \
       --source "$DEPLOYER_ACCOUNT" \
-      --network testnet \
+      --network "$NETWORK" \
       -- get_admin 2>&1); then
     echo "  [FAIL] $name get_admin invocation failed (uninitialized or front-run?):"
     echo "  Error: $output"
@@ -129,35 +131,35 @@ verify_admin_match "escrow_usdc_contract" "$ESCROW_USDC_CONTRACT_ID"
 verify_admin_match "escrow_xlm_contract" "$ESCROW_XLM_CONTRACT_ID"
 
 # 1. Invoice Contract - get_counts
-CMD_INVOICE=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_counts)
+CMD_INVOICE=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_counts)
 verify_check "invoice_contract (get_counts)" "${CMD_INVOICE[@]}"
 
 # 3. USDC Pool Contract - get_stats
-CMD_POOL_USDC=("$STELLAR" contract invoke --id "$POOL_USDC_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_stats)
+CMD_POOL_USDC=("$STELLAR" contract invoke --id "$POOL_USDC_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_stats)
 verify_check "pool_usdc_contract (get_stats)" "${CMD_POOL_USDC[@]}"
 
 # 4. XLM Pool Contract - get_stats
-CMD_POOL_XLM=("$STELLAR" contract invoke --id "$POOL_XLM_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_stats)
+CMD_POOL_XLM=("$STELLAR" contract invoke --id "$POOL_XLM_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_stats)
 verify_check "pool_xlm_contract (get_stats)" "${CMD_POOL_XLM[@]}"
 
 # 5. USDC Escrow Contract - get_locked (confirm existence with dummy ID)
-CMD_ESCROW_USDC=("$STELLAR" contract invoke --id "$ESCROW_USDC_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_locked --invoice_id 0000000000000000000000000000000000000000000000000000000000000000)
+CMD_ESCROW_USDC=("$STELLAR" contract invoke --id "$ESCROW_USDC_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_locked --invoice_id 0000000000000000000000000000000000000000000000000000000000000000)
 verify_check "escrow_usdc_contract (get_locked)" "${CMD_ESCROW_USDC[@]}"
 
 # 6. XLM Escrow Contract - get_locked (confirm existence with dummy ID)
-CMD_ESCROW_XLM=("$STELLAR" contract invoke --id "$ESCROW_XLM_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_locked --invoice_id 0000000000000000000000000000000000000000000000000000000000000000)
+CMD_ESCROW_XLM=("$STELLAR" contract invoke --id "$ESCROW_XLM_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_locked --invoice_id 0000000000000000000000000000000000000000000000000000000000000000)
 verify_check "escrow_xlm_contract (get_locked)" "${CMD_ESCROW_XLM[@]}"
 
 # 7. Invoice Contract - get_escrow_contract (wired by deploy.sh; null if unset)
-CMD_INVOICE_ESCROW=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_escrow_contract)
+CMD_INVOICE_ESCROW=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_escrow_contract)
 verify_check "invoice_contract (get_escrow_contract)" "${CMD_INVOICE_ESCROW[@]}"
 
 # 8. Invoice Contract - get_agent_registry_contract (null until wired)
-CMD_INVOICE_AGENT=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- get_agent_registry_contract)
+CMD_INVOICE_AGENT=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- get_agent_registry_contract)
 verify_check "invoice_contract (get_agent_registry_contract)" "${CMD_INVOICE_AGENT[@]}"
 
 # 9. Invoice Contract - is_supported_asset (USDC must be allow-listed by deploy.sh)
-CMD_INVOICE_ASSET=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network testnet -- is_supported_asset --asset "$USDC_ISSUER")
+CMD_INVOICE_ASSET=("$STELLAR" contract invoke --id "$INVOICE_CONTRACT_ID" --source "$DEPLOYER_ACCOUNT" --network "$NETWORK" -- is_supported_asset --asset "$USDC_ISSUER")
 verify_check "invoice_contract (is_supported_asset USDC)" "${CMD_INVOICE_ASSET[@]}"
 
 if [ $FAILED -ne 0 ]; then
