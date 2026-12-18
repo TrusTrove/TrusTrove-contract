@@ -1,0 +1,13 @@
+{
+  "contract_data_bytes": 54664,
+  "contract_data_entries": 200,
+  "entry_count": 201,
+  "schema_version": 1,
+  "serialized_bytes": 35224,
+  "workload": {
+    "escrow_actions": 11,
+    "invoices": 5,
+    "lps": 2,
+    "profiles": 6
+  }
+}

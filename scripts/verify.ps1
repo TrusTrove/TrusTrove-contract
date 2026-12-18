@@ -42,9 +42,15 @@ if (-not (Test-Path .env)) {
 
 Get-Content .env | ForEach-Object {
     if ($_ -match '^([^=]+)=(.*)$') {
-        [Environment]::SetEnvironmentVariable($matches[1], $matches[2])
+        $key = $matches[1].Trim()
+        $val = $matches[2].Trim()
+        if ($val -match '^"(.*)"$') { $val = $matches[1] }
+        elseif ($val -match "^'(.*)'$") { $val = $matches[1] }
+        [Environment]::SetEnvironmentVariable($key, $val)
     }
 }
+
+$network = if ($env:STELLAR_NETWORK) { $env:STELLAR_NETWORK } else { 'testnet' }
 
 $script:failed = $false
 
@@ -106,22 +112,22 @@ function Invoke-VerifyCheck {
 Write-Host "=== Running Contract Verification Queries ==="
 
 # 1. Registry Contract - get_admin
-Invoke-VerifyCheck "registry_contract (get_admin)" @("--id", $registryId, "--source", $deployerAccount, "--network", "testnet", "--", "get_admin")
+Invoke-VerifyCheck "registry_contract (get_admin)" @("--id", $registryId, "--source", $deployerAccount, "--network", $network, "--", "get_admin")
 
 # 2. Invoice Contract - get_counts
-Invoke-VerifyCheck "invoice_contract (get_counts)" @("--id", $invoiceId, "--source", $deployerAccount, "--network", "testnet", "--", "get_counts")
+Invoke-VerifyCheck "invoice_contract (get_counts)" @("--id", $invoiceId, "--source", $deployerAccount, "--network", $network, "--", "get_counts")
 
 # 3. USDC Pool Contract - get_stats
-Invoke-VerifyCheck "pool_usdc_contract (get_stats)" @("--id", $poolUsdcId, "--source", $deployerAccount, "--network", "testnet", "--", "get_stats")
+Invoke-VerifyCheck "pool_usdc_contract (get_stats)" @("--id", $poolUsdcId, "--source", $deployerAccount, "--network", $network, "--", "get_stats")
 
 # 4. XLM Pool Contract - get_stats
-Invoke-VerifyCheck "pool_xlm_contract (get_stats)" @("--id", $poolXlmId, "--source", $deployerAccount, "--network", "testnet", "--", "get_stats")
+Invoke-VerifyCheck "pool_xlm_contract (get_stats)" @("--id", $poolXlmId, "--source", $deployerAccount, "--network", $network, "--", "get_stats")
 
 # 5. USDC Escrow Contract - get_locked (confirm existence with dummy ID)
-Invoke-VerifyCheck "escrow_usdc_contract (get_locked)" @("--id", $escrowUsdcId, "--source", $deployerAccount, "--network", "testnet", "--", "get_locked", "--invoice_id", "0000000000000000000000000000000000000000000000000000000000000000")
+Invoke-VerifyCheck "escrow_usdc_contract (get_locked)" @("--id", $escrowUsdcId, "--source", $deployerAccount, "--network", $network, "--", "get_locked", "--invoice_id", "0000000000000000000000000000000000000000000000000000000000000000")
 
 # 6. XLM Escrow Contract - get_locked (confirm existence with dummy ID)
-Invoke-VerifyCheck "escrow_xlm_contract (get_locked)" @("--id", $escrowXlmId, "--source", $deployerAccount, "--network", "testnet", "--", "get_locked", "--invoice_id", "0000000000000000000000000000000000000000000000000000000000000000")
+Invoke-VerifyCheck "escrow_xlm_contract (get_locked)" @("--id", $escrowXlmId, "--source", $deployerAccount, "--network", $network, "--", "get_locked", "--invoice_id", "0000000000000000000000000000000000000000000000000000000000000000")
 
 if ($script:failed) {
     Write-Host "Verification failed."

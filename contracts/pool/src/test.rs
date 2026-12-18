@@ -21,8 +21,8 @@ use crate::{
         SUGGESTED_DISCOUNT_FLOOR_BPS,
     },
     DataKey, FundingRejectionReason, PoolContract, PoolContractClient, PoolError,
-    DEFAULT_MIN_INITIAL_DEPOSIT, DEFAULT_SHARE_DECIMALS, MAX_INVOICE_EXPOSURE_BPS, TTL_EXTEND_TO,
-    TTL_THRESHOLD,
+    WithdrawalPreview, DEFAULT_MIN_INITIAL_DEPOSIT, DEFAULT_SHARE_DECIMALS,
+    MAX_INVOICE_EXPOSURE_BPS, TTL_EXTEND_TO, TTL_THRESHOLD,
 };
 
 use trusttrove_escrow::{EscrowContract as RealEscrow, EscrowContractClient as RealEscrowClient};
@@ -1193,6 +1193,140 @@ fn test_preview_withdraw_fails_if_insufficient_liquidity() {
     let _ = te.pool.fund_invoice(&invoice_id);
 
     te.pool.preview_withdraw(&300_000_000);
+}
+
+// Issue #1185: principal/yield withdrawal preview must match withdraw's
+// integer rounding and validation without requiring auth or mutating state.
+
+#[test]
+fn test_preview_withdraw_breakdown_matches_withdraw_without_yield() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+
+    let stats_before = te.pool.get_stats();
+    let position_before = te.pool.get_lp_position(&te.lp);
+    let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+    let lp_balance_before = usdc.balance(&te.lp);
+    let pool_balance_before = usdc.balance(&te.pool_id);
+
+    te.env.set_auths(&[]);
+    let preview = te.pool.preview_withdraw_breakdown(&te.lp, &5_000_000_000);
+    te.env.mock_all_auths_allowing_non_root_auth();
+
+    assert_eq!(
+        preview,
+        WithdrawalPreview {
+            usdc_amount: 5_000_000_000,
+            principal_amount: 5_000_000_000,
+            yield_amount: 0,
+        }
+    );
+    assert_eq!(
+        te.pool.get_stats().total_deposits,
+        stats_before.total_deposits
+    );
+    assert_eq!(
+        te.pool.get_lp_position(&te.lp).shares,
+        position_before.shares
+    );
+    assert_eq!(usdc.balance(&te.lp), lp_balance_before);
+    assert_eq!(usdc.balance(&te.pool_id), pool_balance_before);
+
+    let actual = te.pool.withdraw(&te.lp, &5_000_000_000);
+    assert_eq!(preview.usdc_amount, actual);
+}
+
+#[test]
+fn test_preview_withdraw_breakdown_matches_withdraw_after_yield() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+
+    te.env.set_auths(&[]);
+    let preview = te.pool.preview_withdraw_breakdown(&te.lp, &5_000_000_000);
+    te.env.mock_all_auths_allowing_non_root_auth();
+
+    assert_eq!(preview.usdc_amount, 5_100_000_000);
+    assert_eq!(preview.principal_amount, 5_000_000_000);
+    assert_eq!(preview.yield_amount, 100_000_000);
+
+    let actual = te.pool.withdraw(&te.lp, &5_000_000_000);
+    assert_eq!(preview.usdc_amount, actual);
+}
+
+#[test]
+fn test_preview_withdraw_breakdown_matches_full_withdraw_after_yield() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+
+    let preview = te.pool.preview_withdraw_breakdown(&te.lp, &10_000_000_000);
+    assert_eq!(preview.usdc_amount, 10_200_000_000);
+    assert_eq!(preview.principal_amount, 10_000_000_000);
+    assert_eq!(preview.yield_amount, 200_000_000);
+
+    let actual = te.pool.withdraw(&te.lp, &10_000_000_000);
+    assert_eq!(preview.usdc_amount, actual);
+    assert_eq!(te.pool.get_lp_position(&te.lp).shares, 0);
+}
+
+#[test]
+fn test_preview_withdraw_breakdown_uses_withdraw_rounding() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+    let second_lp = create_lp_with_balance(&te, 100_000_000_000);
+    let second_shares = te.pool.deposit(&second_lp, &5_000_000_000);
+
+    // Expected split mirrors withdraw: both divisions truncate toward zero.
+    let totals = te.pool.get_stats();
+    let usdc_amount = 1_234_567u128 * totals.total_deposits / totals.total_shares;
+    let principal_amount = 1_234_567u128 * 10_000_000_000u128 / 10_000_000_000u128;
+    let preview = te.pool.preview_withdraw_breakdown(&te.lp, &1_234_567);
+    assert_eq!(preview.usdc_amount, usdc_amount);
+    assert_eq!(preview.principal_amount, principal_amount);
+    assert_eq!(
+        preview.yield_amount,
+        usdc_amount.saturating_sub(principal_amount)
+    );
+
+    let actual = te.pool.withdraw(&te.lp, &1_234_567);
+    assert_eq!(preview.usdc_amount, actual);
+    assert_eq!(second_shares, 4_901_960_784);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4)")]
+fn test_preview_withdraw_breakdown_rejects_zero_shares() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    te.pool.preview_withdraw_breakdown(&te.lp, &0);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #6)")]
+fn test_preview_withdraw_breakdown_rejects_lp_without_shares() {
+    let te = setup();
+    let stranger = Address::generate(&te.env);
+    te.pool.preview_withdraw_breakdown(&stranger, &1);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #7)")]
+fn test_preview_withdraw_breakdown_rejects_more_than_owned() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    te.pool.preview_withdraw_breakdown(&te.lp, &10_000_000_001);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5)")]
+fn test_preview_withdraw_breakdown_fails_if_insufficient_liquidity() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    let _ = te.pool.fund_invoice(&invoice_id);
+    te.pool.preview_withdraw_breakdown(&te.lp, &300_000_000);
 }
 //  TRANSFER TESTS
 #[test]
