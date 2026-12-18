@@ -474,7 +474,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_supported_assets_page` | `get_supported_assets_page(page: u32, page_size: u32) -> Vec<Address>` |
 | Invoice | `set_asset_metadata` | `set_asset_metadata(asset: Address, code: Option<String>, decimals: Option<u32>) -> ()` |
 | Invoice | `get_asset_metadata` | `get_asset_metadata(asset: Address) -> Option<AssetMetadata>` |
-| Invoice | `create` | `create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address) -> BytesN<32>` |
+| Invoice | `create` | `create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
+| Invoice | `create_with_memo` | `create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
 | Invoice | `batch_create` | `batch_create(issuer: Address, entries: Vec<(Address, u128, u64, Address)>) -> Vec<BytesN<32>>` |
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
 | Invoice | `batch_list_for_financing` | `batch_list_for_financing(entries: Vec<(BytesN<32>, u32)>) -> Vec<BytesN<32>>` |
@@ -484,6 +485,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `mark_shipped` | `mark_shipped(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `confirm_delivery` | `confirm_delivery(invoice_id: BytesN<32>, confirmer: Address) -> bool` |
 | Invoice | `get_issuer_confirmed_at` | `get_issuer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
+| Invoice | `get_buyer_confirmed_at` | `get_buyer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
+| Invoice | `get_memo_hash` | `get_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `get_issuer_memo_hash` | `get_issuer_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
 | Invoice | `get_delivery_evidence` | `get_delivery_evidence(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
@@ -646,7 +650,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 241 public entry points across five deployable contracts.**
+**Total: 245 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

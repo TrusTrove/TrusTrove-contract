@@ -6,8 +6,9 @@
 # writes v1 state through the baseline Wasm, upgrades to the candidate Wasm and
 # verifies representative registry, invoice, escrow and pool reads.
 #
-# Usage: bash scripts/migration_fixture.sh [--base-ref REF]
-#   --base-ref REF   git commit, tag or branch deployed on-chain (default: HEAD~1)
+# Usage: bash scripts/migration_fixture.sh [--base-ref REF] [--filter PATTERN]
+#   --base-ref REF       git commit, tag or branch deployed on-chain (default: HEAD~1)
+#   --filter PATTERN     run only tests whose name contains PATTERN
 #
 # Requires: git, cargo, and the wasm32v1-none Rust target.
 set -euo pipefail
@@ -17,6 +18,7 @@ TARGET="wasm32v1-none"
 PACKAGES=(trusttrove-registry trusttrove-invoice trusttrove-escrow trusttrove-pool)
 WASMS=(trusttrove_registry trusttrove_invoice trusttrove_escrow trusttrove_pool)
 BASE_REF="HEAD~1"
+FILTER=""
 
 die() {
   echo "error: $*" >&2
@@ -30,8 +32,13 @@ while [ "$#" -gt 0 ]; do
       BASE_REF="$2"
       shift 2
       ;;
+    --filter)
+      [ "$#" -ge 2 ] || die "--filter needs a value"
+      FILTER="$2"
+      shift 2
+      ;;
     -h | --help)
-      sed -n '2,13p' "$0"
+      sed -n '2,14p' "$0"
       exit 0
       ;;
     *)
@@ -96,12 +103,16 @@ echo "==> Building candidate Wasm"
 )
 collect "$ROOT/target/$TARGET/release" "$CURRENT_DIR"
 
-echo "==> Running storage migration fixture"
+echo "==> Running storage migration fixture${FILTER:+ (filter: $FILTER)}"
+TEST_CMD=(cargo test -p trusttrove-migration-tests --test storage_migration -- --nocapture)
+if [ -n "$FILTER" ]; then
+  TEST_CMD+=("$FILTER")
+fi
 (
   cd "$ROOT"
   TRUSTTROVE_V1_WASM_DIR="$V1_DIR" \
     TRUSTTROVE_CURRENT_WASM_DIR="$CURRENT_DIR" \
     TRUSTTROVE_REQUIRE_MIGRATION=1 \
-    cargo test -p trusttrove-migration-tests --test storage_migration -- --nocapture
+    "${TEST_CMD[@]}"
 )
 echo "==> Storage migration fixture passed"

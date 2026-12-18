@@ -977,6 +977,9 @@ impl InvoiceContract {
     /// * `face_value` - The full invoice value.
     /// * `due_date` - The invoice due date timestamp.
     /// * `funding_asset` - The asset to be used for financing.
+    /// * `memo_hash` - Optional 32-byte hash linking to an off-chain invoice
+    ///   record (issue #1141). `None` or the all-zero hash means absent. Only
+    ///   the hash is stored; document contents are never revealed on-chain.
     ///
     /// # Auth
     /// Requires authorization from `issuer`.
@@ -1006,7 +1009,7 @@ impl InvoiceContract {
     ///
     /// # Example
     /// ```ignore
-    /// let invoice_id = client.create(&issuer, &buyer, 1_000, 1_000_000, &asset);
+    /// let invoice_id = client.create(&issuer, &buyer, 1_000, 1_000_000, &asset, &None);
     /// ```
     pub fn create(
         env: Env,
@@ -1015,10 +1018,44 @@ impl InvoiceContract {
         face_value: u128,
         due_date: u64,
         funding_asset: Address,
+        memo_hash: Option<BytesN<32>>,
     ) -> BytesN<32> {
         require_not_paused(&env);
         issuer.require_auth();
-        Self::create_inner(&env, issuer, buyer, face_value, due_date, funding_asset)
+        Self::create_inner(
+            &env,
+            issuer,
+            buyer,
+            face_value,
+            due_date,
+            funding_asset,
+            memo_hash,
+        )
+    }
+
+    /// Alias for [`Self::create`] that makes the optional issuer memo hash
+    /// explicit at the call site (issue #1141). Behaves identically to
+    /// `create`, including validation, authorization and invoice ID derivation.
+    pub fn create_with_memo(
+        env: Env,
+        issuer: Address,
+        buyer: Address,
+        face_value: u128,
+        due_date: u64,
+        funding_asset: Address,
+        memo_hash: Option<BytesN<32>>,
+    ) -> BytesN<32> {
+        require_not_paused(&env);
+        issuer.require_auth();
+        Self::create_inner(
+            &env,
+            issuer,
+            buyer,
+            face_value,
+            due_date,
+            funding_asset,
+            memo_hash,
+        )
     }
 
     /// Auth-free body of [`Self::create`], shared with [`Self::batch_create`].
@@ -1035,6 +1072,7 @@ impl InvoiceContract {
         face_value: u128,
         due_date: u64,
         funding_asset: Address,
+        memo_hash: Option<BytesN<32>>,
     ) -> BytesN<32> {
         if issuer == buyer {
             panic_with_error!(env, InvoiceError::InvalidParticipants);
@@ -1132,6 +1170,20 @@ impl InvoiceContract {
 
         let inv_key = DataKey::Invoice(invoice_id.clone());
         Self::save_invoice(env, inv_key, &invoice);
+
+        // Issue #1141: store the optional issuer memo hash beside the invoice
+        // record so existing serialized `Invoice` entries keep decoding. A
+        // zero hash is treated exactly like `None` (absent).
+        if let Some(memo) = memo_hash {
+            let is_zero = memo.to_array().iter().all(|byte| *byte == 0);
+            if !is_zero {
+                let memo_key = DataKey::IssuerMemoHash(invoice_id.clone());
+                env.storage().persistent().set(&memo_key, &memo);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&memo_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            }
+        }
 
         let entry_key = DataKey::CreatedAtIndexEntry(counter as u32);
         env.storage()
@@ -1234,6 +1286,7 @@ impl InvoiceContract {
                 face_value,
                 due_date,
                 funding_asset.clone(),
+                None,
             );
             created.push_back(invoice_id);
         }
@@ -1859,8 +1912,11 @@ impl InvoiceContract {
     /// TTL extended, so any event observer that reacts to an event is
     /// guaranteed to see the fully-updated invoice if it reads storage in
     /// response. When both parties have confirmed, `both_confirmed` is
-    /// published first, followed by `delivery_confirmed`; otherwise only
-    /// `delivery_confirmed` is published.
+    /// published first, followed by `delivery_confirmation_summary` and then
+    /// `delivery_confirmed`; otherwise only `delivery_confirmed` is published.
+    /// `delivery_confirmation_summary` carries the invoice ID, both
+    /// confirmation flags, and the completion timestamp, and is never emitted
+    /// for a single confirmation (issue #1140).
     ///
     /// # Example
     /// ```ignore
@@ -1883,6 +1939,7 @@ impl InvoiceContract {
             panic_with_error!(&env, InvoiceError::NotAuthorized);
         }
 
+        let now = env.ledger().timestamp();
         if confirmer == invoice.issuer {
             if invoice.issuer_confirmed {
                 panic_with_error!(&env, InvoiceError::AlreadyConfirmed);
@@ -1893,9 +1950,7 @@ impl InvoiceContract {
             // The `AlreadyConfirmed` guard above makes this write happen at
             // most once per party.
             let confirmed_at_key = DataKey::IssuerConfirmedAt(invoice_id.clone());
-            env.storage()
-                .persistent()
-                .set(&confirmed_at_key, &env.ledger().timestamp());
+            env.storage().persistent().set(&confirmed_at_key, &now);
             env.storage()
                 .persistent()
                 .extend_ttl(&confirmed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -1907,9 +1962,7 @@ impl InvoiceContract {
             invoice.buyer_confirmed = true;
             // Issue #1160: mirror the issuer's confirmation timestamp.
             let confirmed_at_key = DataKey::BuyerConfirmedAt(invoice_id.clone());
-            env.storage()
-                .persistent()
-                .set(&confirmed_at_key, &env.ledger().timestamp());
+            env.storage().persistent().set(&confirmed_at_key, &now);
             env.storage()
                 .persistent()
                 .extend_ttl(&confirmed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -1934,6 +1987,13 @@ impl InvoiceContract {
         // branch was taken above.
         if both_confirmed {
             events::both_confirmed(&env, &invoice_id);
+            events::delivery_confirmation_summary(
+                &env,
+                &invoice_id,
+                invoice.issuer_confirmed,
+                invoice.buyer_confirmed,
+                now,
+            );
         }
         events::delivery_confirmed(&env, &invoice_id, &confirmer);
         true
@@ -1967,6 +2027,70 @@ impl InvoiceContract {
         env.storage()
             .persistent()
             .get(&DataKey::IssuerConfirmedAt(invoice_id))
+    }
+
+    /// Returns the ledger timestamp at which the buyer confirmed delivery
+    /// (issue #1136).
+    ///
+    /// Set by [`Self::confirm_delivery`] when the buyer confirms, and never
+    /// cleared or overwritten afterwards. Repeated buyer confirmation is
+    /// rejected with [`InvoiceError::AlreadyConfirmed`] before any storage
+    /// write, so the first timestamp cannot be rewritten. Confirmations by the
+    /// issuer do not affect it.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to query.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    ///
+    /// # Returns
+    /// * `Option<u64>` - The buyer's confirmation timestamp, or `None` until
+    ///   the buyer has confirmed.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let confirmed_at = client.get_buyer_confirmed_at(&invoice_id);
+    /// ```
+    pub fn get_buyer_confirmed_at(env: Env, invoice_id: BytesN<32>) -> Option<u64> {
+        Self::get_invoice(&env, invoice_id.clone());
+        env.storage()
+            .persistent()
+            .get(&DataKey::BuyerConfirmedAt(invoice_id))
+    }
+
+    /// Returns the optional 32-byte issuer memo hash recorded at creation
+    /// (issue #1141).
+    ///
+    /// `None` means the issuer passed `None` or the all-zero hash, or the
+    /// invoice predates memo hash storage. Only the hash is returned; the
+    /// off-chain document it points to is never stored on-chain.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to query.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    ///
+    /// # Returns
+    /// * `Option<BytesN<32>>` - The issuer memo hash, or `None` when absent.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let memo_hash = client.get_memo_hash(&invoice_id);
+    /// ```
+    pub fn get_memo_hash(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
+        Self::get_invoice(&env, invoice_id.clone());
+        env.storage()
+            .persistent()
+            .get(&DataKey::IssuerMemoHash(invoice_id))
+    }
+
+    /// Alias for [`Self::get_memo_hash`] (issue #1141).
+    pub fn get_issuer_memo_hash(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
+        Self::get_memo_hash(env, invoice_id)
     }
 
     /// Returns whether the invoice could be defaulted right now, and why not

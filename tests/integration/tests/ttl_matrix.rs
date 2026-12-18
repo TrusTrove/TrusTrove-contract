@@ -212,7 +212,7 @@ fn test_workspace_persistent_datakey_ttl_renewal_and_non_materialization_matrix(
     // Create Invoice 1: to be listed, funded, and locked in escrow
     let face_value_1 = 10_000_000_000u128;
     let due_date_1 = env.ledger().timestamp() + 30 * 86400;
-    let inv1_id = invoice.create(&issuer, &buyer, &face_value_1, &due_date_1, &usdc_id);
+    let inv1_id = invoice.create(&issuer, &buyer, &face_value_1, &due_date_1, &usdc_id, &None);
     attest_invoice(&env, &invoice, &inv1_id);
     invoice.list_for_financing(&inv1_id, &500); // 5% discount
     pool.fund_invoice(&inv1_id);
@@ -220,7 +220,7 @@ fn test_workspace_persistent_datakey_ttl_renewal_and_non_materialization_matrix(
     // Create Invoice 2: pool funding releases principal to issuer, creating IssuerReleased in Escrow
     let face_value_2 = 5_000_000_000u128;
     let due_date_2 = env.ledger().timestamp() + 30 * 86400;
-    let inv2_id = invoice.create(&issuer, &buyer, &face_value_2, &due_date_2, &usdc_id);
+    let inv2_id = invoice.create(&issuer, &buyer, &face_value_2, &due_date_2, &usdc_id, &None);
     attest_invoice(&env, &invoice, &inv2_id);
     invoice.list_for_financing(&inv2_id, &500);
     pool.fund_invoice(&inv2_id);
@@ -236,7 +236,7 @@ fn test_workspace_persistent_datakey_ttl_renewal_and_non_materialization_matrix(
     // Create Invoice 3: active funded entry in pool
     let face_value_3 = 8_000_000_000u128;
     let due_date_3 = env.ledger().timestamp() + 30 * 86400;
-    let inv3_id = invoice.create(&issuer, &buyer, &face_value_3, &due_date_3, &usdc_id);
+    let inv3_id = invoice.create(&issuer, &buyer, &face_value_3, &due_date_3, &usdc_id, &None);
     attest_invoice(&env, &invoice, &inv3_id);
     invoice.list_for_financing(&inv3_id, &500);
     pool.fund_invoice(&inv3_id);

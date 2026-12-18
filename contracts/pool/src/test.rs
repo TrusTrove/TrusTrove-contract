@@ -657,9 +657,14 @@ fn create_and_list_with_params_and_term(
     term: u64,
 ) -> BytesN<32> {
     let due_date = te.env.ledger().timestamp() + term;
-    let invoice_id =
-        te.invoice
-            .create(&te.issuer, &te.buyer, &face_value, &due_date, funding_asset);
+    let invoice_id = te.invoice.create(
+        &te.issuer,
+        &te.buyer,
+        &face_value,
+        &due_date,
+        funding_asset,
+        &None,
+    );
     attest_invoice(te, &invoice_id);
     te.invoice.list_for_financing(&invoice_id, &discount_bps);
     invoice_id
@@ -1252,9 +1257,9 @@ fn test_fund_invoice_dust_face_value_never_reaches_pool() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
     let due_date = te.env.ledger().timestamp() + 86400;
-    let result = te
-        .invoice
-        .try_create(&te.issuer, &te.buyer, &1u128, &due_date, &te.usdc_id);
+    let result =
+        te.invoice
+            .try_create(&te.issuer, &te.buyer, &1u128, &due_date, &te.usdc_id, &None);
     assert!(
         std::format!("{result:?}").contains("#6"),
         "dust face value must be rejected by invoice.create with InvalidFaceValue: {result:?}"
@@ -1443,6 +1448,7 @@ fn test_fund_invoice_unlisted_invoice_panics() {
         &1_000_000_000,
         &due_date,
         &te.usdc_id,
+        &None,
     );
     // Do NOT list the invoice — status is Created (0)
     te.pool.fund_invoice(&invoice_id);
@@ -3816,9 +3822,14 @@ fn test_default_within_escrow_grace_window_after_issuer_payout() {
     // test).
     let due_date = te.env.ledger().timestamp() + 30;
     let face_value: u128 = 10_000_000_000;
-    let invoice_id = te
-        .invoice
-        .create(&te.issuer, &te.buyer, &face_value, &due_date, &te.usdc_id);
+    let invoice_id = te.invoice.create(
+        &te.issuer,
+        &te.buyer,
+        &face_value,
+        &due_date,
+        &te.usdc_id,
+        &None,
+    );
     attest_invoice(&te, &invoice_id);
     te.invoice.list_for_financing(&invoice_id, &200);
     te.pool.fund_invoice(&invoice_id);
@@ -5612,7 +5623,7 @@ mod real_registry_integration {
             VerificationStatus::Revoked
         );
         let create_while_revoked =
-            invoice.try_create(&issuer, &buyer, &face_value, &due_date, &usdc_id);
+            invoice.try_create(&issuer, &buyer, &face_value, &due_date, &usdc_id, &None);
         assert!(create_while_revoked.is_err());
         assert!(
             std::format!("{create_while_revoked:?}").contains("#4"),
@@ -5626,7 +5637,7 @@ mod real_registry_integration {
 
         pool.deposit(&lp, &(face_value * 3));
 
-        let invoice_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id);
+        let invoice_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id, &None);
 
         let payload = trusttrove_invoice::AttestationPayload {
             domain_separator: BytesN::from_array(
@@ -5697,8 +5708,14 @@ mod real_registry_integration {
 
         // Repeat the listing/funding gate for a revoked buyer.
         let second_due_date = env.ledger().timestamp() + 86400;
-        let second_invoice_id =
-            invoice.create(&issuer, &buyer, &face_value, &second_due_date, &usdc_id);
+        let second_invoice_id = invoice.create(
+            &issuer,
+            &buyer,
+            &face_value,
+            &second_due_date,
+            &usdc_id,
+            &None,
+        );
         let second_payload = trusttrove_invoice::AttestationPayload {
             domain_separator: BytesN::from_array(
                 &env,
@@ -5808,7 +5825,14 @@ mod real_registry_integration {
         invoice.add_supported_asset(&usdc_id);
 
         let due_date = env.ledger().timestamp() + 86400;
-        invoice.create(&issuer, &buyer, &10_000_000_000u128, &due_date, &usdc_id);
+        invoice.create(
+            &issuer,
+            &buyer,
+            &10_000_000_000u128,
+            &due_date,
+            &usdc_id,
+            &None,
+        );
     }
 }
 
@@ -7899,6 +7923,7 @@ fn test_expire_listing_then_fund_invoice_fails_invoice_not_listed() {
         &10_000_000_000,
         &due_date,
         &te.usdc_id,
+        &None,
     );
     attest_invoice(&te, &invoice_id);
     te.invoice.list_for_financing(&invoice_id, &200);
@@ -7968,6 +7993,7 @@ fn test_fund_invoice_succeeds_at_deadline_minus_one_expiry_rejected() {
         &10_000_000_000,
         &due_date,
         &te.usdc_id,
+        &None,
     );
     attest_invoice(&te, &invoice_id);
     te.invoice.list_for_financing(&invoice_id, &200);
@@ -8613,6 +8639,7 @@ fn test_batch_fund_invoice_reverts_on_unlisted_entry() {
         &DEFAULT_FACE_VALUE,
         &due_date,
         &te.usdc_id,
+        &None,
     );
 
     let ids = vec![&te.env, listed, unlisted];

@@ -149,6 +149,11 @@ pub enum DataKey {
     /// `BytesN<32>` is the invoice ID. Value type: `BytesN<32>` (the evidence
     /// hash), read with `get_delivery_evidence`.
     DeliveryEvidence(BytesN<32>),
+    /// Optional 32-byte issuer memo hash supplied at creation (issue #1141).
+    /// The inner `BytesN<32>` is the invoice ID. Value type: `BytesN<32>`, read
+    /// with `get_memo_hash`. Absent when the issuer passed `None` or the
+    /// all-zero hash, so old invoice records without an entry decode unchanged.
+    IssuerMemoHash(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).

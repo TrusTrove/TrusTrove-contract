@@ -184,6 +184,26 @@ release hashes.
 
 ---
 
+## 5. Release Rollback Rehearsal (`#1302`)
+
+`scripts/rollback_rehearsal.sh` builds the deployed baseline Wasm and the
+candidate Wasm, deploys the baseline, upgrades to the candidate, performs a
+representative operation (registry registration, invoice creation, pool
+deposit), rolls the code back to the baseline Wasm, and checks that all state
+is still readable and unchanged. It also proves that a non-admin or
+unknown-hash rollback is rejected without mutating storage or balances.
+
+```bash
+# Baseline defaults to HEAD~1; pass the deployed commit or tag in a real release.
+bash scripts/rollback_rehearsal.sh --base-ref <deployed-commit-or-tag>
+```
+
+The script reuses `scripts/migration_fixture.sh --filter rollback_rehearsal`,
+so it needs the same `wasm32v1-none` Rust target and `git` history. The same
+`rollback_rehearsal_*` tests run as part of the CI `migration-fixture` job.
+
+---
+
 ## Unit Tests
 
 Run all tooling unit tests without chain access or `stellar` CLI:
