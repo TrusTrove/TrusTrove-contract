@@ -361,6 +361,8 @@ USDC liquidity pool where LP shares are a SEP-41 transferable token. Share price
 
 ```
 deposit(lp, usdc_amount) → shares
+preview_withdraw(shares) → usdc_amount
+preview_withdraw_breakdown(lp, shares) → WithdrawalPreview  ← principal/yield split (#1185)
 withdraw(lp, shares) → usdc_amount
 fund_invoice(invoice_id) → bool         ← re-verifies issuer & buyer against registry_contract
 batch_fund_invoice(invoice_ids) → Vec<invoice_id>  ← permissionless, max 50 entries
@@ -393,6 +395,12 @@ The funding preflight views are permissionless and read-only. The maximum
 fundable amount uses the same rounded basis-point cap as `fund_invoice`, while
 the eligibility result includes the invoice's computed amount, pool capacity,
 asset match, current utilization, and any applicable rejection reasons.
+
+`preview_withdraw_breakdown(lp, shares)` is also permissionless and read-only.
+It returns `WithdrawalPreview { usdc_amount, principal_amount, yield_amount }`
+using the same truncated integer division, share checks, liquidity check, and
+dust guard as `withdraw`, so LPs can distinguish return of principal from yield
+before redeeming shares. It emits no events and writes no storage.
 
 ---
 
@@ -598,6 +606,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `deposit` | `deposit(lp: Address, usdc_amount: u128) -> u128` |
 | Pool | `preview_deposit` | `preview_deposit(usdc_amount: u128) -> u128` |
 | Pool | `preview_withdraw` | `preview_withdraw(shares: u128) -> u128` |
+| Pool | `preview_withdraw_breakdown` | `preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview` |
 | Pool | `withdraw` | `withdraw(lp: Address, shares: u128) -> u128` |
 | Pool | `transfer` | `transfer(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `transfer_shares` | `transfer_shares(from: Address, to: Address, amount: i128) -> ()` |
@@ -650,7 +659,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 245 public entry points across five deployable contracts.**
+**Total: 246 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

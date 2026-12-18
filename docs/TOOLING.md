@@ -184,7 +184,50 @@ release hashes.
 
 ---
 
-## 5. Release Rollback Rehearsal (`#1302`)
+## 5. Cross-Network Deploy Validation (`#1300`)
+
+`scripts/validate_deploy_target.py` is the read-only preflight called by
+`deploy.sh` and `deploy.ps1` before they touch address/config files and again
+before wiring contracts. It checks the selected `STELLAR_NETWORK` against
+`STELLAR_NETWORK_PASSPHRASE` and `STELLAR_RPC_URL`, then queries each
+`--contract KEY=CONTRACT_ID` on that network through Soroban RPC. A valid
+contract ID from another network is not readable there, so the preflight fails
+before configuration is written.
+
+```bash
+python3 scripts/validate_deploy_target.py \
+  --network testnet \
+  --passphrase "Test SDF Network ; September 2015" \
+  --contract registry=$REGISTRY_ID \
+  --contract invoice=$INVOICE_ID
+```
+
+Exit codes: `0` valid target/contracts, `1` mismatch or unreadable/invalid
+contract, `2` unsupported network or invalid arguments.
+
+---
+
+## 6. Single-Command Local Soroban Fixture (`#1301`)
+
+`scripts/local_fixture.sh` starts local Soroban, builds the workspace, deploys
+the four core contracts plus a native asset contract, configures the
+invoice/escrow/pool references and supported asset, and prints non-secret
+`FIXTURE_*` IDs for tests. See `DEPLOYMENT.md` ("Local Soroban Fixture") for
+options and account aliases.
+
+---
+
+## 7. Storage Budget Report (`#1303`)
+
+`tests/integration/tests/storage_budget.rs` runs a fixed workload of profiles,
+LP deposits, invoices, and escrow actions, then reports ledger entry count and
+serialized XDR bytes. `scripts/storage_budget_report.sh` wraps the test and
+compares the result with `scripts/fixtures/storage_budget_baseline.json`
+(`--check` fails on drift; `--update-baseline` records a new artifact).
+
+---
+
+## 8. Release Rollback Rehearsal (`#1302`)
 
 `scripts/rollback_rehearsal.sh` builds the deployed baseline Wasm and the
 candidate Wasm, deploys the baseline, upgrades to the candidate, performs a
@@ -213,4 +256,7 @@ python3 -m unittest discover -s scripts -p 'test_generate_ts_bindings.py' -v
 python3 -m unittest discover -s scripts -p 'test_check_abi_compat.py' -v
 python3 -m unittest discover -s scripts -p 'test_verify_release.py' -v
 python3 -m unittest discover -s scripts -p 'test_check_deployed_hashes.py' -v
+python3 -m unittest discover -s scripts -p 'test_validate_deploy_target.py' -v
+python3 -m unittest discover -s scripts -p 'test_local_fixture.py' -v
+python3 -m unittest discover -s scripts -p 'test_storage_budget_report.py' -v
 ```

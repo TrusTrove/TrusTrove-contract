@@ -811,6 +811,68 @@ impl PoolContract {
         Self::require_initialized(&env);
         Self::preview_withdraw_amount(&env, shares)
     }
+
+    /// Previews the USDC amount, principal portion, and yield portion for an
+    /// LP redeeming `shares` without requiring authorization or changing
+    /// contract state (issue #1185).
+    ///
+    /// This view uses the exact rounding and validation rules of `withdraw`:
+    /// `usdc_amount = (shares * total_deposits) / total_shares` and
+    /// `principal_amount = (shares * lp_initial_deposit) / lp_shares`, both
+    /// truncated toward zero, with `yield_amount = usdc_amount -
+    /// principal_amount` saturating at zero. It applies the same LP share,
+    /// minimum-amount, liquidity, and overflow checks as `withdraw`, but does
+    /// not submit a transfer or mutate any state.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `lp` - The liquidity provider address whose principal is inspected.
+    /// * `shares` - The number of pool shares to redeem.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool is not initialized.
+    /// * `InvalidAmount` if `shares` is zero or the pool has no shares.
+    /// * `NoShares` if the LP has no recorded share balance.
+    /// * `InsufficientShares` if `shares` exceeds the LP's share balance.
+    /// * `MinimumDeposit` if the redemption rounds down to zero.
+    /// * `InsufficientLiquidity` if available USDC is below the redemption
+    ///   amount.
+    /// * `Overflow` if `shares * total_deposits` or
+    ///   `shares * lp_initial_deposit` overflows `u128`.
+    ///
+    /// # Returns
+    /// * `WithdrawalPreview` - `usdc_amount`, `principal_amount`, and
+    ///   `yield_amount` for the requested shares.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let preview = client.preview_withdraw_breakdown(&lp, &500);
+    /// ```
+    pub fn preview_withdraw_breakdown(env: Env, lp: Address, shares: u128) -> WithdrawalPreview {
+        Self::require_initialized(&env);
+        if shares == 0 {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        let lp_shares: u128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::LPShares(lp.clone()))
+            .unwrap_or_else(|| panic_with_error!(&env, PoolError::NoShares));
+        if shares > lp_shares {
+            panic_with_error!(&env, PoolError::InsufficientShares);
+        }
+        let usdc_amount = Self::preview_withdraw_amount(&env, shares);
+        let (principal_amount, yield_amount) =
+            Self::withdraw_position_breakdown(&env, &lp, lp_shares, shares, usdc_amount);
+        WithdrawalPreview {
+            usdc_amount,
+            principal_amount,
+            yield_amount,
+        }
+    }
     /// Withdraws shares from the pool and transfers USDC to the LP.
     ///
     /// # Arguments
@@ -925,11 +987,8 @@ impl PoolContract {
 
         let init_dep_key = DataKey::LPInitialDeposit(lp.clone());
         let init_dep: u128 = env.storage().persistent().get(&init_dep_key).unwrap_or(0);
-        let principal_scaled = shares
-            .checked_mul(init_dep)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow));
-        let principal_portion = principal_scaled / (lp_shares);
-        let yield_earned = usdc_to_return.saturating_sub(principal_portion);
+        let (principal_portion, yield_earned) =
+            Self::withdraw_position_breakdown(&env, &lp, lp_shares, shares, usdc_to_return);
 
         let new_init_dep = init_dep.saturating_sub(principal_portion);
         if new_init_dep > 0 {
@@ -3642,6 +3701,29 @@ impl PoolContract {
         }
 
         shares_to_issue
+    }
+
+    /// Shared principal/yield split for `withdraw` and
+    /// `preview_withdraw_breakdown` (issue #1185), so both paths round
+    /// identically.
+    fn withdraw_position_breakdown(
+        env: &Env,
+        lp: &Address,
+        lp_shares: u128,
+        shares: u128,
+        usdc_amount: u128,
+    ) -> (u128, u128) {
+        let init_dep: u128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::LPInitialDeposit(lp.clone()))
+            .unwrap_or(0);
+        let principal_scaled = shares
+            .checked_mul(init_dep)
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow));
+        let principal_portion = principal_scaled / lp_shares;
+        let yield_earned = usdc_amount.saturating_sub(principal_portion);
+        (principal_portion, yield_earned)
     }
 
     fn preview_withdraw_amount(env: &Env, shares: u128) -> u128 {
