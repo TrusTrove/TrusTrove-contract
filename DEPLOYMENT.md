@@ -591,7 +591,35 @@ Record the baseline reference you tested against in the upgrade ticket.
 
 ## Rollback
 
-There is no automated rollback. To redeploy from scratch:
+Each contract has an admin-only `upgrade(new_wasm_hash)` entry point, so a code
+rollback keeps the same contract addresses and all stored state. Rehearse the
+rollback **before** upgrading a live network (#1302): deploy the baseline Wasm,
+upgrade to the candidate Wasm, exercise a representative operation, then roll
+the code back to the baseline Wasm and verify state is still readable.
+
+```bash
+# Builds the deployed baseline and the candidate, then runs the rollback tests.
+bash scripts/rollback_rehearsal.sh --base-ref <deployed-commit-or-tag>
+```
+
+The rehearsal is deterministic and runs the same fixture as
+`scripts/migration_fixture.sh`, filtered to the `rollback_rehearsal` tests. It
+covers:
+
+* the successful path: baseline Wasm -> candidate Wasm -> representative
+  writes (registry profile, invoice, pool deposit) -> baseline Wasm, with every
+  state read identical before and after the rollback;
+* authorization and invalid-input failures: a non-admin signer or an unknown
+  Wasm hash is rejected for every contract, and rejected calls mutate neither
+  storage nor pool balances.
+
+CI runs these tests in the `migration-fixture` job on every pull request.
+To perform the rollback on a live network, upload the old Wasm artifact if it is
+no longer available and call each contract's admin `upgrade(old_wasm_hash)`
+(for example with the Stellar CLI). Record both the candidate and the rollback
+Wasm hashes in the upgrade ticket.
+
+If a full redeploy is required instead, use fresh addresses:
 
 ```bash
 bash scripts/deploy.sh --fresh

@@ -22,7 +22,7 @@ use std::{env, fs, path::PathBuf};
 use soroban_sdk::{
     contract, contractimpl, contracttype,
     testutils::{Address as _, MockAuth, MockAuthInvoke},
-    Address, BytesN, Env, IntoVal, Map, String as SorobanString,
+    Address, BytesN, Env, IntoVal, Map, String as SorobanString, Symbol,
 };
 use trusttrove_escrow::EscrowContractClient;
 use trusttrove_invoice::InvoiceContractClient;
@@ -183,7 +183,26 @@ fn deploy_v1(v1: &WasmSet) -> Deployment {
     invoice_client.set_pool_contract(&pool);
     invoice_client.set_escrow_contract(&escrow);
     let due_date = env.ledger().timestamp() + 30 * 86_400;
-    let invoice_id = invoice_client.create(&issuer, &buyer, &FACE_VALUE, &due_date, &usdc);
+    // The baseline Wasm predates the optional `memo_hash` argument added in
+    // #1141, so invoke its 5-argument `create` directly. The candidate client
+    // is used for upgrades and post-upgrade writes below.
+    let invoice_id: BytesN<32> = env.invoke_contract(
+        &invoice,
+        &Symbol::new(&env, "create"),
+        (
+            issuer.clone(),
+            buyer.clone(),
+            FACE_VALUE,
+            due_date,
+            usdc.clone(),
+        )
+            .into_val(&env),
+    );
+    assert_eq!(
+        invoice_client.get(&invoice_id).id,
+        invoice_id,
+        "baseline invoice create decoded through the current client"
+    );
 
     // Escrow: a pinned invoice reference and one active lock with history.
     let escrow_client = EscrowContractClient::new(&env, &escrow);
@@ -294,6 +313,19 @@ fn upload_current(d: &Deployment, current: &WasmSet) -> [BytesN<32>; 4] {
     ]
 }
 
+/// Uploads a given Wasm set and returns its hashes as
+/// `[registry, invoice, escrow, pool]`.
+fn upload_set(d: &Deployment, set: &WasmSet) -> [BytesN<32>; 4] {
+    unlimited(&d.env);
+    let deployer = d.env.deployer();
+    [
+        deployer.upload_contract_wasm(set.registry.as_slice()),
+        deployer.upload_contract_wasm(set.invoice.as_slice()),
+        deployer.upload_contract_wasm(set.escrow.as_slice()),
+        deployer.upload_contract_wasm(set.pool.as_slice()),
+    ]
+}
+
 fn upgrade_all(d: &Deployment, hashes: &[BytesN<32>; 4]) {
     unlimited(&d.env);
     RegistryContractClient::new(&d.env, &d.registry).upgrade(&hashes[0]);
@@ -338,7 +370,14 @@ fn v1_state_survives_wasm_upgrade_and_stays_writable() {
     assert_eq!(registry.get_profile_count(&Role::Issuer), 2);
 
     let due_date = d.env.ledger().timestamp() + 30 * 86_400;
-    let second_invoice = invoice.create(&d.issuer, &d.buyer, &(FACE_VALUE + 1), &due_date, &d.usdc);
+    let second_invoice = invoice.create(
+        &d.issuer,
+        &d.buyer,
+        &(FACE_VALUE + 1),
+        &due_date,
+        &d.usdc,
+        &None,
+    );
     assert_ne!(second_invoice, d.invoice_id);
     assert_eq!(invoice.get_invoice_count_by_issuer(&d.issuer), 2);
 
@@ -417,4 +456,113 @@ fn repeated_upgrade_with_same_wasm_is_idempotent() {
 
     assert_eq!(after_first, before);
     assert_eq!(after_second, after_first);
+}
+
+// --------------- Release rollback rehearsal (#1302) ---------------
+
+/// Success path: deploy the old Wasm, upgrade to the new Wasm, exercise a
+/// representative operation on the new code, roll the code back to the old
+/// Wasm, and verify all state written before and during the upgrade is still
+/// readable and identical.
+#[test]
+fn rollback_rehearsal_restores_old_code_and_keeps_state_readable() {
+    let Some((v1, current)) = fixture_inputs() else {
+        return;
+    };
+    let d = deploy_v1(&v1);
+    let baseline_hashes = upload_set(&d, &v1);
+    let current_hashes = upload_set(&d, &current);
+
+    upgrade_all(&d, &current_hashes);
+
+    // Representative operation while the candidate code is live: register a
+    // new issuer, create a new invoice and deposit into the pool.
+    unlimited(&d.env);
+    let registry = RegistryContractClient::new(&d.env, &d.registry);
+    let invoice = InvoiceContractClient::new(&d.env, &d.invoice);
+    let pool = PoolContractClient::new(&d.env, &d.pool);
+    let metadata: Map<SorobanString, SorobanString> = Map::new(&d.env);
+    let second_issuer = Address::generate(&d.env);
+    registry.register_issuer(&second_issuer, &metadata);
+    let due_date = d.env.ledger().timestamp() + 30 * 86_400;
+    let second_invoice = invoice.create(
+        &d.issuer,
+        &d.buyer,
+        &(FACE_VALUE + 1),
+        &due_date,
+        &d.usdc,
+        &None,
+    );
+    assert_ne!(second_invoice, d.invoice_id);
+    let shares_before = pool.balance(&d.lp);
+    pool.deposit(&d.lp, &LP_DEPOSIT);
+    assert!(pool.balance(&d.lp) > shares_before);
+
+    let after_upgrade_ops = snapshot(&d);
+
+    // Roll back every contract to the deployed baseline Wasm.
+    upgrade_all(&d, &baseline_hashes);
+
+    assert_eq!(
+        snapshot(&d),
+        after_upgrade_ops,
+        "code rollback changed state written before or during the upgrade"
+    );
+    assert_eq!(registry.get_profile_count(&Role::Issuer), 2);
+    assert_eq!(invoice.get(&second_invoice).id, second_invoice);
+    assert_eq!(invoice.get(&d.invoice_id).id, d.invoice_id);
+    assert!(pool.balance(&d.lp) > shares_before);
+    assert_eq!(d.admin, registry.get_admin());
+}
+
+/// Authorization and invalid-input failure: a non-admin signer and an unknown
+/// Wasm hash cannot roll the code back, and rejected calls mutate neither
+/// storage nor pool balances.
+#[test]
+fn rollback_rehearsal_rejects_unauthorized_and_unknown_wasm_without_mutation() {
+    let Some((v1, current)) = fixture_inputs() else {
+        return;
+    };
+    let d = deploy_v1(&v1);
+    let baseline_hashes = upload_set(&d, &v1);
+    let current_hashes = upload_set(&d, &current);
+    upgrade_all(&d, &current_hashes);
+
+    let before = snapshot(&d);
+    let pool = PoolContractClient::new(&d.env, &d.pool);
+    let shares_before = pool.balance(&d.lp);
+    let non_admin = Address::generate(&d.env);
+    let unknown = BytesN::from_array(&d.env, &[0xCD; 32]);
+
+    let registry = RegistryContractClient::new(&d.env, &d.registry);
+    let invoice = InvoiceContractClient::new(&d.env, &d.invoice);
+    let escrow = EscrowContractClient::new(&d.env, &d.escrow);
+    let targets = [&d.registry, &d.invoice, &d.escrow, &d.pool];
+    for (index, target) in targets.into_iter().enumerate() {
+        d.env.mock_auths(&[MockAuth {
+            address: &non_admin,
+            invoke: &MockAuthInvoke {
+                contract: target,
+                fn_name: "upgrade",
+                args: (baseline_hashes[index].clone(),).into_val(&d.env),
+                sub_invokes: &[],
+            },
+        }]);
+        let rejected = match index {
+            0 => registry.try_upgrade(&baseline_hashes[0]).is_err(),
+            1 => invoice.try_upgrade(&baseline_hashes[1]).is_err(),
+            2 => escrow.try_upgrade(&baseline_hashes[2]).is_err(),
+            _ => pool.try_upgrade(&baseline_hashes[3]).is_err(),
+        };
+        assert!(rejected, "non-admin rollback accepted by contract {index}");
+    }
+
+    allow_all_auths(&d.env);
+    assert!(registry.try_upgrade(&unknown).is_err());
+    assert!(invoice.try_upgrade(&unknown).is_err());
+    assert!(escrow.try_upgrade(&unknown).is_err());
+    assert!(pool.try_upgrade(&unknown).is_err());
+
+    assert_eq!(snapshot(&d), before, "a rejected rollback changed state");
+    assert_eq!(pool.balance(&d.lp), shares_before);
 }

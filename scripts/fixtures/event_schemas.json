@@ -235,6 +235,17 @@
         "(Symbol::new(env,\"default_grace_seconds_set\"),),seconds"
       ]
     },
+    "delivery_confirmation_summary": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "issuer_confirmed:bool",
+        "buyer_confirmed:bool",
+        "completed_at:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"delivery_confirmation_summary\"),invoice_id.clone(),),(issuer_confirmed,buyer_confirmed,completed_at),"
+      ]
+    },
     "delivery_confirmed": {
       "params": [
         "invoice_id:&BytesN<32>",

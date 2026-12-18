@@ -174,8 +174,14 @@ fn attest(p: &FullProtocol, invoice_id: &BytesN<32>) {
 
 fn create_invoice(p: &FullProtocol) -> BytesN<32> {
     let due_date = p.env.ledger().timestamp() + TERM_SECS;
-    p.invoice
-        .create(&p.issuer, &p.buyer, &FACE_VALUE, &due_date, &p.usdc_id)
+    p.invoice.create(
+        &p.issuer,
+        &p.buyer,
+        &FACE_VALUE,
+        &due_date,
+        &p.usdc_id,
+        &None,
+    )
 }
 
 fn attest_and_list(p: &FullProtocol, invoice_id: &BytesN<32>) {

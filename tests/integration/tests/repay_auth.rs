@@ -211,7 +211,7 @@ fn setup_repay_wiring() -> RepayWiring {
     pool.deposit(&lp, &12_000_000_000);
 
     let due_date = env.ledger().timestamp() + 30 * 86400;
-    let invoice_id = invoice.create(&issuer, &buyer, &FACE_VALUE, &due_date, &usdc_id);
+    let invoice_id = invoice.create(&issuer, &buyer, &FACE_VALUE, &due_date, &usdc_id, &None);
     attest_invoice(&env, &invoice, &invoice_id);
     invoice.list_for_financing(&invoice_id, &DISCOUNT_BPS);
     pool.fund_invoice(&invoice_id);

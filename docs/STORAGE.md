@@ -260,10 +260,15 @@ let status = if !profile_exists {
 | `Invoice(BytesN<32>)` | `Invoice` | Full invoice record keyed by SHA-256 invoice ID |
 | `StatusRevision(BytesN<32>)` | `u64` | Per-invoice lifecycle revision; absent values read as `0` | Each successful status transition |
 | `BuyerListingAcknowledgement(BytesN<32>)` | `bool` | Buyer acknowledgement marker for pre-listing consent | `acknowledge_listing()` |
+| `IssuerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the issuer's delivery confirmation; read with `get_issuer_confirmed_at` | First issuer `confirm_delivery()` |
+| `BuyerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the buyer's delivery confirmation; read with `get_buyer_confirmed_at` (#1136) | First buyer `confirm_delivery()` |
+| `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
+| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
 
-Status revision and acknowledgement metadata are stored separately from
-`Invoice`, so adding them does not alter the serialized invoice layout or
-prevent older invoice records from decoding. The acknowledgement gate is
+Status revision, acknowledgement, memo and confirmation metadata are stored
+separately from `Invoice`, so adding them does not alter the serialized invoice
+layout or prevent older invoice records from decoding. New keys are appended to
+`DataKey` so existing discriminants stay stable. The acknowledgement gate is
 disabled by default; disabling it permits all otherwise-valid created invoices
 to be listed, including invoices created before the setting was introduced.
 

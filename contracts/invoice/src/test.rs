@@ -375,7 +375,14 @@ fn test_get_attestation_missing_entry_returns_none() {
     assert!(client.get_attestation(&unknown_id).is_none());
 
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert!(client.get_attestation(&invoice_id).is_none());
 }
 
@@ -384,7 +391,14 @@ fn test_get_attestation_persists_signed_payload_and_submission_time() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     env.ledger().set_timestamp(1_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert!(client.get_attestation(&invoice_id).is_none());
 
     let agent_id = Symbol::new(&env, "underwriter");
@@ -481,7 +495,14 @@ fn signed_attestation_for_risk_score(
 fn test_submit_attestation_accepts_and_stores_zero_risk_score() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let (payload, signature) = signed_attestation_for_risk_score(&env, &client, &invoice_id, 0);
 
     client.submit_attestation(&invoice_id, &payload, &signature);
@@ -493,7 +514,14 @@ fn test_submit_attestation_accepts_and_stores_zero_risk_score() {
 fn test_submit_attestation_accepts_and_stores_maximum_risk_score() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let (payload, signature) =
         signed_attestation_for_risk_score(&env, &client, &invoice_id, 10_000);
 
@@ -509,7 +537,14 @@ fn test_submit_attestation_accepts_and_stores_maximum_risk_score() {
 fn test_submit_attestation_rejects_risk_score_above_maximum_with_typed_error() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let (payload, signature) =
         signed_attestation_for_risk_score(&env, &client, &invoice_id, 10_001);
 
@@ -525,7 +560,14 @@ fn test_submit_attestation_rejects_risk_score_above_maximum_with_typed_error() {
 fn test_submit_attestation_rejects_malformed_payload_with_typed_error() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     // This is valid ScVal XDR but the wrong value type for AttestationPayload.
     let payload = 0u32.to_xdr(&env);
     let signature = BytesN::from_array(&env, &[0u8; 65]);
@@ -552,7 +594,14 @@ fn test_submit_attestation_rejects_malformed_payload_with_typed_error() {
 fn test_submit_attestation_rejects_invalid_recovery_id_before_registry_lookup() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let agent_id = Symbol::new(&env, "test_agent");
     let registry_id = env.register(MockAgentRegistry, ());
@@ -590,7 +639,14 @@ fn test_submit_attestation_rejects_invalid_recovery_id_before_registry_lookup() 
 fn test_submit_attestation_untrusted_signer_wrong_pubkey() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let agent_id = Symbol::new(&env, "test_agent");
     let registry_id = env.register(MockAgentRegistry, ());
@@ -638,7 +694,14 @@ fn test_submit_attestation_untrusted_signer_wrong_pubkey() {
 fn test_submit_attestation_inactive_agent() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let agent_id = Symbol::new(&env, "test_agent");
     let registry_id = env.register(MockAgentRegistry, ());
@@ -716,7 +779,14 @@ fn test_submit_attestation_inactive_agent() {
 fn test_submit_attestation_unregistered_agent() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let agent_id = Symbol::new(&env, "test_agent");
     let registry_id = env.register(MockAgentRegistry, ());
@@ -755,7 +825,14 @@ fn test_submit_attestation_unregistered_agent() {
 fn test_submit_attestation_replay_rejection() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // First attestation should succeed
     attest(&env, &client, &invoice_id);
@@ -805,7 +882,14 @@ fn test_submit_attestation_agent_registry_external_failure() {
     // storing an Attestation or emitting a success event.
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Deploy a failing agent registry that traps on get_agent
     let failing_registry_id = env.register(FailingAgentRegistry, ());
@@ -877,7 +961,14 @@ fn test_submit_attestation_agent_registry_external_failure() {
 fn test_submit_attestation_domain_separator_mismatch() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let agent_id = Symbol::new(&env, "test_agent");
     let registry_id = env.register(MockAgentRegistry, ());
@@ -923,7 +1014,14 @@ fn test_submit_attestation_domain_separator_mismatch() {
 fn test_submit_attestation_invoice_id_mismatch() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let agent_id = Symbol::new(&env, "test_agent");
     let registry_id = env.register(MockAgentRegistry, ());
@@ -1049,8 +1147,22 @@ fn test_attestation_signed_for_one_deployment_rejected_by_another() {
     b.set_agent_registry_contract(&agent_registry);
 
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let id_a = a.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    let id_b = b.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let id_a = a.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let id_b = b.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(id_a, id_b, "replay premise: ids collide across deployments");
 
     let (payload_bytes, signature) = sign_attestation(&env, &a_id, &id_a, u64::MAX);
@@ -1068,7 +1180,14 @@ fn test_attestation_wrong_network_id_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     register_test_agent(&env, &client);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let payload = crate::AttestationPayload {
         domain_separator: BytesN::from_array(&env, &crate::ATTESTATION_DOMAIN_SEPARATOR),
@@ -1105,7 +1224,14 @@ fn test_submit_attestation_expired_payload_rejected() {
     register_test_agent(&env, &client);
     env.ledger().set_timestamp(1_000_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let now = env.ledger().timestamp();
     let (payload_bytes, signature) = sign_attestation(&env, &client.address, &invoice_id, now - 1);
@@ -1121,7 +1247,14 @@ fn test_submit_attestation_boundary_second_accepted() {
     register_test_agent(&env, &client);
     env.ledger().set_timestamp(1_000_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let now = env.ledger().timestamp();
     let (payload_bytes, signature) = sign_attestation(&env, &client.address, &invoice_id, now);
@@ -1142,7 +1275,14 @@ fn test_list_for_financing_rejected_after_attestation_expires() {
     register_test_agent(&env, &client);
     env.ledger().set_timestamp(1_000_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let now = env.ledger().timestamp();
     let (payload_bytes, signature) =
@@ -1162,7 +1302,14 @@ fn test_list_for_financing_boundary_second_accepted() {
     register_test_agent(&env, &client);
     env.ledger().set_timestamp(1_000_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let valid_until = env.ledger().timestamp() + 100;
     let (payload_bytes, signature) =
@@ -1178,7 +1325,14 @@ fn test_list_for_financing_boundary_second_accepted() {
 fn test_buyer_acknowledgement_gate_and_status_revision_happy_path() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
 
     assert!(!client.get_buyer_acknowledgement());
@@ -1218,7 +1372,14 @@ fn test_buyer_acknowledgement_gate_and_status_revision_happy_path() {
 fn test_buyer_acknowledgement_requires_buyer_auth_and_admin_config_auth() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let admin = client.get_admin().unwrap();
     let non_admin = Address::generate(&env);
 
@@ -1279,7 +1440,14 @@ fn test_buyer_acknowledgement_requires_buyer_auth_and_admin_config_auth() {
 fn test_status_revision_overflow_reverts_transition() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     let revision_key = crate::DataKey::StatusRevision(invoice_id.clone());
     env.as_contract(&client.address, || {
@@ -1303,7 +1471,14 @@ fn test_batch_list_reports_expired_attestation_as_failed_entry() {
     register_test_agent(&env, &client);
     env.ledger().set_timestamp(1_000_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let now = env.ledger().timestamp();
     let (payload_bytes, signature) = sign_attestation(&env, &client.address, &invoice_id, now + 10);
@@ -1326,7 +1501,14 @@ fn test_batch_list_reports_expired_attestation_as_failed_entry() {
 fn test_list_for_financing_without_attestation() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Try to list without calling submit_attestation
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
@@ -1380,7 +1562,7 @@ fn test_create_invoice_with_verified_parties() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     let invoice = client.get(&invoice_id);
 
     assert_eq!(invoice.issuer, issuer);
@@ -1406,7 +1588,7 @@ fn test_create_invoice_id_matches_pre_refactor_preimage() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
 
     // Reference preimage, built the slow way, in the original component
     // order: issuer_xdr || buyer_xdr || face_value_be || due_date_be ||
@@ -1444,7 +1626,14 @@ fn test_create_invoice_id_matches_pre_refactor_preimage() {
 fn test_cancel_created_invoice() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     assert!(client.cancel(&invoice_id));
 
@@ -1459,7 +1648,14 @@ fn test_cancel_created_invoice() {
 fn test_cancel_requires_issuer_auth() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     env.set_auths(&[]);
 
     client.cancel(&invoice_id);
@@ -1470,7 +1666,14 @@ fn test_cancel_requires_issuer_auth() {
 fn test_cancel_listed_invoice_fails() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -1534,7 +1737,14 @@ fn test_get_counts_tracks_every_lifecycle_transition() {
         InvoiceStatus::Cancelled,
     ] {
         let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-        let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+        let invoice_id = client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        );
         expected[InvoiceStatus::Created as usize] += 1;
         assert_counts_match_status_indexes(&env, &client, &expected);
 
@@ -1646,6 +1856,7 @@ impl StatusFixture {
                 &DEFAULT_FACE_VALUE,
                 &self.due_date,
                 &self.usdc,
+                &None,
             ));
         }
         ids
@@ -2269,7 +2480,7 @@ fn test_create_fails_unverified_issuer() {
 
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    client.create(&issuer, &buyer, &face_value, &due_date, &usdc_asset);
+    client.create(&issuer, &buyer, &face_value, &due_date, &usdc_asset, &None);
 }
 
 #[test]
@@ -2294,7 +2505,7 @@ fn test_create_fails_unverified_buyer() {
 
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    client.create(&issuer, &buyer, &face_value, &due_date, &usdc_asset);
+    client.create(&issuer, &buyer, &face_value, &due_date, &usdc_asset, &None);
 }
 
 #[test]
@@ -2343,6 +2554,7 @@ fn test_create_registry_external_failure() {
             face_value,
             due_date,
             usdc_asset.clone(),
+            Option::<BytesN<32>>::None,
         )
             .into_val(&env),
     );
@@ -2417,7 +2629,7 @@ fn test_create_registry_external_failure() {
 fn test_create_fails_zero_face_value() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    client.create(&issuer, &buyer, &0, &due_date, &usdc);
+    client.create(&issuer, &buyer, &0, &due_date, &usdc, &None);
 }
 
 #[test]
@@ -2425,7 +2637,7 @@ fn test_create_succeeds_at_max_face_value() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &MAX_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &MAX_FACE_VALUE, &due_date, &usdc, &None);
 
     assert_eq!(client.get(&invoice_id).face_value, MAX_FACE_VALUE);
 }
@@ -2437,7 +2649,7 @@ fn test_create_fails_above_max_face_value() {
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let above_max = MAX_FACE_VALUE.checked_add(1).unwrap();
 
-    client.create(&issuer, &buyer, &above_max, &due_date, &usdc);
+    client.create(&issuer, &buyer, &above_max, &due_date, &usdc, &None);
 }
 
 // ============== ISSUE #824: MIN_FACE_VALUE DUST FLOOR ==============
@@ -2451,7 +2663,7 @@ fn test_create_fails_below_min_face_value() {
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let below_min = MIN_FACE_VALUE.checked_sub(1).unwrap();
 
-    client.create(&issuer, &buyer, &below_min, &due_date, &usdc);
+    client.create(&issuer, &buyer, &below_min, &due_date, &usdc, &None);
 }
 
 #[test]
@@ -2459,7 +2671,7 @@ fn test_create_succeeds_at_min_face_value_and_is_fundable_at_max_discount() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &MIN_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &MIN_FACE_VALUE, &due_date, &usdc, &None);
     assert_eq!(client.get(&invoice_id).face_value, MIN_FACE_VALUE);
 
     // Fundability invariant behind the floor: even at the maximum 5000 bps
@@ -2479,7 +2691,14 @@ fn test_create_fails_past_due_date() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     env.ledger().set_timestamp(86400);
     let past_date = env.ledger().timestamp() - 1;
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &past_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &past_date,
+        &usdc,
+        &None,
+    );
 }
 
 // ============== ISSUE #B: due_date BOUNDARY (due_date == now) ==============
@@ -2494,7 +2713,14 @@ fn test_create_fails_when_due_date_equals_now() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     env.ledger().set_timestamp(86400);
     let equal_due_date = env.ledger().timestamp();
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &equal_due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &equal_due_date,
+        &usdc,
+        &None,
+    );
 }
 
 // The boundary's other side: `due_date == now + 1` is the smallest accepted
@@ -2507,7 +2733,14 @@ fn test_create_succeeds_when_due_date_one_second_in_future() {
     let just_future_due_date = env.ledger().timestamp() + 1;
     let face_value: u128 = DEFAULT_FACE_VALUE;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &just_future_due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &face_value,
+        &just_future_due_date,
+        &usdc,
+        &None,
+    );
     // Capture the create call's own events before the get query resets the
     // per-invocation buffer (sdk >=22 test Env semantics).
     let events_after_create = env.events().all();
@@ -2535,7 +2768,14 @@ fn test_create_succeeds_when_due_date_one_second_in_future() {
 fn test_list_for_financing() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest(&env, &client, &invoice_id);
     let result = client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
@@ -2559,7 +2799,7 @@ fn test_list_for_financing() {
 fn test_list_for_financing_fails_when_issuer_revoked() {
     let (env, client, issuer, buyer, registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + 86400;
-    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
 
     // Verified at create() time, revoked before listing.
@@ -2573,7 +2813,7 @@ fn test_list_for_financing_fails_when_issuer_revoked() {
 fn test_list_for_financing_fails_when_buyer_revoked() {
     let (env, client, issuer, buyer, registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + 86400;
-    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
 
     registry.revoke(&buyer);
@@ -2591,7 +2831,7 @@ fn test_list_for_financing_fails_when_buyer_revoked() {
 fn test_revocation_after_mark_funded_does_not_block_lifecycle() {
     let (env, client, issuer, buyer, registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + 86400;
-    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &200);
 
@@ -2624,7 +2864,14 @@ fn test_revocation_after_mark_funded_does_not_block_lifecycle() {
 fn test_list_fails_wrong_status() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     client.list_for_financing(&invoice_id, &300);
@@ -2635,7 +2882,14 @@ fn test_list_fails_wrong_status() {
 fn test_list_fails_discount_too_high() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &5001);
 }
@@ -2644,7 +2898,14 @@ fn test_list_fails_discount_too_high() {
 fn test_zero_discount_is_rejected_with_invalid_discount() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     let result = client.try_list_for_financing(&invoice_id, &0);
     assert_eq!(
@@ -2662,7 +2923,7 @@ fn test_min_discount_full_lifecycle_and_zero_term_repayment() {
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value = DEFAULT_FACE_VALUE;
     let funded_amount = face_value * 9_999 / 10_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     assert!(client.list_for_financing(&invoice_id, &1));
 
@@ -2692,7 +2953,14 @@ fn test_list_for_financing_discount_bps_min_boundary() {
     // discount_bps == 1 is the smallest valid value and must succeed.
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest(&env, &client, &invoice_id);
     let result = client.list_for_financing(&invoice_id, &1);
@@ -2719,7 +2987,14 @@ fn test_list_for_financing_discount_bps_max_boundary() {
     // discount_bps == 5000 is the inclusive upper bound and must succeed.
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest(&env, &client, &invoice_id);
     let result = client.list_for_financing(&invoice_id, &5000);
@@ -2749,7 +3024,14 @@ fn test_list_for_financing_discount_bps_one_above_max_boundary_panics() {
     // test_list_fails_discount_too_high regression test.
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &5001);
 }
@@ -2759,7 +3041,14 @@ fn test_list_for_financing_discount_bps_one_above_max_boundary_panics() {
 fn test_list_for_financing_non_issuer_panics() {
     let (env, client, issuer, _buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &_buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &_buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Created);
     attest(&env, &client, &invoice_id);
 
@@ -2771,7 +3060,14 @@ fn test_list_for_financing_non_issuer_panics() {
 fn test_full_lifecycle() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Created);
 
     attest(&env, &client, &invoice_id);
@@ -2806,8 +3102,15 @@ fn test_get_by_issuer_returns_correct_invoices() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
 
     let invoices = client.get_by_issuer(&issuer, &0, &MAX_PAGE_SIZE);
     assert_eq!(invoices.len(), 2);
@@ -2822,8 +3125,15 @@ fn test_get_by_buyer_returns_correct_invoices() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
 
     let invoices = client.get_by_buyer(&buyer, &0, &MAX_PAGE_SIZE);
     assert_eq!(invoices.len(), 2);
@@ -2850,7 +3160,7 @@ fn create_buyer_invoices(
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let mut ids = Vec::new(env);
     for _ in 0..n {
-        ids.push_back(client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc));
+        ids.push_back(client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc, &None));
     }
     ids
 }
@@ -2892,7 +3202,14 @@ fn test_get_buyer_invoice_ids_pages_in_creation_order() {
     let mut excluded = Vec::new(&env);
     for i in 0..7u32 {
         let from = if i % 2 == 0 { &issuer } else { &issuer2 };
-        expected.push_back(client.create(from, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc));
+        expected.push_back(client.create(
+            from,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        ));
         if i % 3 == 0 {
             excluded.push_back(client.create(
                 &issuer,
@@ -2900,6 +3217,7 @@ fn test_get_buyer_invoice_ids_pages_in_creation_order() {
                 &DEFAULT_FACE_VALUE,
                 &due_date,
                 &usdc,
+                &None,
             ));
             excluded.push_back(client.create(
                 &buyer,
@@ -2907,6 +3225,7 @@ fn test_get_buyer_invoice_ids_pages_in_creation_order() {
                 &DEFAULT_FACE_VALUE,
                 &due_date,
                 &usdc,
+                &None,
             ));
         }
     }
@@ -3151,14 +3470,35 @@ fn test_get_invoice_count_by_issuer_matches_get_by_issuer() {
     registry.register(&buyer2);
 
     // issuer -> buyer: 2 invoices, issuer -> buyer2: 1 invoice
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
-    client.create(&issuer, &buyer2, &3_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
+    client.create(&issuer, &buyer2, &3_000_000_000, &due_date, &usdc, &None);
     // issuer2 -> buyer: 1 invoice
-    client.create(&issuer2, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.create(
+        &issuer2,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     // issuer3 -> buyer2: 2 invoices
-    client.create(&issuer3, &buyer2, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer3, &buyer2, &4_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer3,
+        &buyer2,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer3, &buyer2, &4_000_000_000, &due_date, &usdc, &None);
 
     for party in [&issuer, &issuer2, &issuer3, &buyer, &buyer2] {
         assert_eq!(
@@ -3191,12 +3531,26 @@ fn test_get_invoice_count_by_buyer_matches_get_by_buyer() {
     registry.register(&buyer3);
 
     // issuer -> buyer: 2 invoices, issuer -> buyer2: 1 invoice
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
-    client.create(&issuer, &buyer2, &3_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
+    client.create(&issuer, &buyer2, &3_000_000_000, &due_date, &usdc, &None);
     // issuer2 -> buyer3: 2 invoices
-    client.create(&issuer2, &buyer3, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer2, &buyer3, &4_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer2,
+        &buyer3,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer2, &buyer3, &4_000_000_000, &due_date, &usdc, &None);
 
     for party in [&issuer, &issuer2, &buyer, &buyer2, &buyer3] {
         assert_eq!(
@@ -3229,7 +3583,14 @@ fn test_get_invoice_count_by_issuer_and_buyer_unknown_address_is_zero() {
     assert_eq!(client.get_invoice_count_by_issuer(&issuer), 0);
     assert_eq!(client.get_invoice_count_by_buyer(&buyer), 0);
 
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Unrelated addresses stay at zero while known ones advance
     assert_eq!(client.get_invoice_count_by_issuer(&stranger), 0);
@@ -3246,8 +3607,15 @@ fn test_get_by_status_returns_correct_invoices() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
 
     let created = client.get_by_status(&InvoiceStatus::Created, &0, &MAX_PAGE_SIZE);
     assert_eq!(created.len(), 2);
@@ -3257,7 +3625,14 @@ fn test_get_by_status_returns_correct_invoices() {
 fn test_expire_listing_transitions_to_expired_after_window() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
@@ -3298,8 +3673,22 @@ fn unknown_id_near(env: &Env, id: &BytesN<32>) -> BytesN<32> {
 fn test_exists_true_for_created_invoice() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let first = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    let second = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let first = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let second = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     assert!(env.as_contract(&client.address, || env
         .storage()
@@ -3334,7 +3723,14 @@ fn test_exists_false_for_missing_and_boundary_ids() {
             ))
         );
         let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-        client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+        client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        );
     }
 }
 
@@ -3342,7 +3738,14 @@ fn test_exists_false_for_missing_and_boundary_ids() {
 fn test_exists_on_missing_id_creates_no_storage() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let real = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let real = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let missing = unknown_id_near(&env, &real);
 
     let before = env.to_ledger_snapshot().ledger_entries;
@@ -3367,7 +3770,14 @@ fn test_exists_on_missing_id_creates_no_storage() {
 fn test_exists_on_existing_id_writes_nothing() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let key = crate::DataKey::Invoice(id.clone());
 
     // Run the record's TTL down below `TTL_THRESHOLD`, where a read-time
@@ -3396,7 +3806,14 @@ fn test_exists_on_existing_id_writes_nothing() {
 fn test_exists_matches_get() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let real = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let real = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let candidates = [
         real.clone(),
         unknown_id_near(&env, &real),
@@ -3426,7 +3843,14 @@ fn test_exists_matches_get() {
 fn test_exists_requires_no_auth() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Drop every mocked authorization: a read-only view must still work and
     // must not request any.
@@ -3446,7 +3870,14 @@ fn test_exists_requires_no_auth() {
 fn test_exists_ignores_ids_only_present_under_other_keys() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let real = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let real = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let phantom = unknown_id_near(&env, &real);
 
     // Reference `phantom` from an index row and a status-membership marker,
@@ -3486,7 +3917,16 @@ fn test_exists_stays_true_through_terminal_statuses() {
     client.set_escrow_contract(&escrow);
     client.set_expiry_window(&1);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let new_invoice = || client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let new_invoice = || {
+        client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+    };
     let fund = |id: &BytesN<32>| {
         attest(&env, &client, id);
         assert!(client.list_for_financing(id, &DEFAULT_DISCOUNT_BPS));
@@ -3534,7 +3974,14 @@ fn test_exists_stays_true_through_terminal_statuses() {
 fn test_dual_confirmation_both_must_confirm() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3561,7 +4008,14 @@ fn test_dual_confirmation_both_must_confirm() {
 fn test_confirm_by_both_transitions_to_confirmed() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3584,7 +4038,14 @@ fn test_confirm_delivery_wrong_party_panics() {
     registry.register(&buyer);
 
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3600,7 +4061,14 @@ fn test_confirm_delivery_wrong_party_panics() {
 fn test_trigger_default_requires_past_due_date() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3635,7 +4103,14 @@ fn test_default_grace_seconds_can_be_configured() {
 fn test_trigger_default_from_created_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Created);
 
     // A freshly created invoice is not Funded/Active/Confirmed, so defaulting
@@ -3649,7 +4124,14 @@ fn test_trigger_default_from_created_rejected() {
 fn test_trigger_default_from_listed_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Listed);
@@ -3665,7 +4147,14 @@ fn test_trigger_default_from_listed_rejected() {
 fn test_trigger_default_from_repaid_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3690,7 +4179,14 @@ fn test_trigger_default_from_repaid_rejected() {
 fn test_trigger_default_succeeds_after_grace_period() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3726,7 +4222,14 @@ fn test_trigger_default_fails_before_due_date() {
     // Negative test: default must NOT be allowed when `now < due_date`
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -3793,7 +4296,14 @@ fn test_trigger_default_stranger_panics() {
     let usdc = Address::generate(&env);
     client.add_supported_asset(&usdc);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
     let pool_id = mock_pool_with_asset(&env, &usdc);
@@ -3825,8 +4335,15 @@ fn test_get_by_status_filters_correctly() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let id1 = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
+    let id1 = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
 
     let created = client.get_by_status(&InvoiceStatus::Created, &0, &MAX_PAGE_SIZE);
     assert_eq!(created.len(), 2);
@@ -3861,7 +4378,14 @@ fn raw_status_membership(
 fn test_status_membership_marker_written_on_create_and_rolled_on_transitions() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // `create()` writes the `Created` marker, and it carries the same TTL
     // policy as every other invoice storage entry.
@@ -3985,7 +4509,14 @@ fn test_status_membership_marker_written_on_create_and_rolled_on_transitions() {
 fn test_has_status_membership_rejects_prior_unknown_and_never_held() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Current status hits in O(1); statuses never held do not.
     assert!(client.has_status_membership(&InvoiceStatus::Created, &invoice_id));
@@ -4008,7 +4539,14 @@ fn test_has_status_membership_rejects_prior_unknown_and_never_held() {
 fn test_double_confirmation_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4024,7 +4562,14 @@ fn test_double_confirmation_panics() {
 fn test_status_transitions_full_lifecycle() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Created);
 
     attest(&env, &client, &invoice_id);
@@ -4049,7 +4594,14 @@ fn test_status_transitions_full_lifecycle() {
 fn test_mark_funded_fails_asset_mismatch() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4063,7 +4615,14 @@ fn test_mark_funded_fails_asset_mismatch() {
 fn test_mark_funded_succeeds_with_matching_asset() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4079,7 +4638,14 @@ fn test_mark_funded_succeeds_with_matching_asset() {
 fn test_mark_funded_updates_counts_index_and_emits_one_event() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4142,7 +4708,14 @@ fn test_mark_funded_updates_counts_index_and_emits_one_event() {
 fn test_mark_funded_fails_for_non_configured_pool() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4159,7 +4732,14 @@ fn test_mark_funded_fails_for_non_configured_pool() {
 fn test_mark_funded_succeeds_for_configured_pool() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4178,7 +4758,14 @@ fn test_mark_funded_succeeds_for_configured_pool() {
 fn test_mark_funded_fails_when_amount_exceeds_face_value() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4194,7 +4781,14 @@ fn test_mark_funded_fails_when_amount_exceeds_face_value() {
 fn test_mark_funded_overfunding_leaves_invoice_unchanged() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4225,7 +4819,14 @@ fn test_mark_funded_overfunding_leaves_invoice_unchanged() {
 fn test_mark_funded_succeeds_when_amount_equals_face_value() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4245,7 +4846,14 @@ fn test_create_invoice_with_xlm_asset() {
     let xlm_asset = Address::generate(&env);
     client.add_supported_asset(&xlm_asset);
 
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &xlm_asset);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &xlm_asset,
+        &None,
+    );
     let invoice = client.get(&invoice_id);
 
     assert_eq!(invoice.funding_asset, xlm_asset);
@@ -4256,7 +4864,14 @@ fn test_create_invoice_with_xlm_asset() {
 fn test_get_funding_asset_returns_correct_asset() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let asset = client.get_funding_asset(&invoice_id);
     assert_eq!(asset, usdc);
@@ -4266,7 +4881,7 @@ fn test_get_funding_asset_returns_correct_asset() {
 fn test_get_funding_terms_returns_correct_values() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + 86400;
-    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &200);
 
@@ -4280,7 +4895,14 @@ fn test_get_funding_terms_returns_correct_values() {
 fn test_expire_listing_succeeds_by_issuer() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4297,7 +4919,14 @@ fn test_expire_listing_succeeds_by_issuer() {
 fn test_expire_listing_succeeds_by_admin() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4315,7 +4944,14 @@ fn test_expire_listing_succeeds_by_admin() {
 fn test_expire_listing_early_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4331,7 +4967,14 @@ fn test_expire_listing_early_panics() {
 fn test_expire_listing_wrong_status_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Fast forward ledger time
     env.ledger()
@@ -4344,7 +4987,14 @@ fn test_expire_listing_wrong_status_panics() {
 fn test_expire_listing_configurable_window() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4364,7 +5014,14 @@ fn test_expire_listing_configurable_window() {
 fn test_expire_listing_exact_boundary() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4382,7 +5039,14 @@ fn test_expire_listing_exact_boundary() {
 fn test_expire_listing_one_second_before_boundary_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4552,7 +5216,14 @@ fn test_set_expiry_window_emits_event() {
 fn test_mark_shipped_succeeds_by_issuer() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4614,12 +5285,20 @@ fn test_mark_shipped_stranger_panics() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // List as issuer
     env.mock_auths(&[soroban_sdk::testutils::MockAuth {
@@ -4713,12 +5392,20 @@ fn test_expire_listing_stranger_panics() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     env.mock_auths(&[soroban_sdk::testutils::MockAuth {
         address: &issuer,
@@ -4746,11 +5433,11 @@ fn test_invoice_id_generation_is_deterministic() {
     let face_value = DEFAULT_FACE_VALUE;
 
     // Create first invoice
-    let invoice_id_1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id_1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
 
     // Reset counter to create another invoice with same parameters (except counter)
     // We need to verify that same issuer/buyer/value/date with different counter produces different IDs
-    let invoice_id_2 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id_2 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
 
     // Different counter should produce different IDs
     assert_ne!(invoice_id_1, invoice_id_2);
@@ -4768,12 +5455,12 @@ fn test_invoice_ids_unique_for_different_issuers() {
     let face_value = DEFAULT_FACE_VALUE;
 
     // Create first invoice
-    let invoice_id_1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id_1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
 
     // Create second invoice with different issuer
     let issuer2 = Address::generate(&env);
     registry.register(&issuer2);
-    let invoice_id_2 = client.create(&issuer2, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id_2 = client.create(&issuer2, &buyer, &face_value, &due_date, &usdc, &None);
 
     // Different issuers should produce different IDs even with same other parameters
     assert_ne!(invoice_id_1, invoice_id_2);
@@ -4791,12 +5478,12 @@ fn test_invoice_ids_unique_for_different_buyers() {
     let face_value = DEFAULT_FACE_VALUE;
 
     // Create first invoice
-    let invoice_id_1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id_1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
 
     // Create second invoice with different buyer
     let buyer2 = Address::generate(&env);
     registry.register(&buyer2);
-    let invoice_id_2 = client.create(&issuer, &buyer2, &face_value, &due_date, &usdc);
+    let invoice_id_2 = client.create(&issuer, &buyer2, &face_value, &due_date, &usdc, &None);
 
     // Different buyers should produce different IDs even with same other parameters
     assert_ne!(invoice_id_1, invoice_id_2);
@@ -4811,8 +5498,15 @@ fn test_invoice_ids_unique_for_different_face_values() {
     // Test that different face values produce unique IDs
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let id1 = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    let id2 = client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
+    let id1 = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let id2 = client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
 
     assert_ne!(id1, id2);
 }
@@ -4829,7 +5523,7 @@ fn test_repay_from_funded_succeeds() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = DEFAULT_FACE_VALUE;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4854,7 +5548,7 @@ fn test_repay_from_active_succeeds() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = DEFAULT_FACE_VALUE;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4880,7 +5574,7 @@ fn test_repay_from_confirmed_succeeds() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = DEFAULT_FACE_VALUE;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4908,7 +5602,7 @@ fn test_repay_emits_event() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = DEFAULT_FACE_VALUE;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -4940,7 +5634,14 @@ fn test_repay_emits_event() {
 fn test_repay_fails_from_created() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     // Status is Created — repay should panic
     client.repay(&invoice_id);
 }
@@ -4950,7 +5651,14 @@ fn test_repay_fails_from_created() {
 fn test_repay_fails_from_listed() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     // Status is Listed — repay should panic
@@ -5004,12 +5712,20 @@ fn test_repay_fails_no_auth() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     env.mock_auths(&[soroban_sdk::testutils::MockAuth {
         address: &issuer,
@@ -5072,7 +5788,7 @@ fn prop_any_min_face_value_creates_invoice_in_created_status() {
             |face_value| {
                 let (env, client, issuer, buyer, _, usdc) = setup();
                 let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-                let id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+                let id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
                 let inv = client.get(&id);
                 prop_assert_eq!(inv.face_value, face_value);
                 prop_assert_eq!(inv.status, InvoiceStatus::Created);
@@ -5092,7 +5808,14 @@ fn prop_any_future_due_date_creates_invoice_successfully() {
         .run(&(1u64..=31_536_000u64), |offset| {
             let (env, client, issuer, buyer, _, usdc) = setup();
             let due_date = env.ledger().timestamp() + offset;
-            let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+            let id = client.create(
+                &issuer,
+                &buyer,
+                &DEFAULT_FACE_VALUE,
+                &due_date,
+                &usdc,
+                &None,
+            );
             let inv = client.get(&id);
             prop_assert_eq!(inv.due_date, due_date);
             prop_assert_eq!(inv.status, InvoiceStatus::Created);
@@ -5108,7 +5831,14 @@ fn prop_discount_bps_within_limit_always_lists_invoice() {
         .run(&(1u32..=5000u32), |discount_bps| {
             let (env, client, issuer, buyer, _, usdc) = setup();
             let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-            let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+            let id = client.create(
+                &issuer,
+                &buyer,
+                &DEFAULT_FACE_VALUE,
+                &due_date,
+                &usdc,
+                &None,
+            );
             attest(&env, &client, &id);
             let result = client.list_for_financing(&id, &discount_bps);
             prop_assert!(result);
@@ -5130,7 +5860,14 @@ fn prop_discount_bps_outside_valid_range_is_rejected_without_state_change() {
         .run(&rejected, |discount_bps| {
             let (env, client, issuer, buyer, _, usdc) = setup();
             let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-            let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+            let id = client.create(
+                &issuer,
+                &buyer,
+                &DEFAULT_FACE_VALUE,
+                &due_date,
+                &usdc,
+                &None,
+            );
             attest(&env, &client, &id);
             let counts_before = client.get_counts();
 
@@ -5163,7 +5900,14 @@ fn test_discount_bps_boundaries_1_5000_5001() {
     ] {
         let (env, client, issuer, buyer, _, usdc) = setup();
         let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-        let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+        let id = client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        );
         attest(&env, &client, &id);
         let result = client.try_list_for_financing(&id, &bps);
         match expected {
@@ -5192,7 +5936,7 @@ fn prop_invoice_id_is_deterministic_for_same_inputs() {
         .run(&(MIN_FACE_VALUE..=1_000_000_000_000u128), |face_value| {
             let (env, client, issuer, buyer, _, usdc) = setup();
             let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-            let id1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+            let id1 = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
             // counter increments each call, so a second create with identical
             // params produces a different ID — verify the first is stable via get()
             let inv = client.get(&id1);
@@ -5214,7 +5958,14 @@ fn prop_expiry_window_bounds_are_respected_across_values() {
             client.set_expiry_window(&window);
             prop_assert_eq!(client.get_expiry_window(), window);
             let due_date = env.ledger().timestamp() + window + 86_400;
-            let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+            let id = client.create(
+                &issuer,
+                &buyer,
+                &DEFAULT_FACE_VALUE,
+                &due_date,
+                &usdc,
+                &None,
+            );
             attest(&env, &client, &id);
             client.list_for_financing(&id, &DEFAULT_DISCOUNT_BPS);
             env.ledger()
@@ -5265,8 +6016,14 @@ fn prop_random_valid_transition_paths_preserve_indexes_and_terminality() {
             |(expires, discount_bps, expiry_window, issuer_confirms_first)| {
                 let (env, client, issuer, buyer, _, usdc) = setup();
                 let due_date = env.ledger().timestamp() + 31_536_000;
-                let invoice_id =
-                    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+                let invoice_id = client.create(
+                    &issuer,
+                    &buyer,
+                    &DEFAULT_FACE_VALUE,
+                    &due_date,
+                    &usdc,
+                    &None,
+                );
                 assert_status_index_consistency(&client, &invoice_id);
 
                 attest(&env, &client, &invoice_id);
@@ -5404,7 +6161,14 @@ fn setup_confirmed_invoice() -> (
 ) {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -5652,6 +6416,7 @@ fn test_repay_fails_when_funding_asset_contract_missing() {
         &DEFAULT_FACE_VALUE,
         &due_date,
         &missing_token,
+        &None,
     );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
@@ -5691,6 +6456,7 @@ fn test_repay_early_fails_when_funding_asset_contract_missing() {
         &DEFAULT_FACE_VALUE,
         &due_date,
         &missing_token,
+        &None,
     );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
@@ -5802,7 +6568,14 @@ fn test_trigger_default_rolls_back_when_pool_handle_default_fails() {
 fn test_repay_from_confirmed() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -5834,7 +6607,14 @@ fn test_repay_at_and_after_maturity_caps_large_discount_without_overflow() {
         let (env, client, issuer, buyer, _, usdc) = setup();
         let face_value = MAX_FACE_VALUE;
         let funded_amount = face_value / 2;
-        let invoice_id = client.create(&issuer, &buyer, &face_value, &DEFAULT_DUE_OFFSET, &usdc);
+        let invoice_id = client.create(
+            &issuer,
+            &buyer,
+            &face_value,
+            &DEFAULT_DUE_OFFSET,
+            &usdc,
+            &None,
+        );
         attest(&env, &client, &invoice_id);
         client.list_for_financing(&invoice_id, &5000);
         let pool = mock_pool_with_asset(&env, &usdc);
@@ -5864,7 +6644,14 @@ fn test_repay_at_and_after_maturity_caps_large_discount_without_overflow() {
 fn test_repay_wrong_auth_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -5886,7 +6673,14 @@ fn test_repay_wrong_auth_panics() {
 fn test_repay_from_created_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Created);
     client.repay(&invoice_id);
 }
@@ -5896,7 +6690,14 @@ fn test_repay_from_created_rejected() {
 fn test_repay_from_listed_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Listed);
@@ -5908,7 +6709,14 @@ fn test_repay_from_listed_rejected() {
 fn test_repay_from_repaid_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     let pool = mock_pool_with_asset(&env, &usdc);
@@ -5929,7 +6737,14 @@ fn test_repay_from_repaid_rejected() {
 fn test_repay_from_defaulted_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     let pool = mock_pool_with_asset(&env, &usdc);
@@ -5952,7 +6767,14 @@ fn test_repay_from_defaulted_rejected() {
 fn test_repay_from_expired_rejected() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -5976,7 +6798,14 @@ fn test_create_fails_counter_overflow() {
             .set(&crate::DataKey::Counter, &u64::MAX);
     });
 
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 }
 
 // ============== ISSUE #201: TYPED ERRORS FOR UNINITIALIZED CONTRACT ==============
@@ -6015,7 +6844,14 @@ fn test_create_fails_missing_counter() {
     });
 
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 }
 
 #[test]
@@ -6023,7 +6859,14 @@ fn test_create_fails_missing_counter() {
 fn test_create_fails_self_invoicing() {
     let (env, client, issuer, _buyer, _registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    client.create(&issuer, &issuer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &issuer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 }
 
 // ============== ISSUE #218: create writes to InvoicesByIssuer and InvoicesByBuyer indexes ==============
@@ -6036,7 +6879,7 @@ fn test_create_writes_to_issuer_index() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     let events_after_create = env.events().all();
 
     // Direct storage read: issuer index count and entry
@@ -6082,7 +6925,7 @@ fn test_create_writes_to_buyer_index() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     let events_after_create = env.events().all();
 
     // Direct storage read: buyer index count and entry
@@ -6127,8 +6970,15 @@ fn test_create_writes_to_both_indexes_multiple_invoices() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let id1 = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    let id2 = client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc);
+    let id1 = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let id2 = client.create(&issuer, &buyer, &2_000_000_000, &due_date, &usdc, &None);
 
     // Direct storage: issuer index has 2 entries
     env.as_contract(&client.address, || {
@@ -6192,7 +7042,14 @@ fn test_create_indexes_are_party_specific() {
     let (env, client, issuer, buyer, registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Issuer should see the invoice in their issuer index
     let issuer_invoices = client.get_by_issuer(&issuer, &0, &MAX_PAGE_SIZE);
@@ -6227,7 +7084,7 @@ fn test_create_indexes_emit_invoice_created_event() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
 
     let contract_id = client.address.clone();
     let events = env.events().all();
@@ -6255,7 +7112,7 @@ fn test_view_functions_initialized_existing_invoice() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &250);
 
@@ -6275,7 +7132,14 @@ fn test_view_functions_initialized_existing_invoice() {
 fn test_get_issuer_returns_stored_issuer_after_create() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     assert_eq!(client.get_issuer(&invoice_id), issuer);
     assert_eq!(
@@ -6322,7 +7186,14 @@ fn test_get_discount_bps_missing_invoice_panics() {
 fn test_get_funded_amount_returns_zero_before_funding() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     assert_eq!(client.get_funded_amount(&invoice_id), 0);
 }
@@ -6332,7 +7203,7 @@ fn test_get_funded_amount_returns_correct_value_after_funding() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value = DEFAULT_FACE_VALUE;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &250);
 
@@ -6505,7 +7376,7 @@ fn test_get_buyer_returns_correct_value() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     assert_eq!(client.get_buyer(&invoice_id), buyer);
 }
 
@@ -6541,7 +7412,7 @@ fn test_get_due_date_returns_correct_value() {
     let face_value: u128 = DEFAULT_FACE_VALUE;
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     assert_eq!(client.get_due_date(&invoice_id), due_date);
 }
 
@@ -6576,7 +7447,14 @@ fn test_get_due_date_uninitialized_panics() {
 fn test_mark_funded_fails_pool_mismatch() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6592,7 +7470,14 @@ fn test_mark_funded_fails_pool_mismatch() {
 fn test_mark_funded_fails_zero_amount() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6692,7 +7577,14 @@ fn test_is_supported_asset_rebumps_drained_marker() {
 fn test_set_escrow_contract_admin_can_replace_and_repay_uses_new_address() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6833,7 +7725,14 @@ fn test_set_escrow_contract_emits_replacement_event() {
 fn test_mark_funded_success_face_value() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6847,7 +7746,14 @@ fn test_mark_funded_success_face_value() {
 fn test_mark_funded_fails_above_face_value() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6860,7 +7766,14 @@ fn test_mark_funded_fails_above_face_value() {
 fn test_mark_funded_success_configured_pool() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6874,7 +7787,7 @@ fn test_repay_partial_leaves_status_and_updates_balance() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = 1_000_000_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6923,7 +7836,7 @@ fn test_repay_after_partial_settles_outstanding_balance_only() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = 1_000_000_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -6960,7 +7873,7 @@ fn test_repay_partial_multi_step_reaches_repaid() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = 1_000_000_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -7000,7 +7913,7 @@ fn test_repay_partial_exceeds_balance_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = 1_000_000_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -7021,7 +7934,7 @@ fn test_repay_partial_zero_panics() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = 1_000_000_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -7039,7 +7952,7 @@ fn test_repay_early_reads_stored_funded_amount() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let face_value: u128 = 1_000_000_000;
-    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &1000); // 10% discount
 
@@ -7313,12 +8226,20 @@ fn test_expire_listing_by_issuer_with_explicit_auth() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest_no_mock_auth(&env, &client, &invoice_id);
     list_with_explicit_issuer_auth(&env, &client, &issuer, &invoice_id);
@@ -7359,12 +8280,20 @@ fn test_expire_listing_by_admin_with_explicit_auth() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest_no_mock_auth(&env, &client, &invoice_id);
     list_with_explicit_issuer_auth(&env, &client, &issuer, &invoice_id);
@@ -7408,12 +8337,20 @@ fn test_expire_listing_stranger_with_explicit_auth_panics() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest_no_mock_auth(&env, &client, &invoice_id);
     list_with_explicit_issuer_auth(&env, &client, &issuer, &invoice_id);
@@ -7453,12 +8390,20 @@ fn test_expire_listing_unexpired_rejected_for_issuer_with_explicit_auth() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest_no_mock_auth(&env, &client, &invoice_id);
     list_with_explicit_issuer_auth(&env, &client, &issuer, &invoice_id);
@@ -7498,12 +8443,20 @@ fn test_expire_listing_unexpired_rejected_for_admin_with_explicit_auth() {
                 DEFAULT_FACE_VALUE,
                 due_date,
                 usdc.clone(),
+                Option::<BytesN<32>>::None,
             )
                 .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     attest_no_mock_auth(&env, &client, &invoice_id);
     list_with_explicit_issuer_auth(&env, &client, &issuer, &invoice_id);
@@ -7800,7 +8753,14 @@ fn test_batch_list_for_financing_lists_every_entry() {
 
     let mut entries: Vec<(BytesN<32>, u32)> = Vec::new(&env);
     for _ in 0..3 {
-        let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+        let id = client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        );
         attest(&env, &client, &id);
         entries.push_back((id, DEFAULT_DISCOUNT_BPS));
     }
@@ -7823,12 +8783,33 @@ fn test_batch_list_for_financing_returns_failed_entries_without_reverting() {
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
     // Attested and listable.
-    let good = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let good = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &good);
     // Created but never attested.
-    let unattested = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let unattested = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     // Attested but discount above the 5000 bps cap.
-    let bad_discount = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let bad_discount = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &bad_discount);
     // A completely unknown invoice id.
     let unknown = BytesN::from_array(&env, &[7u8; 32]);
@@ -7863,9 +8844,23 @@ fn test_batch_list_for_financing_reports_zero_discount_as_failed_entry() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let zero = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let zero = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &zero);
-    let good = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let good = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &good);
 
     let entries = vec![&env, (zero.clone(), 0), (good.clone(), 1)];
@@ -7887,9 +8882,23 @@ fn test_batch_list_for_financing_partial_success_lists_valid_entries() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
-    let bad = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let bad = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &bad);
-    let good = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let good = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &good);
 
     let entries = vec![
@@ -7909,7 +8918,14 @@ fn test_batch_list_for_financing_partial_success_lists_valid_entries() {
 fn test_batch_list_for_financing_reports_already_listed_entry() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &id);
     assert!(client.list_for_financing(&id, &DEFAULT_DISCOUNT_BPS));
 
@@ -7923,7 +8939,14 @@ fn test_batch_list_for_financing_reports_already_listed_entry() {
 fn test_batch_list_for_financing_emits_batch_summary_event() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let good = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let good = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &good);
     let unknown = BytesN::from_array(&env, &[3u8; 32]);
 
@@ -7963,7 +8986,14 @@ fn test_batch_list_for_financing_allows_exactly_max_batch_size() {
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let mut entries: Vec<(BytesN<32>, u32)> = Vec::new(&env);
     for _ in 0..MAX_BATCH_SIZE {
-        let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+        let id = client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        );
         attest(&env, &client, &id);
         entries.push_back((id, DEFAULT_DISCOUNT_BPS));
     }
@@ -7978,9 +9008,30 @@ fn test_move_status_index_compacts_storage() {
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
     // Create 3 invoices
-    let id1 = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    let id2 = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
-    let id3 = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let id1 = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let id2 = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let id3 = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Initial check
     let created = client.get_by_status(&InvoiceStatus::Created, &0, &MAX_PAGE_SIZE);
@@ -8090,7 +9141,7 @@ fn test_set_agent_registry_contract_replacement_extends_instance_ttl() {
 fn test_get_funding_context_matches_individual_views() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + 86400;
-    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &200);
 
@@ -8129,7 +9180,7 @@ fn test_get_funding_context_unknown_panics() {
 fn test_get_funding_context_costs_less_than_four_separate_views() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + 86400;
-    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc);
+    let invoice_id = client.create(&issuer, &buyer, &1_000_000_000, &due_date, &usdc, &None);
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &200);
 
@@ -8204,7 +9255,14 @@ fn keep_instance_alive(env: &Env, contract: &Address) {
 fn test_get_by_issuer_rebumps_index_entries_and_invoices_on_read() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Drain the create-time TTLs to just below the extension threshold.
     env.ledger()
@@ -8227,7 +9285,14 @@ fn test_get_by_issuer_rebumps_index_entries_and_invoices_on_read() {
 fn test_get_by_buyer_rebumps_index_entries_and_invoices_on_read() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     env.ledger()
         .set_sequence_number(env.ledger().sequence() + TTL_EXTEND_TO - 100_000);
@@ -8246,7 +9311,14 @@ fn test_get_by_buyer_rebumps_index_entries_and_invoices_on_read() {
 fn test_get_by_status_rebumps_index_entries_and_invoices_on_read() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     env.ledger()
         .set_sequence_number(env.ledger().sequence() + TTL_EXTEND_TO - 100_000);
@@ -8265,7 +9337,14 @@ fn test_get_by_status_rebumps_index_entries_and_invoices_on_read() {
 fn test_terminal_invoice_stays_available_when_read_through_indexes() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     // `cancel` is the last write to this Invoice record: without a read-time
     // bump its TTL can never be recovered by a later transition, and the
     // entry moved into the `Cancelled` status index has the same problem.
@@ -8319,7 +9398,14 @@ fn test_terminal_invoice_stays_available_when_read_through_indexes() {
 fn test_get_by_issuer_never_read_entries_expire_and_auto_restore() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     env.ledger()
         .set_sequence_number(env.ledger().sequence() + TTL_EXTEND_TO - 100_000);
@@ -8350,7 +9436,14 @@ fn test_get_by_issuer_never_read_entries_expire_and_auto_restore() {
 fn test_status_count_ttl_extended_across_ledger_jumps() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let first = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let first = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Drain the write-time TTL of `StatusCount(Created)` to just below the
     // extension threshold. Without the fix the counter is never re-bumped —
@@ -8434,10 +9527,24 @@ fn test_index_helper_cpu_does_not_grow_with_scan_depth() {
     // baseline pair; see the end of the test for why its factor is bounded
     // by the test host rather than the contract).
     env.cost_estimate().budget().reset_unlimited();
-    ids.push_back(client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc));
+    ids.push_back(client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    ));
     let cpu_first_create = env.cost_estimate().budget().cpu_instruction_cost();
     for _ in 1..N {
-        ids.push_back(client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc));
+        ids.push_back(client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        ));
     }
 
     // Both measurements in each pair run back-to-back in the same grown
@@ -8533,7 +9640,14 @@ fn test_index_helper_cpu_does_not_grow_with_scan_depth() {
     // full-index scan would push the ratio back past this bound, and the
     // scan-depth gate above is the load-bearing O(1) assertion regardless.
     env.cost_estimate().budget().reset_unlimited();
-    client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let cpu_last_create = env.cost_estimate().budget().cpu_instruction_cost();
     assert!(
         cpu_last_create <= cpu_first_create * 40,
@@ -8546,7 +9660,14 @@ fn test_index_helper_cpu_does_not_grow_with_scan_depth() {
 fn test_move_status_index_replayed_transition_is_noop() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Public transition moves Created -> Cancelled (record, counters,
     // indexes and markers together).
@@ -8585,7 +9706,14 @@ fn test_move_status_index_replayed_transition_is_noop() {
 fn test_extend_issuer_and_buyer_index_duplicate_append_is_noop() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let first = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let first = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Re-appending the same invoice id to either personal index is a no-op
     // (the behaviour the old linear scan provided, now delivered by the
@@ -8600,7 +9728,14 @@ fn test_extend_issuer_and_buyer_index_duplicate_append_is_noop() {
     assert_eq!(client.get_by_buyer(&buyer, &0, &20).len(), 1);
 
     // A different invoice is still appended to both.
-    let second = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let second = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get_invoice_count_by_issuer(&issuer), 2);
     assert_eq!(
         client.get_by_issuer(&issuer, &0, &20).get(1).unwrap().id,
@@ -8791,13 +9926,27 @@ fn test_max_invoice_lifetime_view_and_boundary() {
     // Create boundary checks with custom lifetime
     let now = env.ledger().timestamp();
     let exact_boundary_due = now + custom_lifetime;
-    let inv1 = client.create(&issuer, &buyer, &1_000_000, &exact_boundary_due, &usdc);
+    let inv1 = client.create(
+        &issuer,
+        &buyer,
+        &1_000_000,
+        &exact_boundary_due,
+        &usdc,
+        &None,
+    );
     assert_eq!(client.get_due_date(&inv1), exact_boundary_due);
 
     // Exceeding lifetime by 1 second fails
     let past_boundary_due = now + custom_lifetime + 1;
     assert_eq!(
-        client.try_create(&issuer, &buyer, &1_000_000, &past_boundary_due, &usdc),
+        client.try_create(
+            &issuer,
+            &buyer,
+            &1_000_000,
+            &past_boundary_due,
+            &usdc,
+            &None
+        ),
         Err(Ok(InvoiceError::InvalidDueDate.into()))
     );
 }
@@ -8808,12 +9957,12 @@ fn test_created_at_range_index_view() {
 
     let t100 = 1000u64;
     env.ledger().set_timestamp(t100);
-    let inv1 = client.create(&issuer, &buyer, &1_000_000, &(t100 + 1000), &usdc);
-    let inv2 = client.create(&issuer, &buyer, &1_000_000, &(t100 + 2000), &usdc);
+    let inv1 = client.create(&issuer, &buyer, &1_000_000, &(t100 + 1000), &usdc, &None);
+    let inv2 = client.create(&issuer, &buyer, &1_000_000, &(t100 + 2000), &usdc, &None);
 
     let t200 = 2000u64;
     env.ledger().set_timestamp(t200);
-    let inv3 = client.create(&issuer, &buyer, &1_000_000, &(t200 + 1000), &usdc);
+    let inv3 = client.create(&issuer, &buyer, &1_000_000, &(t200 + 1000), &usdc, &None);
 
     // Range matching all
     let all = client.get_ids_by_created_at_range(&1000, &2000, &None, &50);
@@ -8879,7 +10028,14 @@ fn test_get_attestation_age_returns_none_without_attestation() {
     assert!(client.get_attestation_age(&unknown_id).is_none());
 
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     assert!(client.get_attestation_age(&invoice_id).is_none());
 }
 
@@ -8888,7 +10044,14 @@ fn test_get_attestation_age_reports_submission_time_and_elapsed_seconds() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     env.ledger().set_timestamp(1_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let submitted_at = 5_000u64;
     env.ledger().set_timestamp(submitted_at);
@@ -8912,7 +10075,14 @@ fn test_get_attestation_age_reports_submission_time_and_elapsed_seconds() {
 fn test_get_attestation_age_is_read_only_and_does_not_change_listing_eligibility() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Reading the age of a missing attestation must not create one or
     // otherwise unlock listing.
@@ -8944,7 +10114,14 @@ fn test_read_views_require_no_authorization() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let created_at = env.ledger().timestamp();
     let due_date = created_at + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
 
     // Drop every mocked signature: the four read views must still succeed.
@@ -8974,6 +10151,7 @@ fn test_get_lifecycle_timestamps_reports_each_transition() {
         &DEFAULT_FACE_VALUE,
         &f.due_date,
         &f.usdc,
+        &None,
     );
 
     // Freshly created: only creation is recorded; every optional lifecycle
@@ -9041,6 +10219,7 @@ fn test_get_lifecycle_timestamps_orders_confirmations_by_time_not_role() {
         &DEFAULT_FACE_VALUE,
         &f.due_date,
         &f.usdc,
+        &None,
     );
     f.env.ledger().set_timestamp(2_000);
     attest(&f.env, &f.client, &id);
@@ -9106,7 +10285,14 @@ fn test_get_financing_terms_matches_invoice_and_tracks_status() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     env.ledger().set_timestamp(1_000);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let terms = client.get_financing_terms(&invoice_id);
     assert_eq!(terms.face_value, DEFAULT_FACE_VALUE);
@@ -9139,7 +10325,14 @@ fn test_get_seconds_to_maturity_sign_conventions() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     env.ledger().set_timestamp(1_000);
     let due_date = 86_400u64;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     assert_eq!(client.get_seconds_to_maturity(&invoice_id), 85_400);
 
@@ -9161,7 +10354,14 @@ fn test_get_seconds_to_maturity_sign_conventions() {
 fn test_get_seconds_to_maturity_handles_u64_extremes_without_overflow() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Reading at the largest possible ledger timestamp must not wrap: the
     // subtraction is signed and covers the whole u64 range.
@@ -9200,7 +10400,14 @@ fn test_read_views_report_not_found_for_unknown_invoice() {
 fn test_get_settlement_summary_projects_unsettled_and_repaid() {
     let (env, client, issuer, buyer, _registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -9277,7 +10484,14 @@ fn test_get_settlement_summary_not_found() {
 fn test_get_attestation_evidence_hash_returns_exact_hash_and_renews_ttl() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let missing = BytesN::from_array(&env, &[0u8; 32]);
     assert!(client.get_attestation_evidence_hash(&missing).is_none());
 
@@ -9309,7 +10523,14 @@ fn test_get_attestation_evidence_hash_returns_exact_hash_and_renews_ttl() {
 fn test_listing_expiry_preview_matches_expire_listing_boundary() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     client.set_expiry_window(&100);
@@ -9337,7 +10558,14 @@ fn test_listing_expiry_preview_matches_expire_listing_boundary() {
 fn test_listing_expiry_preview_rejects_non_listed_invoice() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     let inv = env.as_contract(&client.address, || {
         crate::InvoiceContract::get(env.clone(), invoice_id.clone())
     });
@@ -9353,7 +10581,14 @@ fn test_listing_expiry_preview_rejects_non_listed_invoice() {
 fn test_invoice_funding_eligibility_reports_checks_and_expiry() {
     let (env, client, issuer, buyer, registry, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -9391,7 +10626,14 @@ fn test_invoice_funding_eligibility_reports_checks_and_expiry() {
 fn test_invoice_funding_eligibility_uses_attestation_expiry_boundary() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     register_test_agent(&env, &client);
     let valid_until = env.ledger().timestamp() + 5;
     let (payload, signature) = sign_attestation(&env, &client.address, &invoice_id, valid_until);
@@ -9419,7 +10661,14 @@ fn test_invoice_funding_eligibility_uses_attestation_expiry_boundary() {
 fn test_invoice_funding_eligibility_reports_missing_attestation_and_invalid_status() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     let eligibility = client.get_funding_eligibility(&invoice_id);
     assert!(!eligibility.is_eligible);
@@ -9463,7 +10712,14 @@ fn test_repayment_eligibility_checks_buyer_status_and_does_not_transfer_tokens()
 fn test_repayment_eligibility_reports_invalid_status_and_empty_balance() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     env.as_contract(&client.address, || {
         let key = crate::DataKey::Invoice(invoice_id.clone());
         let mut invoice: crate::Invoice = env.storage().persistent().get(&key).unwrap();
@@ -9503,7 +10759,7 @@ fn create_invoices_for(
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let mut ids = Vec::new(env);
     for _ in 0..n {
-        ids.push_back(client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc));
+        ids.push_back(client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc, &None));
     }
     ids
 }
@@ -9541,7 +10797,14 @@ fn test_get_issuer_invoice_ids_pages_in_creation_order() {
     let mut expected = Vec::new(&env);
     let mut foreign = Vec::new(&env);
     for i in 0..7u32 {
-        expected.push_back(client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc));
+        expected.push_back(client.create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        ));
         if i % 2 == 0 {
             foreign.push_back(client.create(
                 &other_issuer,
@@ -9549,6 +10812,7 @@ fn test_get_issuer_invoice_ids_pages_in_creation_order() {
                 &DEFAULT_FACE_VALUE,
                 &due_date,
                 &usdc,
+                &None,
             ));
         }
     }
@@ -9790,7 +11054,14 @@ fn amount_due_fixture() -> (
     let escrow = mock_escrow_for_pool(&env, &pool, &usdc);
     client.set_escrow_contract(&escrow);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     (env, client, issuer, buyer, usdc, pool, invoice_id, due_date)
 }
 
@@ -9930,7 +11201,14 @@ fn shipped_invoice() -> (
 ) {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 
@@ -10050,7 +11328,14 @@ fn test_default_eligibility_boundary_matches_trigger_default() {
 fn test_default_eligibility_rejects_non_defaultable_status() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
 
     // Created invoices cannot be defaulted regardless of time.
     env.ledger()
@@ -10155,7 +11440,14 @@ fn test_record_delivery_evidence_rejects_stranger() {
 fn test_record_delivery_evidence_rejects_before_shipment() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
-    let invoice_id = client.create(&issuer, &buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc);
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
     attest(&env, &client, &invoice_id);
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
     let pool = mock_pool_with_asset(&env, &usdc);
@@ -10178,4 +11470,238 @@ fn test_record_delivery_evidence_is_write_once() {
     let (env, client, issuer, _buyer, invoice_id) = shipped_invoice();
     client.record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[1u8; 32]));
     client.record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[2u8; 32]));
+}
+
+// ============== ISSUE #1136: BUYER CONFIRMATION TIMESTAMP ==============
+
+#[test]
+fn test_buyer_confirmed_at_is_none_until_buyer_confirms() {
+    let (_env, client, issuer, _buyer, invoice_id) = shipped_invoice();
+
+    assert_eq!(client.get_buyer_confirmed_at(&invoice_id), None);
+
+    // An issuer confirmation does not count as the buyer's.
+    client.confirm_delivery(&invoice_id, &issuer);
+    assert_eq!(client.get_buyer_confirmed_at(&invoice_id), None);
+}
+
+#[test]
+fn test_buyer_confirmation_records_timestamp_and_cannot_be_rewritten() {
+    let (env, client, issuer, buyer, invoice_id) = shipped_invoice();
+
+    let buyer_confirmed_at = env.ledger().timestamp() + 17;
+    env.ledger().set_timestamp(buyer_confirmed_at);
+    client.confirm_delivery(&invoice_id, &buyer);
+
+    assert_eq!(
+        client.get_buyer_confirmed_at(&invoice_id),
+        Some(buyer_confirmed_at)
+    );
+    // One confirmation leaves the invoice Active until the issuer also confirms.
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Active);
+
+    // A later issuer confirmation does not rewrite the buyer's timestamp.
+    env.ledger().set_timestamp(buyer_confirmed_at + 60);
+    client.confirm_delivery(&invoice_id, &issuer);
+    assert_eq!(
+        client.get_buyer_confirmed_at(&invoice_id),
+        Some(buyer_confirmed_at)
+    );
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Confirmed);
+
+    // A repeated buyer confirmation is rejected and leaves the first time intact.
+    env.ledger().set_timestamp(buyer_confirmed_at + 120);
+    assert!(client.try_confirm_delivery(&invoice_id, &buyer).is_err());
+    assert_eq!(
+        client.get_buyer_confirmed_at(&invoice_id),
+        Some(buyer_confirmed_at)
+    );
+}
+
+#[test]
+fn test_buyer_confirmed_at_unknown_invoice_panics() {
+    let (env, client, _issuer, _buyer, _registry, _usdc) = setup();
+    let missing = BytesN::from_array(&env, &[7u8; 32]);
+    let err = client
+        .try_get_buyer_confirmed_at(&missing)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::NotFound.into());
+}
+
+// ============== ISSUE #1140: DELIVERY CONFIRMATION SUMMARY EVENT ==============
+
+fn summary_events(
+    env: &Env,
+    contract: &Address,
+    invoice_id: &BytesN<32>,
+) -> Vec<(bool, bool, u64)> {
+    let mut summaries = Vec::new(env);
+    for (event_contract, topics, data) in env.events().all().iter() {
+        if event_contract != *contract {
+            continue;
+        }
+        let topic0: Symbol = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
+        if topic0 != Symbol::new(env, "delivery_confirmation_summary") {
+            continue;
+        }
+        let topic_id = BytesN::<32>::try_from_val(env, &topics.get(1).unwrap()).unwrap();
+        if topic_id != *invoice_id {
+            continue;
+        }
+        let summary =
+            <(bool, bool, u64)>::try_from_val(env, &data).expect("summary payload decodes");
+        summaries.push_back(summary);
+    }
+    summaries
+}
+
+#[test]
+fn test_delivery_confirmation_summary_emitted_only_when_second_confirmation_closes() {
+    let (env, client, issuer, buyer, invoice_id) = shipped_invoice();
+    let contract = client.address.clone();
+
+    env.ledger().set_timestamp(5_000);
+    client.confirm_delivery(&invoice_id, &issuer);
+    assert_eq!(summary_events(&env, &contract, &invoice_id).len(), 0);
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Active);
+
+    env.ledger().set_timestamp(6_000);
+    client.confirm_delivery(&invoice_id, &buyer);
+    let summaries = summary_events(&env, &contract, &invoice_id);
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Confirmed);
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries.get(0).unwrap(), (true, true, 6_000));
+}
+
+#[test]
+fn test_delivery_confirmation_summary_works_when_buyer_confirms_first() {
+    let (env, client, issuer, buyer, invoice_id) = shipped_invoice();
+    let contract = client.address.clone();
+
+    env.ledger().set_timestamp(1_000);
+    client.confirm_delivery(&invoice_id, &buyer);
+    assert_eq!(summary_events(&env, &contract, &invoice_id).len(), 0);
+
+    env.ledger().set_timestamp(1_500);
+    client.confirm_delivery(&invoice_id, &issuer);
+    let summaries = summary_events(&env, &contract, &invoice_id);
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries.get(0).unwrap(), (true, true, 1_500));
+}
+
+#[test]
+fn test_rejected_or_repeated_confirmation_does_not_emit_summary() {
+    let (env, client, issuer, buyer, invoice_id) = shipped_invoice();
+    let contract = client.address.clone();
+    let stranger = Address::generate(&env);
+
+    env.ledger().set_timestamp(2_000);
+    assert!(client.try_confirm_delivery(&invoice_id, &stranger).is_err());
+    assert_eq!(summary_events(&env, &contract, &invoice_id).len(), 0);
+
+    client.confirm_delivery(&invoice_id, &issuer);
+    assert_eq!(summary_events(&env, &contract, &invoice_id).len(), 0);
+
+    assert!(client.try_confirm_delivery(&invoice_id, &issuer).is_err());
+    assert_eq!(env.events().all().len(), 0);
+    assert_eq!(summary_events(&env, &contract, &invoice_id).len(), 0);
+
+    env.ledger().set_timestamp(2_100);
+    client.confirm_delivery(&invoice_id, &buyer);
+    assert_eq!(summary_events(&env, &contract, &invoice_id).len(), 1);
+}
+
+// ============== ISSUE #1141: ISSUER MEMO HASH AT CREATION ==============
+
+#[test]
+fn test_create_with_memo_hash_persists_and_exposes_original_hash() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let memo_hash = BytesN::from_array(&env, &[0x5Au8; 32]);
+
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &Some(memo_hash.clone()),
+    );
+
+    assert_eq!(client.get_memo_hash(&invoice_id), Some(memo_hash.clone()));
+    assert_eq!(client.get_issuer_memo_hash(&invoice_id), Some(memo_hash));
+    // The memo is stored beside the invoice record, so the invoice itself and
+    // its deterministic ID derivation are unchanged.
+    assert_eq!(client.get(&invoice_id).id, invoice_id);
+}
+
+#[test]
+fn test_create_with_memo_alias_and_none_zero_are_absent() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
+    let none_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    assert_eq!(client.get_memo_hash(&none_id), None);
+
+    let zero_id = client.create(
+        &issuer,
+        &buyer,
+        &(DEFAULT_FACE_VALUE + 1),
+        &due_date,
+        &usdc,
+        &Some(BytesN::from_array(&env, &[0u8; 32])),
+    );
+    assert_eq!(client.get_memo_hash(&zero_id), None);
+
+    let alias_hash = BytesN::from_array(&env, &[0xFFu8; 32]);
+    let alias_id = client.create_with_memo(
+        &issuer,
+        &buyer,
+        &(DEFAULT_FACE_VALUE + 2),
+        &due_date,
+        &usdc,
+        &Some(alias_hash.clone()),
+    );
+    assert_eq!(client.get_memo_hash(&alias_id), Some(alias_hash));
+}
+
+#[test]
+fn test_get_memo_hash_unknown_invoice_panics() {
+    let (env, client, _issuer, _buyer, _registry, _usdc) = setup();
+    let missing = BytesN::from_array(&env, &[0xCDu8; 32]);
+    let err = client.try_get_memo_hash(&missing).unwrap_err().unwrap();
+    assert_eq!(err, InvoiceError::NotFound.into());
+}
+
+#[test]
+fn test_create_with_memo_requires_issuer_auth_and_persists_nothing_when_rejected() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let memo_hash = BytesN::from_array(&env, &[0x11u8; 32]);
+    env.set_auths(&[]);
+
+    assert!(client
+        .try_create_with_memo(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &Some(memo_hash),
+        )
+        .is_err());
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 0);
+    assert_eq!(
+        client.get_counts().get(String::from_str(&env, "Created")),
+        Some(0)
+    );
+    assert_eq!(env.events().all().len(), 0);
 }

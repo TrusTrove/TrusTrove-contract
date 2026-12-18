@@ -141,6 +141,7 @@ fn create_fee_lifecycle_invoice(lifecycle: &FeeLifecycle) -> (BytesN<32>, u64) {
         &face_value,
         &due_date,
         &lifecycle.usdc_id,
+        &None,
     );
     attest_invoice(&lifecycle.env, &lifecycle.invoice, &invoice_id);
     lifecycle.invoice.list_for_financing(&invoice_id, &200);
@@ -357,7 +358,7 @@ fn test_cross_contract_invoice_pool_escrow_lifecycle() {
     // 4. Issuer creates invoice
     let face_value = 1_200_000_000u128; // 120 USDC
     let due_date = env.ledger().timestamp() + 86400 * 30;
-    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id);
+    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id, &None);
     assert_eq!(invoice.get_status(&inv_id), InvoiceStatus::Created as u32);
 
     // 5. Attest & list invoice for financing (discount 1666 bps)
@@ -723,7 +724,7 @@ fn test_cross_contract_partial_repayment_lifecycle() {
     // 4. Issuer creates invoice
     let face_value = 1_200_000_000u128; // 120 USDC
     let due_date = env.ledger().timestamp() + 86400 * 30;
-    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id);
+    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id, &None);
     assert_eq!(invoice.get_status(&inv_id), InvoiceStatus::Created as u32);
 
     // 5. Attest & list invoice for financing
@@ -878,7 +879,7 @@ fn test_partial_repayment_then_default_lifecycle() {
     // 4. Issuer creates invoice
     let face_value = 1_200_000_000u128; // 120 USDC
     let due_date = env.ledger().timestamp() + 86400 * 30;
-    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id);
+    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id, &None);
     assert_eq!(invoice.get_status(&inv_id), InvoiceStatus::Created as u32);
 
     // 5. Attest & list invoice for financing (discount 1666 bps)
@@ -1074,7 +1075,7 @@ fn test_partial_repayment_then_default_pool_loss_calculation() {
     // 4. Issuer creates invoice
     let face_value = 1_200_000_000u128; // 120 USDC
     let due_date = env.ledger().timestamp() + 86400 * 30;
-    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id);
+    let inv_id = invoice.create(&issuer, &buyer, &face_value, &due_date, &usdc_id, &None);
     assert_eq!(invoice.get_status(&inv_id), InvoiceStatus::Created as u32);
 
     // 5. Attest & list invoice for financing (discount 1666 bps)
@@ -1186,6 +1187,7 @@ fn fund_one_invoice(lifecycle: &FeeLifecycle, face_value: u128, discount_bps: u3
         &face_value,
         &due_date,
         &lifecycle.usdc_id,
+        &None,
     );
     attest_invoice(&lifecycle.env, &lifecycle.invoice, &invoice_id);
     lifecycle

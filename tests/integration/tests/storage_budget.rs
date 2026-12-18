@@ -215,7 +215,7 @@ fn create_list(
     let due_date = f.env.ledger().timestamp() + 30 * 86400;
     let invoice_id = f
         .invoice
-        .create(issuer, buyer, &face_value, &due_date, &f.usdc_id);
+        .create(issuer, buyer, &face_value, &due_date, &f.usdc_id, &None);
     attest_invoice(&f.env, &f.invoice, &invoice_id, nonce);
     f.invoice.list_for_financing(&invoice_id, &200);
     invoice_id

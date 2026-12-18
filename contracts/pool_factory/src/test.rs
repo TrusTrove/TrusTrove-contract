@@ -732,7 +732,7 @@ fn create_listed_invoice(
 ) -> BytesN<32> {
     let invoice = InvoiceContractClient::new(&te.env, &te.invoice_id);
     let due_date = te.env.ledger().timestamp() + 86_400;
-    let invoice_id = invoice.create(issuer, buyer, &1_000_000_000, &due_date, asset);
+    let invoice_id = invoice.create(issuer, buyer, &1_000_000_000, &due_date, asset, &None);
     attest_invoice(&te.env, &invoice, &invoice_id);
     invoice.list_for_financing(&invoice_id, &200);
     invoice_id
