@@ -183,9 +183,8 @@ fn deploy_v1(v1: &WasmSet) -> Deployment {
     invoice_client.set_pool_contract(&pool);
     invoice_client.set_escrow_contract(&escrow);
     let due_date = env.ledger().timestamp() + 30 * 86_400;
-    // The baseline Wasm predates the optional `memo_hash` argument added in
-    // #1141, so invoke its 5-argument `create` directly. The candidate client
-    // is used for upgrades and post-upgrade writes below.
+    // Invoke the baseline Wasm directly so this fixture exercises its compiled
+    // ABI rather than the generated client for the candidate contract.
     let invoice_id: BytesN<32> = env.invoke_contract(
         &invoice,
         &Symbol::new(&env, "create"),
@@ -195,6 +194,7 @@ fn deploy_v1(v1: &WasmSet) -> Deployment {
             FACE_VALUE,
             due_date,
             usdc.clone(),
+            None::<BytesN<32>>,
         )
             .into_val(&env),
     );
