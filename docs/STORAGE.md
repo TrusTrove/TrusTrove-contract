@@ -141,6 +141,33 @@ assert_eq!(skipped, vec![&env, existing, new_issuer]);
 The exact skipped-vector behavior, including an address already stored and a
 duplicate within the batch, is covered by
 `test_batch_register_issuers_duplicate_accounting_and_event_counts`.
+
+#### Batch metadata key lookup (#1127)
+
+`batch_get_metadata_key(addresses, metadata_key)` is a bounded read-only view
+that returns one `(Address, Option<String>)` pair per input address, in
+input order, so a consumer needing one field (e.g. `name`) across many
+profiles does not fetch every full `Profile`. Semantics:
+
+- `Some(value)` — the profile exists and stores `metadata_key`.
+- `None` — explicit missing value, either because no profile is registered
+  for the address or because the profile does not store the key. Duplicate
+  addresses are looked up independently, so the result always has exactly
+  `addresses.len()` entries and repeating a call is idempotent.
+- At most 50 addresses per call (the same cap as batch registration and
+  `list_profiles`); more panics with `BatchSizeExceeded`. An empty vector
+  returns an empty result. An empty key or a key longer than 64 characters
+  panics with `InvalidMetadata`.
+- No authorization is required, no event is emitted, and no new storage keys
+  are introduced: the view reads the existing `Profile(Address)` entries
+  (extending their TTL when present), so existing stored profiles keep
+  decoding unchanged.
+
+`reinstate(address)` transition rule (#982): only a `Revoked` profile may be
+reinstated (to `Verified`). Calling it on a `Pending` or already `Verified`
+profile panics with `InvalidStateTransition` (`#17`) instead of silently
+approving a never-verified profile; use `verify_profile` to verify a
+`Pending` profile.
 #### Profile Flags
 
 `packed_flags` is a `u32` bitmask that encodes three boolean values. The bit
@@ -551,9 +578,65 @@ not grow the instance entry that every pool call reads.
 | DataKey | Type | Description |
 |---------|------|-------------|
 | `LPShares(Address)` | `u128` | Share balance per LP address |
-| `LPDepositCount(Address)` | `u32` | Number of deposits made by this LP |
-| `LPYieldEarned(Address)` | `u128` | Cumulative yield earned (updated on withdraw) |
-| `LPInitialDeposit(Address)` | `u128` | Total principal deposited by LP (tracked for yield calculation) |
+| `LPDepositCount(Address)` | `u32` | Number of deposits in the LP's current cycle (see lifecycle below) |
+| `LPYieldEarned(Address)` | `u128` | Cumulative realised yield across all withdrawals and cycles |
+| `LPInitialDeposit(Address)` | `u128` | Principal still tracked for the LP's current cycle (tracked for yield calculation) |
+
+##### LP principal, deposit count and realised yield lifecycles (#977)
+
+The three keys above have deliberately different lifecycles. They are
+written by `deposit` and `withdraw` only — share transfers
+(`transfer` / `transfer_from` / `transfer_shares`) move `LPShares` alone and
+never adjust any of them, so a recipient of transferred shares keeps its own
+principal/count/yield records (all absent, hence `0`, for a first-time
+recipient). All amounts are in funding-asset base units (stroops for USDC).
+
+* **`LPInitialDeposit`** — the LP's tracked principal *for the current
+  cycle*: the sum of every `deposit` amount since the cycle started, minus
+  the principal portion attributed to each withdrawal in the cycle. It is a
+  single aggregate, not per-deposit lots: a withdrawal of `shares` out of
+  `lp_shares` attributes
+  `principal_portion = (shares * LPInitialDeposit) / lp_shares`
+  (truncating `u128` division) to that withdrawal, which can differ from
+  FIFO/HIFO lot accounting when deposits were made at different share
+  prices. The remainder (including any truncation remainder) stays in the
+  key while shares remain.
+* **`LPDepositCount`** — the number of successful `deposit` calls in the
+  current cycle. It increments by one per deposit and resets on full
+  withdrawal; it does not count withdrawals.
+* **`LPYieldEarned`** — cumulative *realised* yield over the LP's whole
+  lifetime in this pool. Each withdrawal adds
+  `yield_portion = usdc_returned.saturating_sub(principal_portion)`
+  (so `0` when the redemption is at or under the principal portion). It is
+  never decremented and — unlike the other two keys — it is **not** removed
+  on full withdrawal, so it carries across cycles. Unrealised yield still
+  inside the share price is not counted here until it is redeemed.
+
+| Event | `LPInitialDeposit` | `LPDepositCount` | `LPYieldEarned` |
+|-------|--------------------|------------------|-----------------|
+| Deposit | `existing (or 0) + usdc_amount`, created if absent | `existing (or 0) + 1`, created if absent | Untouched (absent until first withdrawal) |
+| Partial withdrawal (shares remain) | `existing - principal_portion`; rewritten if `> 0`, **removed** if it reaches `0` | Untouched | `existing (or 0) + yield_portion`; created on the first withdrawal even when `yield_portion` is `0` |
+| Full withdrawal (remaining shares `= 0`) | **Removed** (`principal_portion` equals the whole tracked principal) | **Removed**, so the next deposit reports count `1`, not a lifetime total | `existing (or 0) + yield_portion`; **kept**, still present afterwards |
+| Re-deposit after full withdrawal | Fresh cycle: `0 + usdc_amount` | Fresh cycle: `1` | Untouched — the lifetime total from earlier cycles is preserved and later withdrawals add to it |
+
+Cross-check against `get_lp_position`: the view returns
+`LPPosition { shares, usdc_value, yield_earned, deposit_count }` where
+`shares` reads `LPShares`, `yield_earned` reads `LPYieldEarned` and
+`deposit_count` reads `LPDepositCount`, each defaulting to `0` when the key
+is absent (so a fully withdrawn LP reports `shares = 0` and
+`deposit_count = 0` but its historical `yield_earned`, and a never-served LP
+reports all zeroes). `usdc_value` is not stored: it is computed at read time
+as `lp_shares * TotalDeposits / TotalShares`. `LPInitialDeposit` has **no**
+field on `LPPosition`; principal is only observable indirectly, through the
+principal/yield split of `withdraw` and `preview_withdraw_breakdown`. The
+read still TTL-extends every surviving LP key it touches, including
+`LPInitialDeposit`. The lifecycle above is pinned end-to-end by
+`test_lp_storage_lifecycle_across_partial_full_and_redeposit` (deposit →
+partial withdrawal → full withdrawal → re-deposit, asserting all three raw
+keys and the `get_lp_position` view at each step), alongside
+`test_withdraw_all_shares_to_zero_then_redeposit`,
+`test_full_withdraw_resets_lp_state` and
+`test_full_withdraw_then_deposit_yield_accounting`.
 
 #### SEP-41 Share Transfers
 

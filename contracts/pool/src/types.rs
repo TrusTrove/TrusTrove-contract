@@ -56,11 +56,14 @@ pub struct LPPosition {
     /// principal plus the LP's proportional share of undistributed yield.
     pub usdc_value: u128,
     /// Cumulative USDC yield (in stroops) realised by this LP across all
-    /// prior withdrawals. Only updated on withdraw, when the redeemed
-    /// amount exceeds the LP's tracked principal portion; unrealised yield
-    /// still sitting in `usdc_value` is not counted here.
+    /// prior withdrawals and deposit cycles. Only updated on withdraw, when
+    /// the redeemed amount exceeds the LP's tracked principal portion;
+    /// unrealised yield still sitting in `usdc_value` is not counted here.
+    /// Unlike `deposit_count`, this is not reset on full withdrawal (#977).
     pub yield_earned: u128,
-    /// Number of successful deposits this LP has made into the pool.
+    /// Number of successful deposits in the LP's *current* cycle. Reset to
+    /// `0` (key removed) on full withdrawal, so the first deposit of a new
+    /// cycle reports `1` rather than a lifetime total (#977).
     pub deposit_count: u32,
 }
 
