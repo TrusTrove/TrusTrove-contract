@@ -119,8 +119,10 @@ pub enum DataKey {
     /// Set to `1` when the profile is registered and incremented by one every
     /// time a write actually changes the stored profile (metadata or
     /// role/verification flags). Calls that leave the profile unchanged
-    /// (idempotent `revoke` / `reinstate`, re-verifying with the same value,
-    /// re-submitting identical metadata) do not bump it. Profiles registered
+    /// (idempotent `revoke`, re-verifying with the same value, re-submitting
+    /// identical metadata) do not bump it; `reinstate` on a non-revoked
+    /// profile is rejected with `InvalidStateTransition` (#982) and never
+    /// bumps it. Profiles registered
     /// before this key existed have no entry and report `0` until their first
     /// change.
     ProfileVersion(Address),

@@ -422,6 +422,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `update_metadata` | `update_metadata(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
+| Registry | `batch_get_metadata_key` | `batch_get_metadata_key(addresses: Vec<Address>, metadata_key: String) -> Vec<(Address, Option<String>)>` |
 | Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_registered_at` | `get_registered_at(address: Address) -> u64` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
@@ -659,7 +660,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 246 public entry points across five deployable contracts.**
+**Total: 247 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

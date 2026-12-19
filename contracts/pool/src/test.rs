@@ -4823,6 +4823,100 @@ fn test_full_withdraw_then_deposit_yield_accounting() {
     assert!(final_pos.yield_earned > 0);
 }
 
+//  ISSUE #977: LP PRINCIPAL / DEPOSIT-COUNT / YIELD STORAGE LIFECYCLES
+/// Walks one LP through deposit → partial withdrawal → full withdrawal →
+/// re-deposit and pins, at every step, the three LP-scoped keys that have
+/// different lifecycles (`LPInitialDeposit`, `LPDepositCount`,
+/// `LPYieldEarned`) together with the `get_lp_position` view that reads two
+/// of them. The expected values are the ones documented in
+/// `docs/STORAGE.md` ("LP principal, deposit count and realised yield
+/// lifecycles"):
+///
+/// * deposit grows principal and the count, and leaves yield absent;
+/// * a partial withdrawal reduces principal by the pro-rata portion,
+///   leaves the count untouched, and credits realised yield;
+/// * a full withdrawal removes principal and count but keeps yield;
+/// * re-deposit starts a fresh principal/count cycle while the lifetime
+///   yield total carries over.
+#[test]
+fn test_lp_storage_lifecycle_across_partial_full_and_redeposit() {
+    let te = setup();
+
+    let init_dep_key = DataKey::LPInitialDeposit(te.lp.clone());
+    let dep_count_key = DataKey::LPDepositCount(te.lp.clone());
+    let yield_key = DataKey::LPYieldEarned(te.lp.clone());
+
+    let read_key = |key: &DataKey| {
+        te.env.as_contract(&te.pool_id, || {
+            te.env.storage().persistent().get::<_, u128>(key)
+        })
+    };
+    let read_count = |key: &DataKey| {
+        te.env.as_contract(&te.pool_id, || {
+            te.env.storage().persistent().get::<_, u32>(key)
+        })
+    };
+
+    // Deposit: principal created, count = 1, no yield key yet.
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(read_key(&init_dep_key), Some(10_000_000_000));
+    assert_eq!(read_count(&dep_count_key), Some(1));
+    assert_eq!(read_key(&yield_key), None);
+    let pos = te.pool.get_lp_position(&te.lp);
+    assert_eq!(pos.shares, 10_000_000_000);
+    assert_eq!(pos.usdc_value, 10_000_000_000);
+    assert_eq!(pos.deposit_count, 1);
+    assert_eq!(pos.yield_earned, 0);
+
+    // Generate 200M of yield (share price 1.00 -> 1.02) without touching any
+    // LP-scoped key: repayment only raises `TotalDeposits`.
+    fund_and_repay_invoice(&te);
+    assert_eq!(read_key(&init_dep_key), Some(10_000_000_000));
+    assert_eq!(read_key(&yield_key), None);
+
+    // Partial withdrawal of half the shares: 5.1B returned, split 5B
+    // principal / 100M yield. Principal halves, the count is untouched and
+    // the yield key is created with the realised yield.
+    let returned = te.pool.withdraw(&te.lp, &5_000_000_000);
+    assert_eq!(returned, 5_100_000_000);
+    assert_eq!(read_key(&init_dep_key), Some(5_000_000_000));
+    assert_eq!(read_count(&dep_count_key), Some(1));
+    assert_eq!(read_key(&yield_key), Some(100_000_000));
+    let pos = te.pool.get_lp_position(&te.lp);
+    assert_eq!(pos.shares, 5_000_000_000);
+    assert_eq!(pos.usdc_value, 5_100_000_000);
+    assert_eq!(pos.deposit_count, 1);
+    assert_eq!(pos.yield_earned, 100_000_000);
+
+    // Full withdrawal: principal and count keys are removed, while the
+    // yield key survives with the cumulative realised yield (200M), which
+    // `get_lp_position` still reports for the now-empty position.
+    let returned = te.pool.withdraw(&te.lp, &5_000_000_000);
+    assert_eq!(returned, 5_100_000_000);
+    assert_eq!(read_key(&init_dep_key), None);
+    assert_eq!(read_count(&dep_count_key), None);
+    assert_eq!(read_key(&yield_key), Some(200_000_000));
+    let pos = te.pool.get_lp_position(&te.lp);
+    assert_eq!(pos.shares, 0);
+    assert_eq!(pos.usdc_value, 0);
+    assert_eq!(pos.deposit_count, 0);
+    assert_eq!(pos.yield_earned, 200_000_000);
+
+    // Re-deposit: a fresh principal/count cycle (4B principal, count 1 —
+    // not 9B/2 accumulated across cycles) while the lifetime yield total
+    // is preserved untouched.
+    let shares = te.pool.deposit(&te.lp, &4_000_000_000);
+    assert_eq!(shares, 4_000_000_000);
+    assert_eq!(read_key(&init_dep_key), Some(4_000_000_000));
+    assert_eq!(read_count(&dep_count_key), Some(1));
+    assert_eq!(read_key(&yield_key), Some(200_000_000));
+    let pos = te.pool.get_lp_position(&te.lp);
+    assert_eq!(pos.shares, 4_000_000_000);
+    assert_eq!(pos.usdc_value, 4_000_000_000);
+    assert_eq!(pos.deposit_count, 1);
+    assert_eq!(pos.yield_earned, 200_000_000);
+}
+
 #[test]
 fn test_multi_deposit_average_basis_differs_from_fifo_yield() {
     let te = setup();

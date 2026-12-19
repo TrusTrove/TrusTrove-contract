@@ -143,7 +143,10 @@ fn verification_state_changes_bump_version_and_noops_do_not() {
 
     client.reinstate(&issuer); // Revoked -> Verified
     assert_eq!(client.get_profile_version(&issuer), 4);
-    client.reinstate(&issuer); // idempotent
+    // Not idempotent (#982): reinstating a now-Verified profile is rejected
+    // with the typed state error and must not bump the version.
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
     assert_eq!(client.get_profile_version(&issuer), 4);
 }
 

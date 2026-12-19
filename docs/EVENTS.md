@@ -1391,7 +1391,7 @@ Emitted when the admin disengages the emergency circuit breaker.
 
 ### `profile_version`
 
-Emitted whenever a profile's update sequence number changes (#1128): `1` on registration, then once per write that actually changes the stored profile. A consumer that sees the version for an address jump by more than one has missed an update and should re-read the profile with `get_profile`. No-op calls (identical metadata, idempotent `revoke`/`reinstate`, `verify_profile` with the value already held) do not emit it.
+Emitted whenever a profile's update sequence number changes (#1128): `1` on registration, then once per write that actually changes the stored profile. A consumer that sees the version for an address jump by more than one has missed an update and should re-read the profile with `get_profile`. No-op calls (identical metadata, idempotent `revoke`, `verify_profile` with the value already held) do not emit it; `reinstate` on a non-`Revoked` profile is rejected with `InvalidStateTransition` (#982) and never emits it.
 
 | Field | Type | Description |
 |-------|------|-------------|

@@ -42,4 +42,9 @@ pub enum RegistryError {
     /// A metadata key is not allowed by the active `MetadataKeyPolicy`
     /// (#1120).
     UnknownMetadataKey = 16,
+    /// A state transition was requested from a state that does not allow it
+    /// (#982): `reinstate` only accepts a `Revoked` profile, so calling it on
+    /// a `Pending` or `Verified` profile fails with this error instead of
+    /// silently approving a never-verified profile or no-op succeeding.
+    InvalidStateTransition = 17,
 }

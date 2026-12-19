@@ -340,45 +340,44 @@ fn test_reinstate_unregistered_panics() {
 }
 
 #[test]
-fn test_reinstate_on_pending_profile_does_not_verify() {
+fn test_reinstate_on_pending_profile_is_rejected() {
     let (env, _admin, client) = setup();
     let issuer = Address::generate(&env);
     client.register_issuer(&issuer, &map![&env]);
 
     // The profile is Pending: never verified, never revoked. `reinstate` is
     // the inverse of `revoke` and must not act as an undocumented alternate
-    // path to verify a Pending profile (#606).
-    let result = client.reinstate(&issuer);
-    assert!(result);
-    let events_after_call = env.events().all();
+    // path to verify a Pending profile. Since #982 it rejects the call with
+    // the typed `InvalidStateTransition` error instead of silently
+    // succeeding as a no-op.
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
     assert!(!client.is_verified(&issuer));
     assert_eq!(
         client.get_verification_status(&issuer),
         VerificationStatus::Pending
     );
-    // No `address_reinstated` event and no other emission: the call is a
-    // no-op. sdk >=22 buffers only this call's own events.
-    assert_eq!(events_after_call.len(), 0);
+    assert_eq!(count_events_named(&env, "address_reinstated"), 0);
 }
 
 #[test]
-fn test_reinstate_on_verified_profile_is_idempotent_noop() {
+fn test_reinstate_on_verified_profile_is_rejected() {
     let (env, admin, client) = setup();
     let issuer = Address::generate(&env);
     client.register_issuer(&issuer, &map![&env]);
     client.verify_profile(&admin, &issuer, &true);
 
-    // Already Verified (never revoked): reinstate must not rewrite storage or
-    // re-emit `address_reinstated`, mirroring `revoke`'s idempotency guard (#606).
-    assert!(client.reinstate(&issuer));
-    let events_after_call = env.events().all();
+    // Already Verified (never revoked): only a `Revoked` profile may be
+    // reinstated (#982), so the call fails with `InvalidStateTransition`
+    // rather than rewriting storage or re-emitting `address_reinstated`.
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
     assert!(client.is_verified(&issuer));
     assert_eq!(
         client.get_verification_status(&issuer),
         VerificationStatus::Verified
     );
-    // Idempotent no-op: the reinstate call emits nothing of its own.
-    assert_eq!(events_after_call.len(), 0);
+    assert_eq!(count_events_named(&env, "address_reinstated"), 0);
 }
 
 // ============== REINSTATE STATE CONSTRAINTS AND EVENT BEHAVIOR (#983) ==============
@@ -462,24 +461,26 @@ fn test_reinstate_on_pending_profile_leaves_profile_unchanged() {
     let profile_before = client.get_profile(&issuer);
     assert!(!profile_before.verified());
     assert!(!profile_before.revoked());
-    let events_before = env.events().all();
 
-    // The no-op path returns before any storage work, so the profile entry's
-    // remaining TTL must not be renewed either. Read the TTL around the
-    // call — `get_profile` above extends it, so it cannot be sampled after
-    // the call.
+    // The rejected call returns before any storage work, so the profile
+    // entry's remaining TTL must not be renewed either. Read the TTL around
+    // the call — `get_profile` above extends it, so it cannot be sampled
+    // after the call.
     let contract_id = client.address.clone();
     let key = DataKey::Profile(issuer.clone());
     let ttl_before_reinstate: u32 =
         env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
 
-    assert!(client.reinstate(&issuer));
+    // #982: only a `Revoked` profile may be reinstated; a `Pending` profile
+    // is rejected with the typed state error.
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
 
     let ttl_after_reinstate: u32 =
         env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
     assert_eq!(
         ttl_after_reinstate, ttl_before_reinstate,
-        "a no-op reinstate must not write to the profile entry"
+        "a rejected reinstate must not write to the profile entry"
     );
 
     // The whole profile record survives the call untouched: role, both
@@ -494,17 +495,16 @@ fn test_reinstate_on_pending_profile_leaves_profile_unchanged() {
     );
 
     // No event at all — in particular no `address_reinstated`.
-    assert_eq!(env.events().all(), events_before);
     assert_eq!(count_events_named(&env, "address_reinstated"), 0);
 }
 
 /// A `reinstate` call against an already `Verified` profile is rejected as a
 /// state transition: the stored profile is left exactly as it was and no
-/// event is emitted (#983).
+/// event is emitted (#983, #982).
 ///
-/// This is the idempotency guard introduced with `revoke` (#606). Without it
-/// a second `reinstate` would re-emit `address_reinstated` and off-chain
-/// indexers would read it as a fresh un-revocation.
+/// Without the rejection a second `reinstate` would re-emit
+/// `address_reinstated` and off-chain indexers would read it as a fresh
+/// un-revocation.
 #[test]
 fn test_reinstate_on_verified_profile_leaves_profile_unchanged() {
     let (env, admin, client) = setup();
@@ -522,24 +522,26 @@ fn test_reinstate_on_verified_profile_leaves_profile_unchanged() {
     let profile_before = client.get_profile(&issuer);
     assert!(profile_before.verified());
     assert!(!profile_before.revoked());
-    let events_before = env.events().all();
 
-    // The no-op path returns before any storage work, so the profile entry's
-    // remaining TTL must not be renewed either. Read the TTL around the
-    // call — `get_profile` above extends it, so it cannot be sampled after
-    // the call.
+    // The rejected call returns before any storage work, so the profile
+    // entry's remaining TTL must not be renewed either. Read the TTL around
+    // the call — `get_profile` above extends it, so it cannot be sampled
+    // after the call.
     let contract_id = client.address.clone();
     let key = DataKey::Profile(issuer.clone());
     let ttl_before_reinstate: u32 =
         env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
 
-    assert!(client.reinstate(&issuer));
+    // #982: only a `Revoked` profile may be reinstated; a `Verified` profile
+    // is rejected with the typed state error.
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
 
     let ttl_after_reinstate: u32 =
         env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
     assert_eq!(
         ttl_after_reinstate, ttl_before_reinstate,
-        "a no-op reinstate must not write to the profile entry"
+        "a rejected reinstate must not write to the profile entry"
     );
 
     // The whole profile record survives the call untouched.
@@ -553,7 +555,6 @@ fn test_reinstate_on_verified_profile_leaves_profile_unchanged() {
     );
 
     // No event at all — in particular no `address_reinstated`.
-    assert_eq!(env.events().all(), events_before);
     assert_eq!(count_events_named(&env, "address_reinstated"), 0);
 }
 
@@ -670,13 +671,13 @@ fn test_reinstate_emits_exactly_one_address_reinstated_event() {
     // invocation, so each assertion below inspects the buffer of the call it
     // just made, rather than a cumulative stream. The "exactly once per real
     // transition" property is preserved: the reinstate that changes state
-    // emits one, the no-op reinstate emits none of its own.
+    // emits one, and since #982 a follow-up reinstate against the now
+    // `Verified` profile is rejected and emits none.
     assert!(client.reinstate(&issuer));
     assert_eq!(count_events_named(&env, "address_reinstated"), 1);
 
-    // The profile is `Verified` now, so the second call takes the no-op path
-    // and must not publish a second event.
-    assert!(client.reinstate(&issuer));
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
     assert_eq!(count_events_named(&env, "address_reinstated"), 0);
 }
 
@@ -1311,6 +1312,80 @@ fn test_batch_register_issuers_all_new() {
     assert_eq!(client.get_profile(&issuer2).role(), crate::Role::Issuer);
     assert_eq!(client.get_profile(&issuer3).role(), crate::Role::Issuer);
     assert_eq!(client.get_profile(&issuer1).metadata, metadata1);
+}
+
+/// #978 regression: `batch_register_issuers` must store the metadata supplied
+/// for each new entry — exactly as `register_issuer` does — instead of
+/// discarding it and creating every profile with an empty map. An empty map
+/// is stored only when an empty map was actually supplied, and a skipped
+/// (already-registered or duplicate) entry must not overwrite the metadata
+/// of the profile that already exists.
+#[test]
+fn test_batch_register_issuers_preserves_supplied_metadata_for_each_entry() {
+    let (env, _admin, client) = setup();
+
+    let existing = Address::generate(&env);
+    let existing_metadata = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Existing Issuer")
+        )
+    ];
+    client.register_issuer(&existing, &existing_metadata);
+
+    let issuer1 = Address::generate(&env);
+    let issuer2 = Address::generate(&env);
+    let issuer3 = Address::generate(&env);
+
+    let metadata1 = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Issuer 1")
+        ),
+        (
+            String::from_str(&env, "country"),
+            String::from_str(&env, "NG")
+        )
+    ];
+    let metadata2 = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Issuer 2")
+        )
+    ];
+    // Supplied for the already-registered and duplicate entries below; must
+    // never overwrite the stored profiles.
+    let replacement_metadata = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Replacement")
+        )
+    ];
+
+    let entries = vec![
+        &env,
+        (existing.clone(), replacement_metadata.clone()),
+        (issuer1.clone(), metadata1.clone()),
+        (issuer2.clone(), metadata2.clone()),
+        (issuer3.clone(), map![&env]),
+        (issuer1.clone(), replacement_metadata),
+    ];
+
+    let skipped = client.batch_register_issuers(&entries);
+    assert_eq!(skipped, vec![&env, existing.clone(), issuer1.clone()]);
+
+    // Each newly registered profile carries precisely the metadata supplied
+    // for it in the batch.
+    assert_eq!(client.get_profile(&issuer1).metadata, metadata1);
+    assert_eq!(client.get_profile(&issuer2).metadata, metadata2);
+    // The empty map was actually supplied for this entry, so empty is stored.
+    assert_eq!(client.get_profile(&issuer3).metadata, map![&env]);
+    // Skipped entries do not overwrite what is already stored.
+    assert_eq!(client.get_profile(&existing).metadata, existing_metadata);
 }
 
 #[test]
@@ -4785,6 +4860,165 @@ fn test_get_metadata_key_count_not_found_panics() {
         .unwrap_err()
         .unwrap();
     assert_eq!(err, RegistryError::NotFound.into());
+}
+
+// ============== BATCH METADATA KEY LOOKUP (#1127) ==============
+
+/// The successful path returns one `(address, Option<String>)` per input, in
+/// input order, with missing values explicit: `None` both for an absent
+/// profile and for a profile that does not store the requested key.
+#[test]
+fn test_batch_get_metadata_key_returns_value_or_explicit_none_per_address() {
+    let (env, _admin, client) = setup();
+    let issuer_a = Address::generate(&env);
+    let issuer_b = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    client.register_issuer(
+        &issuer_a,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Acme Corp")
+            ),
+            (
+                String::from_str(&env, "country"),
+                String::from_str(&env, "NG")
+            )
+        ],
+    );
+    client.register_issuer(
+        &issuer_b,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Beta Ltd")
+            )
+        ],
+    );
+
+    // A duplicate address is looked up independently and yields its own slot.
+    let addresses = vec![
+        &env,
+        issuer_a.clone(),
+        issuer_b.clone(),
+        unknown.clone(),
+        issuer_a.clone(),
+    ];
+    let names = client.batch_get_metadata_key(&addresses, &String::from_str(&env, "name"));
+    assert_eq!(
+        names,
+        vec![
+            &env,
+            (issuer_a.clone(), Some(String::from_str(&env, "Acme Corp"))),
+            (issuer_b.clone(), Some(String::from_str(&env, "Beta Ltd"))),
+            (unknown.clone(), None),
+            (issuer_a.clone(), Some(String::from_str(&env, "Acme Corp"))),
+        ]
+    );
+
+    // Absent key on a present profile is the same explicit `None` as an
+    // absent profile; only `issuer_a` stores `country`.
+    let countries = client.batch_get_metadata_key(&addresses, &String::from_str(&env, "country"));
+    assert_eq!(
+        countries,
+        vec![
+            &env,
+            (issuer_a.clone(), Some(String::from_str(&env, "NG"))),
+            (issuer_b.clone(), None),
+            (unknown.clone(), None),
+            (issuer_a.clone(), Some(String::from_str(&env, "NG"))),
+        ]
+    );
+
+    // Idempotent read: repeating the same call returns the same result and
+    // changes no stored metadata.
+    let repeated = client.batch_get_metadata_key(&addresses, &String::from_str(&env, "name"));
+    assert_eq!(repeated, names);
+    assert_eq!(
+        client
+            .get_profile(&issuer_a)
+            .metadata
+            .get(String::from_str(&env, "name")),
+        Some(String::from_str(&env, "Acme Corp"))
+    );
+}
+
+/// Boundary cases: an empty lookup returns an empty result, exactly 50
+/// addresses are accepted, and 51 are rejected with `BatchSizeExceeded`.
+#[test]
+fn test_batch_get_metadata_key_boundaries() {
+    let (env, _admin, client) = setup();
+    let key = String::from_str(&env, "name");
+
+    let empty = client.batch_get_metadata_key(&Vec::new(&env), &key);
+    assert_eq!(empty.len(), 0);
+
+    let mut fifty = Vec::new(&env);
+    for _ in 0..50 {
+        fifty.push_back(Address::generate(&env));
+    }
+    let results = client.batch_get_metadata_key(&fifty, &key);
+    assert_eq!(results.len(), 50);
+    assert!(results.iter().all(|(_address, value)| value.is_none()));
+
+    let mut fifty_one = fifty.clone();
+    fifty_one.push_back(Address::generate(&env));
+    let err = client
+        .try_batch_get_metadata_key(&fifty_one, &key)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::BatchSizeExceeded.into());
+}
+
+/// Invalid keys are rejected with `InvalidMetadata`, mirroring the key bounds
+/// on the metadata write paths.
+#[test]
+fn test_batch_get_metadata_key_rejects_invalid_keys() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    let addresses = vec![&env, issuer];
+
+    let err = client
+        .try_batch_get_metadata_key(&addresses, &String::from_str(&env, ""))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::InvalidMetadata.into());
+
+    let oversized = String::from_str(&env, &"k".repeat(65));
+    let err = client
+        .try_batch_get_metadata_key(&addresses, &oversized)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, RegistryError::InvalidMetadata.into());
+}
+
+/// The lookup is a read-only view: it requires no authorization.
+#[test]
+fn test_batch_get_metadata_key_requires_no_auth() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(
+        &issuer,
+        &map![
+            &env,
+            (
+                String::from_str(&env, "name"),
+                String::from_str(&env, "Acme Corp")
+            )
+        ],
+    );
+
+    env.set_auths(&[]);
+    let results =
+        client.batch_get_metadata_key(&vec![&env, issuer.clone()], &String::from_str(&env, "name"));
+    assert_eq!(
+        results,
+        vec![&env, (issuer, Some(String::from_str(&env, "Acme Corp")))]
+    );
 }
 
 #[test]
