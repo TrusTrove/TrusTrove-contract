@@ -32,6 +32,10 @@ const MAX_METADATA_VALUE_LEN: u32 = 512;
 /// matter how many profiles a role accumulates. Callers page through the index
 /// with `start` / `limit` instead of asking for everything at once.
 const MAX_LIST_LIMIT: u32 = 50;
+/// Maximum number of addresses a single `batch_get_metadata_key` call may
+/// look up (#1127). Mirrors the 50-entry caps on batch registration and
+/// `list_profiles`, so one call performs at most 50 profile reads.
+const MAX_BATCH_METADATA_LOOKUP: u32 = 50;
 /// Minimum delay, in seconds of ledger time, between `propose_admin` and the
 /// earliest `accept_admin` (#1124). One day gives operators time to notice a
 /// proposal made with a compromised key and cancel it (or have the guardian
@@ -572,6 +576,95 @@ impl RegistryContract {
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
         Self::extend_instance_ttl(&env);
         profile.metadata.len()
+    }
+
+    /// Returns one metadata value per address for a single requested key
+    /// (#1127).
+    ///
+    /// Consumers that need the same field (for example `name` or `country`)
+    /// across several profiles otherwise have to fetch every full `Profile`
+    /// (or every whole metadata map) per address. This bounded read returns
+    /// exactly one entry per input address, in input order, pairing the
+    /// address with its value for `metadata_key`:
+    ///
+    /// * `Some(value)` — a profile exists and stores `metadata_key`.
+    /// * `None` — explicit missing value: either no profile is registered
+    ///   for the address, or the profile exists but does not store the key.
+    ///   The two cases are indistinguishable in the result by design, so
+    ///   callers that must tell them apart can fall back to
+    ///   [`has_profile`](Self::has_profile) / [`get_profile`](Self::get_profile).
+    ///
+    /// Duplicate addresses are looked up independently, so the result always
+    /// has exactly `addresses.len()` entries and repeating a call with the
+    /// same input returns the same result. The read does not consult the
+    /// active `MetadataKeyPolicy` (#1120): a key the policy would reject on
+    /// write simply has no stored values and reads back as `None` for every
+    /// address. No event is emitted and no profile state changes; the TTL of
+    /// every profile entry that exists is extended, as on the other registry
+    /// read paths, and no new storage keys are introduced.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `addresses` - The profile addresses to look up, at most
+    ///   `MAX_BATCH_METADATA_LOOKUP` (50) per call. An empty vector returns
+    ///   an empty result.
+    /// * `metadata_key` - The single metadata key to read for each address.
+    ///
+    /// # Auth
+    /// * No `require_auth()` call is made — this is a read-only view, like
+    ///   [`get_profile`](Self::get_profile).
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    /// * `RegistryError::BatchSizeExceeded` if
+    ///   `addresses.len() > MAX_BATCH_METADATA_LOOKUP`.
+    /// * `RegistryError::InvalidMetadata` if `metadata_key` is empty or
+    ///   longer than `MAX_METADATA_KEY_LEN`, mirroring the key bounds the
+    ///   write paths enforce.
+    ///
+    /// # Returns
+    /// * `Vec<(Address, Option<String>)>` - One `(address, value)` pair per
+    ///   input address, in input order, with `None` for absent profiles and
+    ///   absent keys.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let names = client.batch_get_metadata_key(
+    ///     &vec![&env, issuer_a.clone(), issuer_b.clone()],
+    ///     &String::from_str(&env, "name"),
+    /// );
+    /// // names == [(issuer_a, Some("Acme")), (issuer_b, None)]
+    /// ```
+    pub fn batch_get_metadata_key(
+        env: Env,
+        addresses: Vec<Address>,
+        metadata_key: String,
+    ) -> Vec<(Address, Option<String>)> {
+        Self::require_initialized(&env);
+        if addresses.len() > MAX_BATCH_METADATA_LOOKUP {
+            panic_with_error!(&env, RegistryError::BatchSizeExceeded);
+        }
+        if metadata_key.is_empty() || metadata_key.len() > MAX_METADATA_KEY_LEN {
+            panic_with_error!(&env, RegistryError::InvalidMetadata);
+        }
+
+        let mut results: Vec<(Address, Option<String>)> = Vec::new(&env);
+        for address in addresses.iter() {
+            let key = DataKey::Profile(address.clone());
+            let value: Option<String> = match env.storage().persistent().get::<_, Profile>(&key) {
+                Some(profile) => {
+                    env.storage()
+                        .persistent()
+                        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                    profile.metadata.get(metadata_key.clone())
+                }
+                None => None,
+            };
+            results.push_back((address, value));
+        }
+        Self::extend_instance_ttl(&env);
+        results
     }
 
     /// Returns a deterministic SHA-256 digest of the canonical key/value
@@ -1152,15 +1245,18 @@ impl RegistryContract {
     /// `address_reinstated` event so integrators can distinguish
     /// reinstatement from a generic verification toggle.
     ///
-    /// Like `revoke`, it is guarded by an idempotency check (#606): it only
-    /// operates on profiles whose `revoked` flag is set. Calling it on a
-    /// profile that was never revoked — a `Pending` profile or one that is
-    /// already `Verified` — is a no-op that returns `true` without writing
-    /// storage or emitting `address_reinstated`. This keeps `reinstate` from
-    /// being used as an undocumented alternate path to verify a `Pending`
-    /// profile (use `verify_profile` for that), and keeps the
-    /// `address_reinstated` event honest for off-chain indexers: it is only
-    /// ever emitted for an actual un-revocation.
+    /// # State transition rule (#982)
+    /// Only a `Revoked` profile may be reinstated, and reinstatement always
+    /// lands in `Verified`. Calling it on a `Pending` profile (registered
+    /// but never verified) or on an already `Verified` profile is an invalid
+    /// state transition and panics with
+    /// [`RegistryError::InvalidStateTransition`] without writing storage or
+    /// emitting `address_reinstated`. This keeps `reinstate` from being used
+    /// as an undocumented alternate path to verify a `Pending` profile (use
+    /// `verify_profile` for that), keeps the `address_reinstated` event
+    /// honest for off-chain indexers — it is only ever emitted for an actual
+    /// un-revocation — and makes the rejected calls explicit instead of
+    /// silently succeeding.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -1175,15 +1271,16 @@ impl RegistryContract {
     /// * `RegistryError::NotInitialized` if the contract admin is not set
     ///   (contract was never initialized).
     /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    /// * `RegistryError::InvalidStateTransition` if the profile is not
+    ///   `Revoked` — i.e. it is `Pending` or already `Verified`.
     ///
     /// # Returns
-    /// * `bool` - `true` when the profile is verified or the call required no
-    ///   action: a successful reinstatement, an already-verified profile, or
-    ///   a never-revoked (`Pending`) profile left untouched.
+    /// * `bool` - `true` when the revoked profile has been reinstated to
+    ///   `Verified`.
     ///
     /// # Example
     /// ```ignore
-    /// let ok = client.reinstate(&issuer);
+    /// let ok = client.reinstate(&issuer); // issuer must currently be Revoked
     /// ```
     pub fn reinstate(env: Env, address: Address) -> bool {
         require_not_paused(&env);
@@ -1195,7 +1292,7 @@ impl RegistryContract {
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
         if !profile.revoked() {
-            return true;
+            panic_with_error!(&env, RegistryError::InvalidStateTransition);
         }
         profile.set_verified(true);
         profile.set_revoked(false);
@@ -1779,8 +1876,9 @@ impl RegistryContract {
     /// `update_profile` / `update_metadata`, or a role/verification flag
     /// change through `verify_profile`, `revoke` or `reinstate`. No-op calls
     /// (re-submitting identical metadata, revoking an already revoked
-    /// profile, reinstating a profile that is not revoked, or `verify_profile`
-    /// with the value already held) leave it unchanged.
+    /// profile, or `verify_profile` with the value already held) leave it
+    /// unchanged; `reinstate` on a non-revoked profile is rejected outright
+    /// (#982) and so never bumps the version either.
     ///
     /// Each bump also emits `profile_version(address) -> version`, so an event
     /// consumer that sees a gap knows it missed an update and should re-read

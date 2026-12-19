@@ -231,7 +231,8 @@ is the pre-registration state rather than a profile state.
 | `Pending` | `verify_profile(caller, address, true)` | `Verified` | Admin or verifier (#732) |
 | `Pending` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
 | `Pending` | `revoke` | `Pending` (no-op — a never-verified profile is untouched) | Admin only |
-| `Pending` | `reinstate` | `Pending` (no-op — only operates on `Revoked` profiles, #606) | Admin only |
+| `Pending` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated; use `verify_profile` to verify a `Pending` profile | Admin only |
+| `Verified` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated | Admin only |
 | `Verified` | `revoke` | `Revoked` | Admin only |
 | `Verified` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
 | `Verified` | `verify_profile(caller, address, true)` | `Verified` (no state change, but a `profile_verified` event is re-emitted per call, #987) | Admin or verifier (#732) |
