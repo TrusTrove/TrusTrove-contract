@@ -18,7 +18,7 @@ use soroban_sdk::{
     Address, BytesN, Env, IntoVal, Symbol, TryFromVal, Vec,
 };
 
-use crate::types::LegacyEscrowEvent;
+use crate::types::{LegacyEscrowEvent, SequencedEscrowEvent};
 use crate::{
     CustodyCoverage, DataKey, EscrowAction, EscrowContract, EscrowContractClient, EscrowEvent,
     EscrowRecord, ReleaseAuthorization, DEFAULT_TIMEOUT_WINDOW_SECONDS, MAX_TIMEOUT_WINDOW_SECONDS,
@@ -1518,6 +1518,72 @@ fn test_legacy_history_decodes_and_new_release_records_sequence() {
         EscrowAction::ReleasedToIssuer
     );
     assert_eq!(history.get(2).unwrap().sequence, 1);
+    assert_eq!(history.get(0).unwrap().ledger_sequence, None);
+}
+
+#[test]
+fn sequenced_history_survives_append_without_inventing_a_ledger() {
+    let (env, client, _, _, issuer, _) = setup();
+    let id = generate_invoice_id(&env, 86);
+    let mut old = Vec::new(&env);
+    old.push_back(SequencedEscrowEvent {
+        invoice_id: id.clone(),
+        action: EscrowAction::ReleasedToPool,
+        amount: 10,
+        timestamp: 1,
+        caller: None,
+        sequence: 3,
+    });
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::History(id.clone()), &old);
+    });
+    let prior = client.get_history(&id).get(0).unwrap();
+    assert_eq!(prior.sequence, 3);
+    assert_eq!(prior.ledger_sequence, None);
+    client.lock(&id, &100, &issuer);
+    let (page, total) = client.get_history_page(&id, &0, &2);
+    assert_eq!(total, 2);
+    assert_eq!(page.get(0).unwrap(), prior);
+    assert_eq!(
+        page.get(1).unwrap().ledger_sequence,
+        Some(env.ledger().sequence())
+    );
+}
+
+#[test]
+fn tied_history_keeps_append_order_and_ignores_rejected_releases() {
+    let (env, client, _, pool, issuer, token) = setup();
+    let id = generate_invoice_id(&env, 87);
+    env.ledger().set_sequence_number(42);
+    env.ledger().set_timestamp(1000);
+    client.lock(&id, &100, &issuer);
+    assert!(client.release_to_pool(&id, &20));
+    let before = client.get_history(&id);
+    let balances = || {
+        (
+            get_balance(&env, &token, &client.address),
+            get_balance(&env, &token, &pool),
+        )
+    };
+    let previous = balances();
+    env.ledger().set_sequence_number(43);
+    assert!(client.try_release_to_pool(&id, &0).is_err());
+    assert_eq!(balances(), previous);
+    assert_eq!(client.get_locked(&id), 80);
+    assert_eq!(client.get_release_sequence(&id), 1);
+    assert_eq!(client.get_history(&id), before);
+    assert!(client.release_to_pool(&id, &30));
+    let history = client.get_history(&id);
+    assert_eq!(history.len(), 3);
+    for (index, ledger, amount) in [(0, 42, 100), (1, 42, 20), (2, 43, 30)] {
+        let event = history.get(index).unwrap();
+        assert_eq!(event.timestamp, 1000);
+        assert_eq!(event.ledger_sequence, Some(ledger));
+        assert_eq!(event.sequence, u64::from(index));
+        assert_eq!(event.amount, amount);
+    }
 }
 
 // #1006: `release_to_pool` transfers before mutating custody state, so a
@@ -1860,6 +1926,7 @@ fn test_history_page_caps_large_histories_and_keeps_append_order() {
             timestamp,
             caller: None,
             sequence: 0,
+            ledger_sequence: None,
         });
     }
     env.as_contract(&client.address, || {
@@ -2469,6 +2536,7 @@ fn test_total_returned_to_pool_overflow_panics() {
         timestamp: 1,
         caller: None,
         sequence: 1,
+        ledger_sequence: None,
     });
     history.push_back(EscrowEvent {
         invoice_id: invoice_id.clone(),
@@ -2477,6 +2545,7 @@ fn test_total_returned_to_pool_overflow_panics() {
         timestamp: 2,
         caller: Some(issuer),
         sequence: 1,
+        ledger_sequence: None,
     });
     env.as_contract(&client.address, || {
         env.storage()

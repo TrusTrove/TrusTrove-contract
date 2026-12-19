@@ -15,7 +15,7 @@ mod test;
 mod tests;
 mod types;
 
-use types::LegacyEscrowEvent;
+use types::{LegacyEscrowEvent, SequencedEscrowEvent};
 
 pub use constants::*;
 pub use errors::*;
@@ -1617,11 +1617,7 @@ impl EscrowContract {
 
     /// Sums every `ReleasedToIssuer` / `ReleasedToPool` history amount.
     fn cumulative_released(env: &Env, invoice_id: &BytesN<32>) -> u128 {
-        let history: Vec<EscrowEvent> = env
-            .storage()
-            .persistent()
-            .get(&DataKey::History(invoice_id.clone()))
-            .unwrap_or(Vec::new(env));
+        let history = Self::get_history(env.clone(), invoice_id.clone());
         let mut total: u128 = 0;
         for e in history.iter() {
             if matches!(
@@ -1717,6 +1713,7 @@ impl EscrowContract {
             timestamp: env.ledger().timestamp(),
             caller,
             sequence,
+            ledger_sequence: Some(env.ledger().sequence()),
         });
         env.storage().persistent().set(&key, &history);
         env.storage()
@@ -1740,6 +1737,20 @@ impl EscrowContract {
                             timestamp: event.timestamp,
                             caller: event.caller,
                             sequence: 0,
+                            ledger_sequence: None,
+                        });
+                        continue;
+                    }
+                } else if map.len() == 6 {
+                    if let Ok(event) = SequencedEscrowEvent::try_from_val(env, &raw_event) {
+                        history.push_back(EscrowEvent {
+                            invoice_id: event.invoice_id,
+                            action: event.action,
+                            amount: event.amount,
+                            timestamp: event.timestamp,
+                            caller: event.caller,
+                            sequence: event.sequence,
+                            ledger_sequence: None,
                         });
                         continue;
                     }

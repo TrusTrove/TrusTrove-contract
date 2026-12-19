@@ -1044,6 +1044,13 @@ When `release_to_pool` is called with an amount less than the total locked amoun
 
 This append-only history means the `EscrowEvent` log records every `ReleasedToPool` action, allowing indexers to track the cumulative repayment progress and the residual lock state over time.
 
+Both `get_history` and `get_history_page` return entries in append order.
+New entries include `ledger_sequence: Some(u32)`. For equal timestamps, the
+ledger identifies the block and the history index orders actions within it.
+Older entries return `None` even after the next append rewrites the vector.
+Their release `sequence` is preserved when present and defaults to zero
+otherwise. Published event topics and payloads are unchanged.
+
 `get_total_returned_to_pool(invoice_id)` returns that running total on-chain:
 it sums `ReleasedToPool` and `DefaultHandled` amounts with checked `u128`
 arithmetic and excludes issuer and timeout releases.
