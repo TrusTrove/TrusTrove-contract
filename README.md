@@ -420,6 +420,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `register_buyer` | `register_buyer(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `update_profile` | `update_profile(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `update_metadata` | `update_metadata(address: Address, metadata: Map<String, String>) -> bool` |
+| Registry | `withdraw_registration` | `withdraw_registration(address: Address, index: u32) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
 | Registry | `batch_get_metadata_key` | `batch_get_metadata_key(addresses: Vec<Address>, metadata_key: String) -> Vec<(Address, Option<String>)>` |
@@ -430,6 +431,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
 | Registry | `get_verification_changed_at` | `get_verification_changed_at(address: Address) -> Option<u64>` |
+| Registry | `renew_verification` | `renew_verification(address: Address, valid_until: Option<u64>) -> bool` |
+| Registry | `get_verification_valid_until` | `get_verification_valid_until(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
 | Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
@@ -444,6 +447,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `set_verifier` | `set_verifier(verifier: Address) -> ()` |
 | Registry | `remove_verifier` | `remove_verifier() -> ()` |
 | Registry | `get_verifier` | `get_verifier() -> Option<Address>` |
+| Registry | `issue_verifier_permit` | `issue_verifier_permit(verifier: Address, expires_at: u64) -> ()` |
+| Registry | `revoke_verifier_permit` | `revoke_verifier_permit(verifier: Address) -> ()` |
+| Registry | `get_verifier_permit` | `get_verifier_permit(verifier: Address) -> Option<u64>` |
 | Registry | `pause` | `pause() -> ()` |
 | Registry | `unpause` | `unpause() -> ()` |
 | Registry | `propose_admin` | `propose_admin(new_admin: Address, delay: u64) -> u64` |
@@ -660,7 +666,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 247 public entry points across five deployable contracts.**
+**Total: 253 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

@@ -964,7 +964,12 @@ fn test_update_profile_happy_path() {
             (
                 client.address.clone(),
                 (Symbol::new(&env, "profile_updated"), issuer.clone()).into_val(&env),
-                ().into_val(&env),
+                vec![
+                    &env,
+                    String::from_str(&env, "name"),
+                    String::from_str(&env, "tax_id"),
+                ]
+                .into_val(&env),
             ),
             (
                 client.address.clone(),

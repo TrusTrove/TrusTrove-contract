@@ -845,10 +845,11 @@
     },
     "profile_updated": {
       "params": [
-        "address:&Address"
+        "address:&Address",
+        "changed_keys:&Vec<String>"
       ],
       "publish": [
-        "(Symbol::new(env,\"profile_updated\"),address.clone()),()"
+        "(Symbol::new(env,\"profile_updated\"),address.clone()),changed_keys.clone(),"
       ]
     },
     "profile_verified": {
@@ -867,6 +868,15 @@
       ],
       "publish": [
         "(Symbol::new(env,\"profile_version\"),address.clone()),version,"
+      ]
+    },
+    "registration_withdrawn": {
+      "params": [
+        "address:&Address",
+        "role:crate::Role"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"registration_withdrawn\"),address.clone()),role,"
       ]
     },
     "revocation_reason_recorded": {
@@ -892,6 +902,32 @@
       ],
       "publish": [
         "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    },
+    "verification_renewed": {
+      "params": [
+        "address:&Address",
+        "valid_until:Option<u64>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verification_renewed\"),address.clone()),valid_until,"
+      ]
+    },
+    "verifier_permit_issued": {
+      "params": [
+        "verifier:&Address",
+        "expires_at:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verifier_permit_issued\"),verifier.clone()),expires_at,"
+      ]
+    },
+    "verifier_permit_revoked": {
+      "params": [
+        "verifier:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verifier_permit_revoked\"),verifier.clone(),),(),"
       ]
     },
     "verifier_removed": {

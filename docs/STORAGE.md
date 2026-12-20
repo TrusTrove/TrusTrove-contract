@@ -85,11 +85,23 @@ All contracts follow a consistent TTL extension pattern:
   stored profile. Profiles registered before #1128 have no entry and report
   `0` until their first change.
 
+#### Verification Expiry and Verifier Permits (#1260, #1259)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `VerificationValidUntil(Address)` | `u64` | Ledger timestamp from which `is_verified` returns `false`; absent means no expiry |
+| `VerifierPermit(Address)` | `u64` | Ledger timestamp from which the holder's temporary verify permit is unusable; absent means no permit |
+
+- Both are separate persistent keys, so existing `Profile` entries decode
+  unchanged and existing verifications do not expire.
+- Both bounds are exclusive: the verification or permit is valid while the
+  ledger timestamp is below the stored value.
+
 #### Profile Enumeration Index
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order |
+| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order until a withdrawal reorders it |
 | `ProfileCount(Role)` | `u32` | Number of populated `ProfileIndex` slots for that role |
 
 Both keys are written by **every** registration path (`register_issuer`,
@@ -243,9 +255,11 @@ let status = if !profile_exists {
   above it, so a single call can never walk the whole index. Pages are
   contiguous and non-overlapping: page `n` is
   `list_profiles(role, n * limit, limit)`.
-- The index is append-only. The registry has no deregistration path —
-  `revoke` only flips the profile's verification flags — so a slot is never
-  rewritten or freed, and revoked profiles stay enumerated.
+- `withdraw_registration(address, index)` (#1263) is the only path that frees
+  a slot, and only for `Pending` profiles. It moves the role's last address
+  into slot `index` and decrements `ProfileCount(role)`, so the index stays
+  contiguous. `revoke` only flips the profile's verification flags, so revoked
+  profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
 - `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics

@@ -1210,16 +1210,33 @@ Emitted when a buyer is registered.
 
 ### `profile_updated`
 
-Emitted when an account profile's details or metadata are updated.
+Emitted when `update_profile` or `update_metadata` changes the stored metadata. The data lists the names of the keys that were added, removed or given a new value, in ascending order and never with their values (#1258). Old and new metadata hold at most 20 keys each, so the list has at most 40 entries. Re-submitting identical metadata emits no event.
+
+> **Schema change (#1258):** the data was `()` before this change. Decode it as `Vec<String>` for events emitted after the upgrade.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | **Topics** | | |
 | `topic[0]` | `Symbol` | `"profile_updated"` |
 | `topic[1]` | `Address` | Profile address |
-| **Data** | `()` | None |
+| **Data** | `Vec<String>` | Names of the changed metadata keys |
 
 **Emitted by:** `update_profile()` and `update_metadata()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `registration_withdrawn`
+
+Emitted when an owner withdraws a registration that is still `Pending` (#1263). The profile and its version counter are gone; registering again restarts `profile_version` at `1`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"registration_withdrawn"` |
+| `topic[1]` | `Address` | Address that withdrew |
+| **Data** | `Role` | Role the address had registered for |
+
+**Emitted by:** `withdraw_registration()` in `contracts/registry/src/lib.rs`
 
 ---
 
@@ -1293,7 +1310,52 @@ Emitted when a profile's verification status is checked/updated.
 | `topic[1]` | `Address` | Profile address |
 | **Data** | `bool` | Verification status (true = verified) |
 
-**Emitted by:** `verify_profile()` in `contracts/registry/src/lib.rs` — callable by the admin or the verifier role (#732).
+**Emitted by:** `verify_profile()` in `contracts/registry/src/lib.rs` — callable by the admin, the verifier role (#732) or a permit holder (#1259).
+
+---
+
+### `verification_renewed`
+
+Emitted when the admin sets, extends or removes the expiry of a verification (#1260). No event is emitted when the expiry passes; compare the timestamp with ledger time.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verification_renewed"` |
+| `topic[1]` | `Address` | Profile address |
+| **Data** | `Option<u64>` | Ledger timestamp from which `is_verified` returns `false`, or `None` for no expiry |
+
+**Emitted by:** `renew_verification()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `verifier_permit_issued`
+
+Emitted when the admin issues or replaces a temporary verifier permit (#1259).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verifier_permit_issued"` |
+| `topic[1]` | `Address` | Permit holder |
+| **Data** | `u64` | Ledger timestamp from which the permit is unusable |
+
+**Emitted by:** `issue_verifier_permit()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `verifier_permit_revoked`
+
+Emitted when the admin revokes a stored verifier permit (#1259).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verifier_permit_revoked"` |
+| `topic[1]` | `Address` | Former permit holder |
+| **Data** | `()` | None |
+
+**Emitted by:** `revoke_verifier_permit()` in `contracts/registry/src/lib.rs`
 
 ---
 

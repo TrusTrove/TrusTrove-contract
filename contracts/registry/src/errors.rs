@@ -47,4 +47,13 @@ pub enum RegistryError {
     /// a `Pending` or `Verified` profile fails with this error instead of
     /// silently approving a never-verified profile or no-op succeeding.
     InvalidStateTransition = 17,
+    /// `renew_verification` was given a `valid_until` that is not strictly
+    /// after the current ledger timestamp (#1260).
+    InvalidVerificationExpiry = 18,
+    /// `issue_verifier_permit` was given an `expires_at` that is not strictly
+    /// after the current ledger timestamp (#1259).
+    InvalidPermitExpiry = 19,
+    /// `withdraw_registration` was given an `index` whose enumeration slot
+    /// does not hold the withdrawing address (#1263).
+    InvalidProfileIndex = 20,
 }
