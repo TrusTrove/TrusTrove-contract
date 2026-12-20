@@ -554,6 +554,87 @@ impl PoolContract {
         Self::extend_instance_ttl(&env);
     }
 
+    /// Pauses new invoice funding only (issue #1287).
+    ///
+    /// For an incident that calls for stopping new advances while money keeps
+    /// flowing out of and back into the pool: while funding is paused,
+    /// `fund_invoice` and `batch_fund_invoice` revert with `FundingPaused`,
+    /// `get_max_fundable_amount` reports `0` and `get_funding_eligibility`
+    /// lists `FundingRejectionReason::FundingPaused`. Repayment
+    /// (`receive_repayment`, `receive_repayment_with_refund`), default
+    /// resolution (`handle_default`), LP `deposit` and `withdraw` continue
+    /// under their existing rules. This is separate from [`Self::pause`], the
+    /// full circuit breaker. Pausing again while already paused is harmless.
+    /// Emits `funding_paused`.
+    ///
+    /// # Auth
+    /// Requires authorization from the stored `admin`.
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool has not been initialized.
+    ///
+    /// # Example
+    /// ```ignore
+    /// client.pause_funding();
+    /// ```
+    pub fn pause_funding(env: Env) {
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        env.storage().instance().set(&DataKey::FundingPaused, &true);
+        events::funding_paused(&env, &admin);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Resumes new invoice funding after [`Self::pause_funding`] (issue #1287).
+    ///
+    /// Not guarded by the full circuit breaker, like [`Self::unpause`], so the
+    /// funding pause can always be lifted. Emits `funding_unpaused`.
+    ///
+    /// # Auth
+    /// Requires authorization from the stored `admin`.
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool has not been initialized.
+    ///
+    /// # Example
+    /// ```ignore
+    /// client.unpause_funding();
+    /// ```
+    pub fn unpause_funding(env: Env) {
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        env.storage().instance().remove(&DataKey::FundingPaused);
+        events::funding_unpaused(&env, &admin);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns whether new invoice funding is paused (issue #1287). `false`
+    /// for pools that never paused funding.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Returns
+    /// * `bool` - `true` while `pause_funding` is in effect.
+    pub fn is_funding_paused(env: Env) -> bool {
+        Self::funding_paused(&env)
+    }
+
+    fn funding_paused(env: &Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&DataKey::FundingPaused)
+            .unwrap_or(false)
+    }
+
+    fn require_funding_not_paused(env: &Env) {
+        if Self::funding_paused(env) {
+            panic_with_error!(env, PoolError::FundingPaused);
+        }
+    }
+
     /// Returns the protocol fee in basis points.
     ///
     /// # Arguments
@@ -1402,9 +1483,13 @@ impl PoolContract {
     /// `InvoiceContract::list_for_financing` for the rationale.
     ///
     /// # Panics
+    /// * `FundingPaused` if the admin paused new funding with
+    ///   [`Self::pause_funding`] (issue #1287). Checked before any invoice
+    ///   check.
     /// * `AlreadyFunded` if a `FundedInvoice` entry already exists for this
-    ///   invoice id. This check runs first, so a replay of an already-recorded
-    ///   funding always surfaces `AlreadyFunded` rather than a status error.
+    ///   invoice id. This is the first per-invoice check, so a replay of an
+    ///   already-recorded funding always surfaces `AlreadyFunded` rather than
+    ///   a status error.
     /// * `InvoiceNotListed` if the invoice is not in listed status.
     /// * `IssuerNotVerified` if the invoice issuer's registry verification has
     ///   since been revoked.
@@ -1443,6 +1528,7 @@ impl PoolContract {
     pub fn fund_invoice(env: Env, invoice_id: BytesN<32>) -> bool {
         require_not_paused(&env);
         Self::require_initialized(&env);
+        Self::require_funding_not_paused(&env);
         // `stop_on_capacity = false`: a single-invoice call always panics on a
         // capacity shortfall, matching the long-standing behavior.
         Self::fund_one(env, invoice_id, false)
@@ -1760,6 +1846,8 @@ impl PoolContract {
     /// None — funding is permissionless, exactly like [`Self::fund_invoice`].
     ///
     /// # Panics
+    /// * `FundingPaused` if the admin paused new funding with
+    ///   [`Self::pause_funding`] (issue #1287); nothing is funded.
     /// * `PoolError::BatchSizeExceeded` if `invoice_ids.len() > MAX_BATCH_SIZE`.
     /// * `PoolError::NotInitialized` if the pool is not initialized.
     /// * Any eligibility error [`Self::fund_invoice`] documents, for the first
@@ -1777,6 +1865,7 @@ impl PoolContract {
     pub fn batch_fund_invoice(env: Env, invoice_ids: Vec<BytesN<32>>) -> Vec<BytesN<32>> {
         require_not_paused(&env);
         Self::require_initialized(&env);
+        Self::require_funding_not_paused(&env);
         if invoice_ids.len() > MAX_BATCH_SIZE {
             panic_with_error!(&env, PoolError::BatchSizeExceeded);
         }
@@ -2659,7 +2748,7 @@ impl PoolContract {
     /// ```
     pub fn get_max_fundable_amount(env: Env) -> u128 {
         Self::require_initialized(&env);
-        if is_paused(&env) {
+        if is_paused(&env) || Self::funding_paused(&env) {
             return 0;
         }
         let totals = Self::totals(&env);
@@ -2704,7 +2793,12 @@ impl PoolContract {
             Self::utilization_bps_or_panic(&env, totals.funded, totals.deposits);
         let available_liquidity = totals.deposits - totals.funded;
         let paused = is_paused(&env);
-        let max_fundable_amount = if paused { 0 } else { max_fundable_amount };
+        let funding_paused = Self::funding_paused(&env);
+        let max_fundable_amount = if paused || funding_paused {
+            0
+        } else {
+            max_fundable_amount
+        };
 
         let invoice_contract = Self::invoice_contract(&env)
             .unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
@@ -2719,6 +2813,9 @@ impl PoolContract {
         let mut rejection_reasons = Vec::new(&env);
         if paused {
             rejection_reasons.push_back(FundingRejectionReason::ContractPaused);
+        }
+        if funding_paused {
+            rejection_reasons.push_back(FundingRejectionReason::FundingPaused);
         }
         if env
             .storage()

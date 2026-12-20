@@ -369,6 +369,9 @@ batch_fund_invoice(invoice_ids) → Vec<invoice_id>  ← permissionless, max 50 
 receive_repayment(invoice_id, amount) → bool  ← invoice_contract only
 receive_repayment_with_refund(invoice_id, amount, refund, buyer) → bool ← invoice_contract only
 handle_default(invoice_id) → bool
+pause_funding() → ()                       ← admin only, stops fund_invoice / batch_fund_invoice only (#1287)
+unpause_funding() → ()                     ← admin only
+is_funding_paused() → bool
 set_protocol_fee(fee_bps, treasury) → bool   ← admin only
 get_protocol_fee_bps() → u32
 get_treasury() → Address
@@ -390,6 +393,17 @@ decimals() → u32                     ← per-instance, set at initialize
 name() → String                      ← set at initialize()
 symbol() → String                    ← set at initialize()
 ```
+
+`pause_funding()` stops new advances during an incident without freezing the
+pool (#1287). While it is in effect `fund_invoice` and `batch_fund_invoice`
+panic with `FundingPaused` (#36), `get_max_fundable_amount` returns `0` and
+`get_funding_eligibility` lists `FundingRejectionReason::FundingPaused`.
+Repayment (`receive_repayment`, `receive_repayment_with_refund`), default
+resolution (`handle_default`), LP `deposit` and `withdraw` keep working under
+their existing rules. `unpause_funding()` lifts it and is not blocked by the
+full `pause()`. Both are admin-only and emit `funding_paused` /
+`funding_unpaused`; `is_funding_paused()` reads the flag (`false` for pools
+that never used it).
 
 The funding preflight views are permissionless and read-only. The maximum
 fundable amount uses the same rounded basis-point cap as `fund_invoice`, while
@@ -620,6 +634,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `receive_repayment_with_refund` | `receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128, buyer: Address) -> bool` |
 | Pool | `backfill_funded_invoice_buyer` | `backfill_funded_invoice_buyer(invoice_id: BytesN<32>) -> bool` |
 | Pool | `handle_default` | `handle_default(invoice_id: BytesN<32>) -> bool` |
+| Pool | `pause_funding` | `pause_funding() -> ()` |
+| Pool | `unpause_funding` | `unpause_funding() -> ()` |
+| Pool | `is_funding_paused` | `is_funding_paused() -> bool` |
 | Pool | `balance` | `balance(id: Address) -> i128` |
 | Pool | `total_supply` | `total_supply() -> i128` |
 | Pool | `get_stats` | `get_stats() -> PoolStats` |

@@ -197,6 +197,13 @@ pub enum DataKey {
     /// new funding is allowed (issue #1289). Unset means disabled. Appended
     /// after `MinFundPrincipal` to keep existing discriminants stable.
     MaxLossThresholdBps,
+    /// Admin-controlled pause of new funding only (issue #1287). While `true`,
+    /// `fund_invoice` and `batch_fund_invoice` reject with `FundingPaused`;
+    /// repayment, default resolution, LP deposits and withdrawals are not
+    /// affected. Absent (every pool deployed before #1287) means not paused.
+    /// Appended after `MaxLossThresholdBps` to keep existing discriminants
+    /// stable.
+    FundingPaused,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -308,6 +315,9 @@ pub enum FundingRejectionReason {
     /// threshold (issue #1289).
     MaxLossExceeded,
     Overflow,
+    /// New funding is paused by the admin (`pause_funding`, issue #1287).
+    /// Appended so existing discriminants stay stable.
+    FundingPaused,
 }
 
 /// Read-only snapshot of an invoice's current funding eligibility.
