@@ -345,3 +345,59 @@ pub fn max_invoice_lifetime_set(env: &Env, lifetime: u64) {
     env.events()
         .publish((Symbol::new(env, "max_invoice_lifetime_set"),), lifetime);
 }
+
+/// Emitted when the admin updates the maximum permitted attestation risk score
+/// for `list_for_financing` (issue #1265).
+pub fn max_listing_risk_score_set(env: &Env, max_risk_score: u32) {
+    env.events().publish(
+        (Symbol::new(env, "max_listing_risk_score_set"),),
+        max_risk_score,
+    );
+}
+
+/// Emitted when both issuer and buyer mutually extend an invoice's due date
+/// (issue #1266).
+///
+/// Topics are `(due_date_extended, invoice_id)` and the payload is
+/// `(old_due_date, new_due_date)`.
+pub fn due_date_extended(env: &Env, invoice_id: &BytesN<32>, old_due_date: u64, new_due_date: u64) {
+    env.events().publish(
+        (Symbol::new(env, "due_date_extended"), invoice_id.clone()),
+        (old_due_date, new_due_date),
+    );
+}
+
+/// Emitted when the admin updates the maximum cumulative due-date extension
+/// window (issue #1266).
+pub fn max_due_date_extension_set(env: &Env, max_extension: u64) {
+    env.events().publish(
+        (Symbol::new(env, "max_due_date_extension_set"),),
+        max_extension,
+    );
+}
+
+/// Emitted once after successful full repayment settlement (`repay`, final
+/// `repay_partial`, or `repay_early`) so indexers can reconcile gross payment,
+/// buyer refund, and net pool receipt from one event (issue #1267).
+///
+/// Topics are `(repayment_receipt, invoice_id, funding_asset)` and the payload
+/// is `(amount_paid, refund_to_buyer, net_pool_receipt, ledger_time)`.
+/// Non-final partial installments and failed calls emit nothing.
+pub fn repayment_receipt(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    amount_paid: u128,
+    refund_to_buyer: u128,
+    net_pool_receipt: u128,
+    funding_asset: &Address,
+    ledger_time: u64,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "repayment_receipt"),
+            invoice_id.clone(),
+            funding_asset.clone(),
+        ),
+        (amount_paid, refund_to_buyer, net_pool_receipt, ledger_time),
+    );
+}
