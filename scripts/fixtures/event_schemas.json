@@ -462,6 +462,22 @@
         "(Symbol::new(env,\"donation_reconciled\"),),(donated,total_deposits),"
       ]
     },
+    "funding_paused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"funding_paused\"),admin.clone()),()"
+      ]
+    },
+    "funding_unpaused": {
+      "params": [
+        "admin:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"funding_unpaused\"),admin.clone()),()"
+      ]
+    },
     "invoice_defaulted": {
       "params": [
         "invoice_id:&BytesN<32>",

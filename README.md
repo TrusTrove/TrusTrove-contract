@@ -614,6 +614,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Pool | `pause` | `pause() -> ()` |
 | Pool | `unpause` | `unpause() -> ()` |
+| Pool | `pause_funding` | `pause_funding() -> ()` |
+| Pool | `unpause_funding` | `unpause_funding() -> ()` |
+| Pool | `is_funding_paused` | `is_funding_paused() -> bool` |
 | Pool | `get_fee_bps` | `get_fee_bps() -> u32` |
 | Pool | `get_treasury_address` | `get_treasury_address() -> Address` |
 | Pool | `get_invoice_contract` | `get_invoice_contract() -> Address` |
@@ -634,9 +637,6 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `receive_repayment_with_refund` | `receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128, buyer: Address) -> bool` |
 | Pool | `backfill_funded_invoice_buyer` | `backfill_funded_invoice_buyer(invoice_id: BytesN<32>) -> bool` |
 | Pool | `handle_default` | `handle_default(invoice_id: BytesN<32>) -> bool` |
-| Pool | `pause_funding` | `pause_funding() -> ()` |
-| Pool | `unpause_funding` | `unpause_funding() -> ()` |
-| Pool | `is_funding_paused` | `is_funding_paused() -> bool` |
 | Pool | `balance` | `balance(id: Address) -> i128` |
 | Pool | `total_supply` | `total_supply() -> i128` |
 | Pool | `get_stats` | `get_stats() -> PoolStats` |
@@ -677,7 +677,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 247 public entry points across five deployable contracts.**
+**Total: 250 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
