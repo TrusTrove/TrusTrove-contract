@@ -222,6 +222,67 @@ Emitted when a buyer makes a partial repayment towards an invoice.
 
 ---
 
+### `repayment_receipt`
+
+Emitted once after successful full repayment settlement (`repay`, final `repay_partial`, or `repay_early`) so indexers can reconcile gross payment, buyer refund, and net pool receipt from one event (issue #1267). Non-final partial installments and failed repayment calls emit nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"repayment_receipt"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Funding asset (token contract address) |
+| **Data** | `(u128, u128, u128, u64)` | `(amount_paid, refund_to_buyer, net_pool_receipt, ledger_time)` |
+
+Accounting invariant: `amount_paid == refund_to_buyer + net_pool_receipt`.
+
+**Emitted by:** `repay_partial()` (settlement branch), `repay()`, and `repay_early()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `due_date_extended`
+
+Emitted when both the invoice issuer and buyer mutually authorize extending an invoice's due date before repayment or default (issue #1266). Face value and other financing terms are unchanged.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"due_date_extended"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `(u64, u64)` | `(old_due_date, new_due_date)` in Unix seconds |
+
+**Emitted by:** `extend_due_date()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `max_due_date_extension_set`
+
+Emitted when the admin updates the maximum cumulative due-date extension window permitted by `extend_due_date()` (issue #1266).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_due_date_extension_set"` |
+| **Data** | `u64` | New maximum cumulative extension window in seconds (`1..=31_536_000`) |
+
+**Emitted by:** `set_max_due_date_extension()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `max_listing_risk_score_set`
+
+Emitted when the admin updates the maximum permitted attestation risk score for `list_for_financing()` (issue #1265).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_listing_risk_score_set"` |
+| **Data** | `u32` | New maximum permitted risk score in basis points (`0..=10_000`) |
+
+**Emitted by:** `set_max_listing_risk_score()` in `contracts/invoice/src/lib.rs`
+
+---
+
 
 ### `invoice_defaulted`
 

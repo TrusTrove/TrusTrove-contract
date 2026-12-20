@@ -37,31 +37,65 @@ impl MockRegistry {
     pub fn is_verified(env: Env, address: Address) -> bool {
         env.storage()
             .persistent()
-            .get::<_, bool>(&DataKey(address))
+            .get::<_, bool>(&MockRegistryKey::Verified(address))
             .unwrap_or(false)
     }
 
+    pub fn get_role(env: Env, address: Address) -> crate::RegistryRole {
+        env.storage()
+            .persistent()
+            .get::<_, crate::RegistryRole>(&MockRegistryKey::Role(address))
+            .expect("address not registered in MockRegistry")
+    }
+
+    pub fn register_issuer(env: Env, address: Address) {
+        let verified_key = MockRegistryKey::Verified(address.clone());
+        let role_key = MockRegistryKey::Role(address);
+        env.storage().persistent().set(&verified_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage()
+            .persistent()
+            .set(&role_key, &crate::RegistryRole::Issuer);
+        env.storage()
+            .persistent()
+            .extend_ttl(&role_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    pub fn register_buyer(env: Env, address: Address) {
+        let verified_key = MockRegistryKey::Verified(address.clone());
+        let role_key = MockRegistryKey::Role(address);
+        env.storage().persistent().set(&verified_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage()
+            .persistent()
+            .set(&role_key, &crate::RegistryRole::Buyer);
+        env.storage()
+            .persistent()
+            .extend_ttl(&role_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
     pub fn register(env: Env, address: Address) {
-        env.storage()
-            .persistent()
-            .set(&DataKey(address.clone()), &true);
-        env.storage()
-            .persistent()
-            .extend_ttl(&DataKey(address), TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::register_issuer(env, address);
     }
 
     pub fn revoke(env: Env, address: Address) {
+        let verified_key = MockRegistryKey::Verified(address);
+        env.storage().persistent().set(&verified_key, &false);
         env.storage()
             .persistent()
-            .set(&DataKey(address.clone()), &false);
-        env.storage()
-            .persistent()
-            .extend_ttl(&DataKey(address), TTL_THRESHOLD, TTL_EXTEND_TO);
+            .extend_ttl(&verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 }
 
 #[contracttype]
-pub struct DataKey(Address);
+pub enum MockRegistryKey {
+    Verified(Address),
+    Role(Address),
+}
 
 // --------------- Mock Registry that Fails (Issue #939) ---------------
 //
@@ -182,8 +216,8 @@ fn setup() -> Setup {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
@@ -230,8 +264,8 @@ fn setup_with_admin() -> SetupWithAdmin {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
@@ -1128,8 +1162,8 @@ fn test_attestation_signed_for_one_deployment_rejected_by_another() {
     let registry_client = MockRegistryClient::new(&env, &registry_id);
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
     let usdc = env.register(MockToken, ());
 
     // Deployment A.
@@ -2469,7 +2503,7 @@ fn test_create_fails_unverified_issuer() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&buyer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
@@ -2494,7 +2528,7 @@ fn test_create_fails_unverified_buyer() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
+    registry_client.register_issuer(&issuer);
 
     let admin = Address::generate(&env);
     let contract_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
@@ -3191,13 +3225,13 @@ fn test_get_buyer_invoice_ids_pages_in_creation_order() {
     env.cost_estimate().budget().reset_unlimited();
     let issuer2 = Address::generate(&env);
     let other_buyer = Address::generate(&env);
-    registry.register(&issuer2);
-    registry.register(&other_buyer);
+    registry.register_issuer(&issuer2);
+    registry.register_buyer(&other_buyer);
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
 
     // `buyer` receives invoices from two issuers. Interleaved with them are
-    // invoices for another buyer and invoices where `buyer` is the *issuer*,
-    // none of which may appear in `buyer`'s ID view.
+    // invoices for another buyer from both issuers, none of which may appear
+    // in `buyer`'s ID view.
     let mut expected = Vec::new(&env);
     let mut excluded = Vec::new(&env);
     for i in 0..7u32 {
@@ -3220,8 +3254,8 @@ fn test_get_buyer_invoice_ids_pages_in_creation_order() {
                 &None,
             ));
             excluded.push_back(client.create(
-                &buyer,
                 &issuer2,
+                &other_buyer,
                 &DEFAULT_FACE_VALUE,
                 &due_date,
                 &usdc,
@@ -3465,9 +3499,9 @@ fn test_get_invoice_count_by_issuer_matches_get_by_issuer() {
     let issuer2 = Address::generate(&env);
     let issuer3 = Address::generate(&env);
     let buyer2 = Address::generate(&env);
-    registry.register(&issuer2);
-    registry.register(&issuer3);
-    registry.register(&buyer2);
+    registry.register_issuer(&issuer2);
+    registry.register_issuer(&issuer3);
+    registry.register_buyer(&buyer2);
 
     // issuer -> buyer: 2 invoices, issuer -> buyer2: 1 invoice
     client.create(
@@ -3526,9 +3560,9 @@ fn test_get_invoice_count_by_buyer_matches_get_by_buyer() {
     let issuer2 = Address::generate(&env);
     let buyer2 = Address::generate(&env);
     let buyer3 = Address::generate(&env);
-    registry.register(&issuer2);
-    registry.register(&buyer2);
-    registry.register(&buyer3);
+    registry.register_issuer(&issuer2);
+    registry.register_buyer(&buyer2);
+    registry.register_buyer(&buyer3);
 
     // issuer -> buyer: 2 invoices, issuer -> buyer2: 1 invoice
     client.create(
@@ -4035,7 +4069,7 @@ fn test_confirm_delivery_wrong_party_panics() {
     let (env, client, issuer, _buyer, registry, usdc) = setup();
     let stranger = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry.register(&buyer);
+    registry.register_buyer(&buyer);
 
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let invoice_id = client.create(
@@ -4272,8 +4306,8 @@ fn test_trigger_default_stranger_panics() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = Address::generate(&env);
@@ -5248,8 +5282,8 @@ fn test_mark_shipped_stranger_panics() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = Address::generate(&env);
@@ -5357,8 +5391,8 @@ fn test_expire_listing_stranger_panics() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = Address::generate(&env);
@@ -5482,7 +5516,7 @@ fn test_invoice_ids_unique_for_different_buyers() {
 
     // Create second invoice with different buyer
     let buyer2 = Address::generate(&env);
-    registry.register(&buyer2);
+    registry.register_buyer(&buyer2);
     let invoice_id_2 = client.create(&issuer, &buyer2, &face_value, &due_date, &usdc, &None);
 
     // Different buyers should produce different IDs even with same other parameters
@@ -5675,8 +5709,8 @@ fn test_repay_fails_no_auth() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = Address::generate(&env);
@@ -6829,8 +6863,8 @@ fn test_create_fails_missing_counter() {
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
@@ -8092,8 +8126,8 @@ fn setup_no_mock_auth() -> (
 
     let issuer = Address::generate(&env);
     let buyer = Address::generate(&env);
-    registry_client.register(&issuer);
-    registry_client.register(&buyer);
+    registry_client.register_issuer(&issuer);
+    registry_client.register_buyer(&buyer);
 
     let admin = Address::generate(&env);
     let contract_id = Address::generate(&env);
@@ -11704,4 +11738,788 @@ fn test_create_with_memo_requires_issuer_auth_and_persists_nothing_when_rejected
         Some(0)
     );
     assert_eq!(env.events().all().len(), 0);
+}
+
+// ============== ISSUE #1264: ROLE-CORRECT REGISTRY VERIFICATION ==============
+
+fn setup_with_real_registry() -> (
+    Env,
+    InvoiceContractClient<'static>,
+    trusttrove_registry::RegistryContractClient<'static>,
+    Address,
+    Address,
+) {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let registry_id = env.register(trusttrove_registry::RegistryContract, (admin.clone(),));
+    let registry = trusttrove_registry::RegistryContractClient::new(&env, &registry_id);
+
+    let invoice_id = env.register(InvoiceContract, (admin.clone(), registry_id));
+    let invoice = InvoiceContractClient::new(&env, &invoice_id);
+
+    let usdc = env.register(MockToken, ());
+    invoice.add_supported_asset(&usdc);
+
+    (env, invoice, registry, admin, usdc)
+}
+
+#[test]
+fn test_create_with_real_registry_accepts_verified_issuer_and_buyer() {
+    let (env, client, registry, admin, usdc) = setup_with_real_registry();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let empty_meta = soroban_sdk::Map::new(&env);
+
+    registry.register_issuer(&issuer, &empty_meta);
+    registry.register_buyer(&buyer, &empty_meta);
+    registry.verify_profile(&admin, &issuer, &true);
+    registry.verify_profile(&admin, &buyer, &true);
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    let stored = client.get(&invoice_id);
+    assert_eq!(stored.issuer, issuer);
+    assert_eq!(stored.buyer, buyer);
+    assert_eq!(stored.status, InvoiceStatus::Created);
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 1);
+    assert_eq!(client.get_invoice_count_by_buyer(&buyer), 1);
+}
+
+#[test]
+fn test_create_with_real_registry_rejects_swapped_and_same_role_pairings_without_mutation() {
+    let (env, client, registry, admin, usdc) = setup_with_real_registry();
+    let issuer1 = Address::generate(&env);
+    let issuer2 = Address::generate(&env);
+    let buyer1 = Address::generate(&env);
+    let buyer2 = Address::generate(&env);
+    let empty_meta = soroban_sdk::Map::new(&env);
+
+    registry.register_issuer(&issuer1, &empty_meta);
+    registry.register_issuer(&issuer2, &empty_meta);
+    registry.register_buyer(&buyer1, &empty_meta);
+    registry.register_buyer(&buyer2, &empty_meta);
+    for addr in [&issuer1, &issuer2, &buyer1, &buyer2] {
+        registry.verify_profile(&admin, addr, &true);
+    }
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
+    // 1. Swapped roles: verified buyer passed as issuer, verified issuer as buyer.
+    let err = client
+        .try_create(
+            &buyer1,
+            &issuer1,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidPartyRole.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    // 2. Issuer + Issuer pairing.
+    let err = client
+        .try_create(
+            &issuer1,
+            &issuer2,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidPartyRole.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    // 3. Buyer + Buyer pairing.
+    let err = client
+        .try_create(
+            &buyer1,
+            &buyer2,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidPartyRole.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    // 4. batch_create also rejects invalid role pairings atomically.
+    let entries = vec![
+        &env,
+        (buyer1.clone(), DEFAULT_FACE_VALUE, due_date, usdc.clone()),
+        (issuer2.clone(), DEFAULT_FACE_VALUE, due_date, usdc.clone()),
+    ];
+    let err = client
+        .try_batch_create(&issuer1, &entries)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidPartyRole.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    // Rejected calls must leave counter, status counts, and indexes untouched.
+    let counter: u64 = env.as_contract(&client.address, || {
+        env.storage()
+            .instance()
+            .get(&crate::DataKey::Counter)
+            .unwrap()
+    });
+    assert_eq!(counter, 0);
+    assert_eq!(
+        client.get_counts().get(String::from_str(&env, "Created")),
+        Some(0)
+    );
+    for addr in [&issuer1, &issuer2, &buyer1, &buyer2] {
+        assert_eq!(client.get_invoice_count_by_issuer(addr), 0);
+        assert_eq!(client.get_invoice_count_by_buyer(addr), 0);
+    }
+}
+
+#[test]
+fn test_create_role_check_requires_issuer_auth_and_preserves_unverified_errors() {
+    let (env, client, registry, admin, usdc) = setup_with_real_registry();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let empty_meta = soroban_sdk::Map::new(&env);
+
+    registry.register_issuer(&issuer, &empty_meta);
+    registry.register_buyer(&buyer, &empty_meta);
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
+    // Unverified issuer still reports IssuerNotVerified before role check.
+    let err = client
+        .try_create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::IssuerNotVerified.into());
+
+    registry.verify_profile(&admin, &issuer, &true);
+    let err = client
+        .try_create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::BuyerNotVerified.into());
+
+    registry.verify_profile(&admin, &buyer, &true);
+    // Missing issuer authorization must fail without mutating storage or emitting events.
+    env.set_auths(&[]);
+    assert!(client
+        .try_create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .is_err());
+    assert_eq!(env.events().all().len(), 0);
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 0);
+    assert_eq!(client.get_invoice_count_by_buyer(&buyer), 0);
+}
+
+// ============== ISSUE #1265: LISTING RISK SCORE CAP POLICY ==============
+
+fn attest_with_risk_score(
+    env: &Env,
+    client: &InvoiceContractClient,
+    invoice_id: &BytesN<32>,
+    risk_score: u32,
+) {
+    let agent_id = Symbol::new(env, "test_agent");
+    let registry_id = env.register(MockAgentRegistry, ());
+    let registry_client = MockAgentRegistryClient::new(env, &registry_id);
+    registry_client.register_agent(
+        &agent_id,
+        &crate::Agent {
+            active: true,
+            pubkey: test_agent_pubkey(env),
+        },
+    );
+    client.set_agent_registry_contract(&registry_id);
+
+    let payload = crate::AttestationPayload {
+        domain_separator: BytesN::from_array(env, &crate::ATTESTATION_DOMAIN_SEPARATOR),
+        invoice_id: invoice_id.clone(),
+        contract_address: client.address.clone(),
+        network_id: env.ledger().network_id(),
+        risk_score,
+        evidence_hash: BytesN::from_array(env, &[9u8; 32]),
+        agent_id,
+        nonce: 1,
+        valid_until: u64::MAX,
+    };
+    let payload_bytes = payload.to_xdr(env);
+    let digest = env.crypto().keccak256(&payload_bytes).to_array();
+    let (sig, recid) = test_agent_signing_key()
+        .sign_prehash_recoverable(&digest)
+        .unwrap();
+    let mut sig_bytes = [0u8; 65];
+    sig_bytes[..64].copy_from_slice(&sig.to_bytes());
+    sig_bytes[64] = recid.to_byte();
+    let signature = BytesN::from_array(env, &sig_bytes);
+
+    client.submit_attestation(invoice_id, &payload_bytes, &signature);
+}
+
+#[test]
+fn test_max_listing_risk_score_defaults_to_10000_and_enforces_boundary() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    assert_eq!(
+        client.get_max_listing_risk_score(),
+        crate::DEFAULT_MAX_LISTING_RISK_SCORE
+    );
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
+    // Default cap (10_000) allows a max-score attestation to be listed.
+    let inv_default = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest_with_risk_score(&env, &client, &inv_default, 10_000);
+    assert!(client.list_for_financing(&inv_default, &DEFAULT_DISCOUNT_BPS));
+    assert_eq!(client.get(&inv_default).status, InvoiceStatus::Listed);
+
+    // Lower cap to 4_000 bps and confirm event + getter.
+    client.set_max_listing_risk_score(&4_000);
+    let contract_id = client.address.clone();
+    let events = env.events().all();
+    let (ev_contract, topics, data) = events.last().expect("expected policy event");
+    assert_eq!(ev_contract, contract_id);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "max_listing_risk_score_set"),).into_val(&env)
+    );
+    let emitted_cap: u32 = u32::try_from_val(&env, &data).unwrap();
+    assert_eq!(emitted_cap, 4_000);
+    assert_eq!(client.get_max_listing_risk_score(), 4_000);
+
+    // Already-listed invoice stays Listed even after lowering the cap.
+    assert_eq!(client.get(&inv_default).status, InvoiceStatus::Listed);
+
+    // Score == cap (4_000) succeeds.
+    let inv_at_cap = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest_with_risk_score(&env, &client, &inv_at_cap, 4_000);
+    assert!(client.list_for_financing(&inv_at_cap, &DEFAULT_DISCOUNT_BPS));
+    assert_eq!(client.get(&inv_at_cap).status, InvoiceStatus::Listed);
+
+    // Score == cap + 1 (4_001) fails with RiskScoreTooHigh before status changes.
+    let inv_over_cap = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest_with_risk_score(&env, &client, &inv_over_cap, 4_001);
+
+    let created_before = client.get_counts().get(String::from_str(&env, "Created"));
+    let listed_before = client.get_counts().get(String::from_str(&env, "Listed"));
+
+    let err = client
+        .try_list_for_financing(&inv_over_cap, &DEFAULT_DISCOUNT_BPS)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::RiskScoreTooHigh.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    let unchanged = client.get(&inv_over_cap);
+    assert_eq!(unchanged.status, InvoiceStatus::Created);
+    assert_eq!(unchanged.listed_at, None);
+    assert_eq!(unchanged.discount_bps, 0);
+    assert_eq!(
+        client.get_counts().get(String::from_str(&env, "Created")),
+        created_before
+    );
+    assert_eq!(
+        client.get_counts().get(String::from_str(&env, "Listed")),
+        listed_before
+    );
+
+    // batch_list_for_financing enforces the same cap per entry.
+    let inv_batch_ok = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest_with_risk_score(&env, &client, &inv_batch_ok, 3_500);
+    let failed = client.batch_list_for_financing(&vec![
+        &env,
+        (inv_over_cap.clone(), DEFAULT_DISCOUNT_BPS),
+        (inv_batch_ok.clone(), DEFAULT_DISCOUNT_BPS),
+    ]);
+    assert_eq!(failed, vec![&env, inv_over_cap.clone()]);
+    assert_eq!(client.get(&inv_over_cap).status, InvoiceStatus::Created);
+    assert_eq!(client.get(&inv_batch_ok).status, InvoiceStatus::Listed);
+}
+
+#[test]
+fn test_set_max_listing_risk_score_auth_and_invalid_input_do_not_mutate_storage() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    client.set_max_listing_risk_score(&2_500);
+
+    // Out-of-range (> 10_000) is rejected without mutating stored policy.
+    let err = client
+        .try_set_max_listing_risk_score(&10_001)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidRiskScore.into());
+    assert_eq!(client.get_max_listing_risk_score(), 2_500);
+    assert_eq!(env.events().all().len(), 0);
+
+    // Missing admin auth is rejected without mutating stored policy.
+    env.set_auths(&[]);
+    assert!(client.try_set_max_listing_risk_score(&1_000).is_err());
+    assert_eq!(client.get_max_listing_risk_score(), 2_500);
+    assert_eq!(env.events().all().len(), 0);
+
+    // Zero cap is valid and only admits risk_score == 0.
+    env.mock_all_auths();
+    client.set_max_listing_risk_score(&0);
+    assert_eq!(client.get_max_listing_risk_score(), 0);
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let inv_zero = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest_with_risk_score(&env, &client, &inv_zero, 0);
+    assert!(client.list_for_financing(&inv_zero, &DEFAULT_DISCOUNT_BPS));
+
+    let inv_one = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest_with_risk_score(&env, &client, &inv_one, 1);
+    let err = client
+        .try_list_for_financing(&inv_one, &DEFAULT_DISCOUNT_BPS)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::RiskScoreTooHigh.into());
+    assert_eq!(client.get(&inv_one).status, InvoiceStatus::Created);
+}
+
+// ============== ISSUE #1266: MUTUALLY APPROVED DUE-DATE EXTENSION ==============
+
+#[test]
+fn test_extend_due_date_succeeds_with_mutual_auth_and_preserves_face_value() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    env.ledger().set_timestamp(10_000);
+    assert_eq!(
+        client.get_max_due_date_extension(),
+        crate::DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS
+    );
+
+    let original_due_date = 10_000 + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &original_due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+    client.mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
+    client.mark_shipped(&invoice_id);
+
+    let before = client.get(&invoice_id);
+    let first_new_due = original_due_date + 7 * 86_400;
+
+    // Explicit dual auth: both issuer and buyer authorize the extension call.
+    env.set_auths(&[]);
+    env.mock_auths(&[
+        soroban_sdk::testutils::MockAuth {
+            address: &issuer,
+            invoke: &soroban_sdk::testutils::MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "extend_due_date",
+                args: (invoice_id.clone(), first_new_due).into_val(&env),
+                sub_invokes: &[],
+            },
+        },
+        soroban_sdk::testutils::MockAuth {
+            address: &buyer,
+            invoke: &soroban_sdk::testutils::MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "extend_due_date",
+                args: (invoice_id.clone(), first_new_due).into_val(&env),
+                sub_invokes: &[],
+            },
+        },
+    ]);
+
+    assert!(client.extend_due_date(&invoice_id, &first_new_due));
+
+    // Verify due_date_extended event payload carries (old_due_date, new_due_date)
+    // before issuing subsequent contract reads (SDK >= 22 resets env.events() per call).
+    let events = env.events().all();
+    let (ev_contract, topics, data) = events.last().expect("expected due_date_extended event");
+    assert_eq!(ev_contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "due_date_extended"), invoice_id.clone()).into_val(&env)
+    );
+    let (emitted_old, emitted_new): (u64, u64) = <(u64, u64)>::try_from_val(&env, &data).unwrap();
+    assert_eq!(emitted_old, original_due_date);
+    assert_eq!(emitted_new, first_new_due);
+
+    let after = client.get(&invoice_id);
+    assert_eq!(after.due_date, first_new_due);
+    assert_eq!(after.face_value, before.face_value);
+    assert_eq!(after.discount_bps, before.discount_bps);
+    assert_eq!(after.funded_amount, before.funded_amount);
+    assert_eq!(after.remaining_balance, before.remaining_balance);
+    assert_eq!(after.status, InvoiceStatus::Active);
+
+    // Cumulative extension up to the exact bound succeeds; 1 second beyond fails.
+    env.mock_all_auths();
+    let max_due = original_due_date + crate::DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS;
+    assert!(client.extend_due_date(&invoice_id, &max_due));
+    assert_eq!(client.get_due_date(&invoice_id), max_due);
+
+    let err = client
+        .try_extend_due_date(&invoice_id, &(max_due + 1))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::DueDateExtensionExceeded.into());
+    assert_eq!(client.get_due_date(&invoice_id), max_due);
+    assert_eq!(env.events().all().len(), 0);
+}
+
+#[test]
+fn test_extend_due_date_requires_both_issuer_and_buyer_auth_without_mutation() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let original_due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &original_due_date,
+        &usdc,
+        &None,
+    );
+    let proposed = original_due_date + 3_600;
+
+    // Issuer auth alone is rejected.
+    env.set_auths(&[]);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &issuer,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "extend_due_date",
+            args: (invoice_id.clone(), proposed).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(client.try_extend_due_date(&invoice_id, &proposed).is_err());
+    assert_eq!(client.get_due_date(&invoice_id), original_due_date);
+    assert_eq!(env.events().all().len(), 0);
+
+    // Buyer auth alone is rejected.
+    env.set_auths(&[]);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &buyer,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "extend_due_date",
+            args: (invoice_id.clone(), proposed).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(client.try_extend_due_date(&invoice_id, &proposed).is_err());
+    assert_eq!(client.get_due_date(&invoice_id), original_due_date);
+    assert_eq!(env.events().all().len(), 0);
+}
+
+#[test]
+fn test_extend_due_date_rejects_invalid_dates_terminal_statuses_and_bad_admin_cap() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    env.ledger().set_timestamp(10_000);
+    let original_due_date = 10_000 + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &original_due_date,
+        &usdc,
+        &None,
+    );
+
+    // Admin cap validation: zero and above 365 days fail without mutating storage.
+    let err = client
+        .try_set_max_due_date_extension(&0)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidConfiguration.into());
+    let err = client
+        .try_set_max_due_date_extension(&(crate::MAX_DUE_DATE_EXTENSION_SECONDS + 1))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidConfiguration.into());
+    assert_eq!(
+        client.get_max_due_date_extension(),
+        crate::DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS
+    );
+    assert_eq!(env.events().all().len(), 0);
+
+    // Configure a tighter 10-day extension cap and check rejection at 10 days + 1s.
+    client.set_max_due_date_extension(&(10 * 86_400));
+    assert_eq!(client.get_max_due_date_extension(), 10 * 86_400);
+
+    let err = client
+        .try_extend_due_date(&invoice_id, &(original_due_date + 10 * 86_400 + 1))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::DueDateExtensionExceeded.into());
+    assert_eq!(client.get_due_date(&invoice_id), original_due_date);
+    assert_eq!(env.events().all().len(), 0);
+
+    // Equal or earlier due dates are rejected with InvalidDueDate.
+    for bad_due in [original_due_date, original_due_date - 1] {
+        let err = client
+            .try_extend_due_date(&invoice_id, &bad_due)
+            .unwrap_err()
+            .unwrap();
+        assert_eq!(err, InvoiceError::InvalidDueDate.into());
+        assert_eq!(client.get_due_date(&invoice_id), original_due_date);
+        assert_eq!(env.events().all().len(), 0);
+    }
+
+    // Time boundary: when ledger time has moved past original_due_date,
+    // new_due_date == now is rejected even though new_due_date > original_due_date.
+    env.ledger().set_timestamp(original_due_date + 100);
+    let err = client
+        .try_extend_due_date(&invoice_id, &(original_due_date + 100))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidDueDate.into());
+    assert_eq!(client.get_due_date(&invoice_id), original_due_date);
+
+    // Terminal statuses (Cancelled, Repaid, Defaulted) reject extensions.
+    client.cancel(&invoice_id);
+    let err = client
+        .try_extend_due_date(&invoice_id, &(original_due_date + 200))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidStatusTransition.into());
+    assert_eq!(client.get_due_date(&invoice_id), original_due_date);
+    assert_eq!(env.events().all().len(), 0);
+
+    // Repaid invoice rejects extension.
+    let (env_r, client_r, buyer_r, inv_r, _pool_r, _escrow_r) = setup_confirmed_invoice();
+    let due_r = client_r.get_due_date(&inv_r);
+    let fv_r = client_r.get_face_value(&inv_r);
+    let asset_r = client_r.get(&inv_r).funding_asset;
+    mint_tokens(&env_r, &asset_r, &buyer_r, fv_r as i128);
+    client_r.repay(&inv_r);
+    let err = client_r
+        .try_extend_due_date(&inv_r, &(due_r + 1_000))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidStatusTransition.into());
+    assert_eq!(client_r.get_due_date(&inv_r), due_r);
+    assert_eq!(env_r.events().all().len(), 0);
+
+    // Defaulted invoice rejects extension.
+    let (env_d, client_d, _buyer_d, inv_d, _pool_d, _escrow_d) = setup_confirmed_invoice();
+    let due_d = client_d.get_due_date(&inv_d);
+    env_d
+        .ledger()
+        .set_timestamp(due_d + DEFAULT_GRACE_SECONDS + 1);
+    client_d.trigger_default(&inv_d);
+    let err = client_d
+        .try_extend_due_date(&inv_d, &(due_d + DEFAULT_GRACE_SECONDS + 10_000))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidStatusTransition.into());
+    assert_eq!(client_d.get_due_date(&inv_d), due_d);
+    assert_eq!(env_d.events().all().len(), 0);
+}
+
+// ============== ISSUE #1267: REPAYMENT RECEIPT EVENT ==============
+
+fn receipt_events(
+    env: &Env,
+    contract: &Address,
+    invoice_id: &BytesN<32>,
+) -> Vec<(Address, u128, u128, u128, u64)> {
+    let mut found = Vec::new(env);
+    for (emitted_contract, topics, data) in env.events().all().iter() {
+        if &emitted_contract != contract || topics.len() != 3 {
+            continue;
+        }
+        let Ok(name) = Symbol::try_from_val(env, &topics.get(0).unwrap()) else {
+            continue;
+        };
+        if name != Symbol::new(env, "repayment_receipt") {
+            continue;
+        }
+        let Ok(ev_id) = BytesN::<32>::try_from_val(env, &topics.get(1).unwrap()) else {
+            continue;
+        };
+        if &ev_id != invoice_id {
+            continue;
+        }
+        let asset = Address::try_from_val(env, &topics.get(2).unwrap()).unwrap();
+        let (paid, refund, net, time): (u128, u128, u128, u64) =
+            <(u128, u128, u128, u64)>::try_from_val(env, &data).unwrap();
+        found.push_back((asset, paid, refund, net, time));
+    }
+    found
+}
+
+#[test]
+fn test_repayment_receipt_emitted_on_repay_early_with_refund_and_net_pool_receipt() {
+    let (env, client, buyer, invoice_id, _pool, _escrow) = setup_confirmed_invoice();
+    let inv = client.get(&invoice_id);
+    let funded_at = inv.funded_at.unwrap();
+    let midpoint = funded_at + (inv.due_date - funded_at) / 2;
+    env.ledger().set_timestamp(midpoint);
+
+    mint_tokens(&env, &inv.funding_asset, &buyer, inv.face_value as i128);
+    assert!(client.repay_early(&invoice_id));
+
+    let receipts = receipt_events(&env, &client.address, &invoice_id);
+    assert_eq!(receipts.len(), 1);
+    let (asset, amount_paid, refund, net_pool_receipt, ledger_time) = receipts.get(0).unwrap();
+    assert_eq!(asset, inv.funding_asset);
+    assert_eq!(amount_paid, inv.face_value);
+    assert!(refund > 0, "early repayment should carry a positive refund");
+    assert_eq!(net_pool_receipt, inv.face_value - refund);
+    assert_eq!(refund + net_pool_receipt, amount_paid);
+    assert_eq!(ledger_time, midpoint);
+}
+
+#[test]
+fn test_repayment_receipt_emitted_once_on_final_partial_settlement_and_at_maturity() {
+    let (env, client, buyer, invoice_id, _pool, _escrow) = setup_confirmed_invoice();
+    let inv = client.get(&invoice_id);
+    let half = inv.face_value / 2;
+    let remainder = inv.face_value - half;
+    mint_tokens(&env, &inv.funding_asset, &buyer, inv.face_value as i128);
+
+    // First partial installment does not settle and must not emit repayment_receipt.
+    assert!(client.repay_partial(&invoice_id, &half));
+    assert_eq!(receipt_events(&env, &client.address, &invoice_id).len(), 0);
+
+    // Final installment at maturity settles with zero refund and full net pool receipt.
+    env.ledger().set_timestamp(inv.due_date);
+    assert!(client.repay_partial(&invoice_id, &remainder));
+
+    let receipts = receipt_events(&env, &client.address, &invoice_id);
+    assert_eq!(receipts.len(), 1);
+    let (asset, amount_paid, refund, net_pool_receipt, ledger_time) = receipts.get(0).unwrap();
+    assert_eq!(asset, inv.funding_asset);
+    assert_eq!(amount_paid, inv.face_value);
+    assert_eq!(refund, 0);
+    assert_eq!(net_pool_receipt, inv.face_value);
+    assert_eq!(ledger_time, inv.due_date);
+}
+
+#[test]
+fn test_repayment_receipt_not_emitted_on_failed_repay_and_no_balance_or_storage_mutation() {
+    let (env, client, buyer, invoice_id, pool, escrow) = setup_confirmed_invoice();
+    let inv = client.get(&invoice_id);
+    let token_client = MockTokenClient::new(&env, &inv.funding_asset);
+    mint_tokens(&env, &inv.funding_asset, &buyer, inv.face_value as i128);
+
+    let buyer_bal_before = token_client.balance(&buyer);
+    let escrow_bal_before = token_client.balance(&escrow);
+    let pool_bal_before = token_client.balance(&pool);
+
+    // 1. Time-boundary failure: repay_early at due_date fails with InvalidStatusTransition.
+    env.ledger().set_timestamp(inv.due_date);
+    let err = client.try_repay_early(&invoice_id).unwrap_err().unwrap();
+    assert_eq!(err, InvoiceError::InvalidStatusTransition.into());
+    assert_eq!(env.events().all().len(), 0);
+    assert_eq!(receipt_events(&env, &client.address, &invoice_id).len(), 0);
+
+    // 2. Invalid input: repay_partial with zero or over-balance fails.
+    let err = client
+        .try_repay_partial(&invoice_id, &0)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::InvalidAmount.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    let err = client
+        .try_repay_partial(&invoice_id, &(inv.face_value + 1))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, InvoiceError::RepaymentExceedsBalance.into());
+    assert_eq!(env.events().all().len(), 0);
+
+    // 3. Authorization failure: repay without buyer auth fails.
+    env.set_auths(&[]);
+    assert!(client.try_repay(&invoice_id).is_err());
+    assert_eq!(env.events().all().len(), 0);
+    assert_eq!(receipt_events(&env, &client.address, &invoice_id).len(), 0);
+
+    // Balances and invoice storage must be completely unchanged.
+    assert_eq!(token_client.balance(&buyer), buyer_bal_before);
+    assert_eq!(token_client.balance(&escrow), escrow_bal_before);
+    assert_eq!(token_client.balance(&pool), pool_bal_before);
+
+    let unchanged = client.get(&invoice_id);
+    assert_eq!(unchanged.status, InvoiceStatus::Confirmed);
+    assert_eq!(unchanged.repaid_amount, 0);
+    assert_eq!(unchanged.remaining_balance, inv.face_value);
+    assert_eq!(unchanged.repaid_at, None);
 }

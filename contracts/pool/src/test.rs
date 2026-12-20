@@ -58,31 +58,65 @@ impl MockRegistry {
     pub fn is_verified(env: Env, address: Address) -> bool {
         env.storage()
             .persistent()
-            .get::<_, bool>(&RegKey(address))
+            .get::<_, bool>(&RegKey::Verified(address))
             .unwrap_or(false)
     }
 
+    pub fn get_role(env: Env, address: Address) -> trusttrove_invoice::RegistryRole {
+        env.storage()
+            .persistent()
+            .get::<_, trusttrove_invoice::RegistryRole>(&RegKey::Role(address))
+            .expect("address not registered in MockRegistry")
+    }
+
+    pub fn register_issuer(env: Env, address: Address) {
+        let verified_key = RegKey::Verified(address.clone());
+        let role_key = RegKey::Role(address);
+        env.storage().persistent().set(&verified_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage()
+            .persistent()
+            .set(&role_key, &trusttrove_invoice::RegistryRole::Issuer);
+        env.storage()
+            .persistent()
+            .extend_ttl(&role_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    pub fn register_buyer(env: Env, address: Address) {
+        let verified_key = RegKey::Verified(address.clone());
+        let role_key = RegKey::Role(address);
+        env.storage().persistent().set(&verified_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage()
+            .persistent()
+            .set(&role_key, &trusttrove_invoice::RegistryRole::Buyer);
+        env.storage()
+            .persistent()
+            .extend_ttl(&role_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
     pub fn register(env: Env, address: Address) {
-        env.storage()
-            .persistent()
-            .set(&RegKey(address.clone()), &true);
-        env.storage()
-            .persistent()
-            .extend_ttl(&RegKey(address), TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::register_issuer(env, address);
     }
 
     pub fn revoke(env: Env, address: Address) {
+        let verified_key = RegKey::Verified(address);
+        env.storage().persistent().set(&verified_key, &false);
         env.storage()
             .persistent()
-            .set(&RegKey(address.clone()), &false);
-        env.storage()
-            .persistent()
-            .extend_ttl(&RegKey(address), TTL_THRESHOLD, TTL_EXTEND_TO);
+            .extend_ttl(&verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 }
 
 #[contracttype]
-pub struct RegKey(Address);
+pub enum RegKey {
+    Verified(Address),
+    Role(Address),
+}
 
 // --------------- Mock Agent Registry (Underwrite) ---------------
 //
@@ -472,8 +506,8 @@ fn setup() -> TestEnv {
 
     let registry_id = env.register(MockRegistry, ());
     let registry = MockRegistryClient::new(&env, &registry_id);
-    registry.register(&issuer);
-    registry.register(&buyer);
+    registry.register_issuer(&issuer);
+    registry.register_buyer(&buyer);
 
     let usdc_id = env.register(MockToken, ());
     let xlm_id = env.register(MockToken, ());

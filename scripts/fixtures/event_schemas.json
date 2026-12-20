@@ -265,6 +265,16 @@
         "(Symbol::new(env,\"delivery_evidence_recorded\"),invoice_id.clone(),actor.clone(),),evidence_hash.clone(),"
       ]
     },
+    "due_date_extended": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "old_due_date:u64",
+        "new_due_date:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"due_date_extended\"),invoice_id.clone()),(old_due_date,new_due_date),"
+      ]
+    },
     "escrow_contract_updated": {
       "params": [
         "old:&Address",
@@ -364,12 +374,28 @@
         "(Symbol::new(env,\"invoice_status_changed\"),invoice_id.clone(),),(from,to,revision),"
       ]
     },
+    "max_due_date_extension_set": {
+      "params": [
+        "max_extension:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_due_date_extension_set\"),),max_extension,"
+      ]
+    },
     "max_invoice_lifetime_set": {
       "params": [
         "lifetime:u64"
       ],
       "publish": [
         "(Symbol::new(env,\"max_invoice_lifetime_set\"),),lifetime"
+      ]
+    },
+    "max_listing_risk_score_set": {
+      "params": [
+        "max_risk_score:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_listing_risk_score_set\"),),max_risk_score,"
       ]
     },
     "ownership_transferred": {
@@ -406,6 +432,19 @@
       ],
       "publish": [
         "(Symbol::new(env,\"pool_contract_updated\"),old.clone(),new.clone(),),(),"
+      ]
+    },
+    "repayment_receipt": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "amount_paid:u128",
+        "refund_to_buyer:u128",
+        "net_pool_receipt:u128",
+        "funding_asset:&Address",
+        "ledger_time:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"repayment_receipt\"),invoice_id.clone(),funding_asset.clone(),),(amount_paid,refund_to_buyer,net_pool_receipt,ledger_time),"
       ]
     },
     "supported_asset_added": {
