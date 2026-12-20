@@ -1514,6 +1514,200 @@ fn test_list_for_financing_without_attestation() {
     client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
 }
 
+// ---------------------------------------------------------------------------
+// update_listing_terms (#1144)
+// ---------------------------------------------------------------------------
+
+fn listed_for_repricing(
+    env: &Env,
+    client: &InvoiceContractClient,
+    issuer: &Address,
+    buyer: &Address,
+    usdc: &Address,
+) -> BytesN<32> {
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc, &None);
+    attest(env, client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    invoice_id
+}
+
+#[test]
+fn test_update_listing_terms_changes_the_discount_and_emits_old_and_new() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_for_repricing(&env, &client, &issuer, &buyer, &usdc);
+    let listed_at = client.get(&invoice_id).listed_at;
+    let revision = client.get_status_revision(&invoice_id);
+    env.ledger().with_mut(|l| l.timestamp += 60);
+
+    assert!(client.update_listing_terms(&invoice_id, &350));
+    let events = env.events().all();
+
+    let invoice = client.get(&invoice_id);
+    assert_eq!(invoice.status, InvoiceStatus::Listed);
+    assert_eq!(invoice.discount_bps, 350);
+    assert_eq!(client.get_discount_bps(&invoice_id), 350);
+    // Repricing never restarts the listing-expiry clock or the lifecycle.
+    assert_eq!(invoice.listed_at, listed_at);
+    assert_eq!(client.get_status_revision(&invoice_id), revision);
+    assert!(client.has_status_membership(&InvoiceStatus::Listed, &invoice_id));
+
+    let (event_contract, topics, data) = events.last().expect("expected a terms event");
+    assert_eq!(event_contract, client.address);
+    assert_eq!(
+        topics,
+        (
+            Symbol::new(&env, "listing_terms_updated"),
+            invoice_id.clone()
+        )
+            .into_val(&env)
+    );
+    assert_eq!(
+        <(u32, u32)>::try_from_val(&env, &data).unwrap(),
+        (DEFAULT_DISCOUNT_BPS, 350)
+    );
+}
+
+#[test]
+fn test_update_listing_terms_accepts_the_range_bounds() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_for_repricing(&env, &client, &issuer, &buyer, &usdc);
+
+    assert!(client.update_listing_terms(&invoice_id, &1));
+    assert_eq!(client.get(&invoice_id).discount_bps, 1);
+    assert!(client.update_listing_terms(&invoice_id, &5000));
+    assert_eq!(client.get(&invoice_id).discount_bps, 5000);
+}
+
+#[test]
+fn test_update_listing_terms_with_the_same_discount_is_a_no_op() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_for_repricing(&env, &client, &issuer, &buyer, &usdc);
+    assert!(!client.update_listing_terms(&invoice_id, &DEFAULT_DISCOUNT_BPS));
+
+    assert_eq!(client.get(&invoice_id).discount_bps, DEFAULT_DISCOUNT_BPS);
+    let terms_events = env
+        .events()
+        .all()
+        .iter()
+        .filter(|(_, topics, _)| {
+            *topics
+                == (
+                    Symbol::new(&env, "listing_terms_updated"),
+                    invoice_id.clone(),
+                )
+                    .into_val(&env)
+        })
+        .count();
+    assert_eq!(terms_events, 0);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth")]
+fn test_update_listing_terms_requires_issuer_auth() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_for_repricing(&env, &client, &issuer, &buyer, &usdc);
+    env.set_auths(&[]);
+
+    client.update_listing_terms(&invoice_id, &350);
+}
+
+#[test]
+fn test_update_listing_terms_rejects_out_of_range_discounts() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_for_repricing(&env, &client, &issuer, &buyer, &usdc);
+
+    assert_eq!(
+        client.try_update_listing_terms(&invoice_id, &0),
+        Err(Ok(InvoiceError::InvalidDiscount.into()))
+    );
+    assert_eq!(
+        client.try_update_listing_terms(&invoice_id, &5001),
+        Err(Ok(InvoiceError::DiscountTooHigh.into()))
+    );
+    assert_eq!(client.get(&invoice_id).discount_bps, DEFAULT_DISCOUNT_BPS);
+}
+
+#[test]
+fn test_update_listing_terms_rejects_an_invoice_that_is_not_listed() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+
+    assert_eq!(
+        client.try_update_listing_terms(&invoice_id, &350),
+        Err(Ok(InvoiceError::InvalidStatusTransition.into()))
+    );
+    let invoice = client.get(&invoice_id);
+    assert_eq!(invoice.status, InvoiceStatus::Created);
+    assert_eq!(invoice.discount_bps, 0);
+}
+
+#[test]
+fn test_update_listing_terms_rejects_an_unknown_invoice() {
+    let (env, client, _, _, _, _) = setup();
+    let unknown = BytesN::from_array(&env, &[9; 32]);
+
+    assert_eq!(
+        client.try_update_listing_terms(&unknown, &350),
+        Err(Ok(InvoiceError::NotFound.into()))
+    );
+}
+
+#[test]
+fn test_update_listing_terms_requires_a_valid_attestation() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    register_test_agent(&env, &client);
+    env.ledger().set_timestamp(1_000_000);
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let now = env.ledger().timestamp();
+    let (payload_bytes, signature) =
+        sign_attestation(&env, &client.address, &invoice_id, now + 100);
+    client.submit_attestation(&invoice_id, &payload_bytes, &signature);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+
+    // On the boundary second the attestation still stands.
+    env.ledger().set_timestamp(now + 100);
+    assert!(client.update_listing_terms(&invoice_id, &300));
+
+    // One second past it, repricing is refused and the terms stay.
+    env.ledger().set_timestamp(now + 101);
+    assert_eq!(
+        client.try_update_listing_terms(&invoice_id, &400),
+        Err(Ok(InvoiceError::AttestationExpired.into()))
+    );
+    assert_eq!(client.get(&invoice_id).discount_bps, 300);
+}
+
+#[test]
+fn test_update_listing_terms_is_blocked_while_paused() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_for_repricing(&env, &client, &issuer, &buyer, &usdc);
+    client.pause();
+
+    assert!(client.try_update_listing_terms(&invoice_id, &350).is_err());
+    assert_eq!(client.get(&invoice_id).discount_bps, DEFAULT_DISCOUNT_BPS);
+
+    client.unpause();
+    assert!(client.update_listing_terms(&invoice_id, &350));
+}
+
 #[test]
 #[should_panic(expected = "Error(Contract, #2)")]
 fn test_submit_attestation_nonexistent_invoice() {

@@ -364,6 +364,16 @@
         "(Symbol::new(env,\"invoice_status_changed\"),invoice_id.clone(),),(from,to,revision),"
       ]
     },
+    "listing_terms_updated": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "old_discount_bps:u32",
+        "new_discount_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"listing_terms_updated\"),invoice_id.clone(),),(old_discount_bps,new_discount_bps),"
+      ]
+    },
     "max_invoice_lifetime_set": {
       "params": [
         "lifetime:u64"

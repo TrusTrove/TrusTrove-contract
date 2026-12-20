@@ -1409,6 +1409,87 @@ impl InvoiceContract {
         true
     }
 
+    /// Revises the discount of a `Listed` invoice before it is funded (#1144),
+    /// so an issuer can reprice a listing without creating a new invoice.
+    ///
+    /// The new discount must satisfy the same range as `list_for_financing`
+    /// (`1..=5000` bps), and the invoice's attestation must still be valid:
+    /// revised terms are only offered while the risk assessment that unlocked
+    /// the listing stands. The status, status index and status revision do not
+    /// change, and neither does `listed_at`, so repricing never extends the
+    /// listing-expiry window. The pool reads `discount_bps` when it funds, so
+    /// the terms in force at funding time are the latest ones.
+    ///
+    /// Setting the discount it already has is a no-op: nothing is written, no
+    /// event is emitted, and `false` is returned.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The listed invoice to reprice.
+    /// * `discount_bps` - The new discount rate in basis points.
+    ///
+    /// # Auth
+    /// Requires authorization from the invoice's issuer.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice does not exist.
+    /// * `InvoiceError::InvalidStatusTransition` if the invoice is not `Listed`.
+    /// * `InvoiceError::VerificationRequired` if the invoice has no attestation.
+    /// * `InvoiceError::AttestationExpired` if the attestation's `valid_until`
+    ///   has passed; equality on the boundary second is still valid.
+    /// * `InvoiceError::InvalidDiscount` if `discount_bps` is 0.
+    /// * `InvoiceError::DiscountTooHigh` if `discount_bps` is greater than 5000.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the terms changed, `false` when `discount_bps`
+    ///   equals the current discount.
+    ///
+    /// # Events
+    /// Emits `listing_terms_updated` with `(old_discount_bps, new_discount_bps)`
+    /// when the terms change.
+    ///
+    /// # Example
+    /// ```ignore
+    /// client.update_listing_terms(&invoice_id, &300);
+    /// ```
+    pub fn update_listing_terms(env: Env, invoice_id: BytesN<32>, discount_bps: u32) -> bool {
+        require_not_paused(&env);
+        let inv_key = DataKey::Invoice(invoice_id.clone());
+        let mut invoice: Invoice = env
+            .storage()
+            .persistent()
+            .get(&inv_key)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+        invoice.issuer.require_auth();
+        if invoice.status != InvoiceStatus::Listed {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+        let attestation: Attestation = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Attestation(invoice_id.clone()))
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::VerificationRequired));
+        if env.ledger().timestamp() > attestation.valid_until {
+            panic_with_error!(&env, InvoiceError::AttestationExpired);
+        }
+        if discount_bps == 0 {
+            panic_with_error!(&env, InvoiceError::InvalidDiscount);
+        }
+        if discount_bps > 5000 {
+            panic_with_error!(&env, InvoiceError::DiscountTooHigh);
+        }
+
+        let old_discount_bps = invoice.discount_bps;
+        if old_discount_bps == discount_bps {
+            return false;
+        }
+        invoice.discount_bps = discount_bps;
+        Self::save_invoice(&env, inv_key, &invoice);
+        Self::extend_instance_ttl(&env);
+        events::listing_terms_updated(&env, &invoice_id, old_discount_bps, discount_bps);
+        true
+    }
+
     /// Lists several created invoices for financing in one call, applying
     /// `list_for_financing`'s checks to each entry.
     ///

@@ -155,6 +155,7 @@ create(issuer, buyer, face_value, due_date, funding_asset) → invoice_id
 batch_create(issuer, entries) → Vec<invoice_id>   ← atomic, max 50 entries
 submit_attestation(invoice_id, payload, signature) → bool
 list_for_financing(invoice_id, discount_bps) → bool
+update_listing_terms(invoice_id, discount_bps) → bool   ← issuer only, while Listed
 batch_list_for_financing(entries) → Vec<invoice_id>  ← tolerant, max 50 entries
 mark_funded(invoice_id, funded_amount) → bool   ← pool_contract only
 mark_shipped(invoice_id) → bool
@@ -214,6 +215,14 @@ loop {
 - Only the invoice `issuer` can call this.
 - Requires invoice to be in `Created` status.
 - Requires an active, non-expired risk attestation from an authorized Underwrite agent (`AttestationExpired` (#30) if its `valid_until` has passed).
+
+#### `update_listing_terms(invoice_id, discount_bps) → bool`
+- Reprices a `Listed` invoice before it is funded, without creating a new invoice (#1144).
+- Only the invoice `issuer` can call this, and only while the invoice is `Listed` (`InvalidStatusTransition` (#8) otherwise). Blocked while the contract is paused.
+- `discount_bps` has the same range as `list_for_financing` (`1..=5000`): `0` panics with `InvalidDiscount`, above 5,000 with `DiscountTooHigh`.
+- The attestation must still be valid: `VerificationRequired` if there is none, `AttestationExpired` (#30) once its `valid_until` has passed (the boundary second is still valid).
+- The status, status index, status revision and `listed_at` stay as they are, so repricing never extends the listing-expiry window. The pool reads `discount_bps` when it funds, so the latest terms apply at funding time.
+- Setting the current discount again is a no-op: it writes nothing, emits no event and returns `false`. A change returns `true` and emits `listing_terms_updated` with `(old_discount_bps, new_discount_bps)`.
 
 #### `get_invoice_ids_by_status(status, cursor, page_size) → InvoiceIdPage`
 - Cursor-driven, ID-only view of one status for indexers (#1152). Each call reads at most `page_size` status-index rows and their membership markers, and never decodes an `Invoice` record.
@@ -487,6 +496,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `create_with_memo` | `create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
 | Invoice | `batch_create` | `batch_create(issuer: Address, entries: Vec<(Address, u128, u64, Address)>) -> Vec<BytesN<32>>` |
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
+| Invoice | `update_listing_terms` | `update_listing_terms(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
 | Invoice | `batch_list_for_financing` | `batch_list_for_financing(entries: Vec<(BytesN<32>, u32)>) -> Vec<BytesN<32>>` |
 | Invoice | `cancel` | `cancel(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `submit_attestation` | `submit_attestation(invoice_id: BytesN<32>, payload: Bytes, signature: BytesN<65>) -> ()` |
@@ -660,7 +670,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 247 public entry points across five deployable contracts.**
+**Total: 248 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
