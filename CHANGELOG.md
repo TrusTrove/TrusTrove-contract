@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `pool`: `pause_funding()` / `unpause_funding()` (admin only) and
+  `is_funding_paused()`. While funding is paused, `fund_invoice` and
+  `batch_fund_invoice` panic with the new `FundingPaused` (#36),
+  `get_max_fundable_amount` returns `0` and `get_funding_eligibility` reports
+  the new `FundingRejectionReason::FundingPaused`; repayment, default
+  resolution, deposits and withdrawals are unaffected. Events
+  `funding_paused` / `funding_unpaused`. The flag is a new instance key that
+  is absent on existing pools, so they decode as not paused (#1287)
+
 - `invoice`: `get_amount_due(invoice_id) -> u128`, the amount the buyer owes
   now for every status: `0` for invoices that were never funded (`Created`,
   `Listed`, `Expired`, `Cancelled`) and once `Repaid`; `remaining_balance`

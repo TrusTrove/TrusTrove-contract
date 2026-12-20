@@ -83,4 +83,9 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
+    /// The admin paused new funding with `pause_funding`: `fund_invoice` and
+    /// `batch_fund_invoice` are rejected until `unpause_funding`, while
+    /// repayment, defaults, deposits and withdrawals continue (issue #1287).
+    /// Code 35 is left for the deposit slippage error of issue #1279.
+    FundingPaused = 36,
 }

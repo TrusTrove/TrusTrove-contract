@@ -908,6 +908,37 @@ Emitted when the admin disengages the emergency circuit breaker.
 
 ---
 
+### `funding_paused`
+
+Emitted when the admin pauses new invoice funding only (#1287). Repayment,
+default resolution, deposits and withdrawals keep working.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"funding_paused"` |
+| `topic[1]` | `Address` | Admin who paused funding |
+| **Data** | `()` | None |
+
+**Emitted by:** `pause_funding()` in `contracts/pool/src/lib.rs`
+
+---
+
+### `funding_unpaused`
+
+Emitted when the admin resumes new invoice funding (#1287).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"funding_unpaused"` |
+| `topic[1]` | `Address` | Admin who resumed funding |
+| **Data** | `()` | None |
+
+**Emitted by:** `unpause_funding()` in `contracts/pool/src/lib.rs`
+
+---
+
 ## Escrow Contract
 
 **Contract:** `escrow_contract`  

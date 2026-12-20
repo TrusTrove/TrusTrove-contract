@@ -11898,3 +11898,177 @@ fn test_repayment_emits_utilization_change() {
         "repayment should report utilization returning to 0 bps"
     );
 }
+
+// ---------------------------------------------------------------------------
+// pause_funding / unpause_funding (#1287)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_funding_is_not_paused_by_default() {
+    let te = setup();
+    assert!(!te.pool.is_funding_paused());
+}
+
+#[test]
+fn test_pause_funding_blocks_fund_invoice_without_touching_state() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.pause_funding();
+    assert!(te.pool.is_funding_paused());
+
+    let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+    let stats_before = te.pool.get_stats();
+    let pool_usdc_before = usdc.balance(&te.pool_id);
+
+    assert_eq!(
+        te.pool.try_fund_invoice(&invoice_id),
+        Err(Ok(PoolError::FundingPaused.into()))
+    );
+    assert_eq!(
+        te.pool
+            .try_batch_fund_invoice(&vec![&te.env, invoice_id.clone()]),
+        Err(Ok(PoolError::FundingPaused.into()))
+    );
+
+    let stats_after = te.pool.get_stats();
+    assert_eq!(stats_after.total_funded, stats_before.total_funded);
+    assert_eq!(
+        stats_after.active_invoice_count,
+        stats_before.active_invoice_count
+    );
+    assert_eq!(usdc.balance(&te.pool_id), pool_usdc_before);
+    assert_eq!(te.pool.get_funded_amount(&invoice_id), None);
+    assert_eq!(te.invoice.get_status(&invoice_id), 1);
+}
+
+#[test]
+fn test_unpause_funding_restores_funding() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.pause_funding();
+
+    te.pool.unpause_funding();
+
+    assert!(!te.pool.is_funding_paused());
+    assert!(te.pool.fund_invoice(&invoice_id));
+    assert!(te.pool.get_funded_amount(&invoice_id).is_some());
+}
+
+#[test]
+fn test_pause_funding_reports_through_the_funding_preflight() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    assert!(te.pool.get_max_fundable_amount() > 0);
+    te.pool.pause_funding();
+
+    assert_eq!(te.pool.get_max_fundable_amount(), 0);
+    let eligibility = te.pool.get_funding_eligibility(&invoice_id);
+    assert!(!eligibility.is_eligible);
+    assert_eq!(eligibility.max_fundable_amount, 0);
+    assert!(eligibility
+        .rejection_reasons
+        .contains(FundingRejectionReason::FundingPaused));
+    assert!(!eligibility
+        .rejection_reasons
+        .contains(FundingRejectionReason::ContractPaused));
+}
+
+#[test]
+fn test_repayment_continues_while_funding_is_paused() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    te.pool.pause_funding();
+
+    te.invoice.mark_shipped(&invoice_id);
+    te.invoice.confirm_delivery(&invoice_id, &te.issuer);
+    te.invoice.confirm_delivery(&invoice_id, &te.buyer);
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + 86401);
+    te.invoice.repay(&invoice_id);
+
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.active_invoice_count, 0);
+    assert!(te.pool.is_funding_paused());
+}
+
+#[test]
+fn test_default_resolution_continues_while_funding_is_paused() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let due_date = te.env.ledger().timestamp() + 30;
+    let invoice_id = te.invoice.create(
+        &te.issuer,
+        &te.buyer,
+        &10_000_000_000,
+        &due_date,
+        &te.usdc_id,
+        &None,
+    );
+    attest_invoice(&te, &invoice_id);
+    te.invoice.list_for_financing(&invoice_id, &200);
+    te.pool.fund_invoice(&invoice_id);
+    te.pool.pause_funding();
+    te.env.ledger().set_timestamp(due_date + 1);
+
+    assert!(te.pool.handle_default(&invoice_id));
+
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.active_invoice_count, 0);
+}
+
+#[test]
+fn test_deposits_and_withdrawals_continue_while_funding_is_paused() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    te.pool.pause_funding();
+
+    let shares = te.pool.deposit(&te.lp, &5_000_000_000);
+    assert_eq!(shares, 5_000_000_000);
+    let paid = te.pool.withdraw(&te.lp, &3_000_000_000);
+    assert_eq!(paid, 3_000_000_000);
+    assert_eq!(te.pool.balance(&te.lp), 12_000_000_000);
+}
+
+#[test]
+fn test_pause_and_unpause_funding_emit_events() {
+    let te = setup();
+
+    te.pool.pause_funding();
+    let (_, topics, _) = te.env.events().all().last().unwrap();
+    assert_eq!(
+        topics,
+        (Symbol::new(&te.env, "funding_paused"), te.admin.clone()).into_val(&te.env)
+    );
+
+    te.pool.unpause_funding();
+    let (_, topics, _) = te.env.events().all().last().unwrap();
+    assert_eq!(
+        topics,
+        (Symbol::new(&te.env, "funding_unpaused"), te.admin.clone()).into_val(&te.env)
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth")]
+fn test_pause_funding_requires_admin_auth() {
+    let te = setup();
+    te.env.set_auths(&[]);
+    te.pool.pause_funding();
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth")]
+fn test_unpause_funding_requires_admin_auth() {
+    let te = setup();
+    te.pool.pause_funding();
+    te.env.set_auths(&[]);
+    te.pool.unpause_funding();
+}

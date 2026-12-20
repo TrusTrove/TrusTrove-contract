@@ -369,6 +369,9 @@ batch_fund_invoice(invoice_ids) → Vec<invoice_id>  ← permissionless, max 50 
 receive_repayment(invoice_id, amount) → bool  ← invoice_contract only
 receive_repayment_with_refund(invoice_id, amount, refund, buyer) → bool ← invoice_contract only
 handle_default(invoice_id) → bool
+pause_funding() → ()                       ← admin only, stops fund_invoice / batch_fund_invoice only (#1287)
+unpause_funding() → ()                     ← admin only
+is_funding_paused() → bool
 set_protocol_fee(fee_bps, treasury) → bool   ← admin only
 get_protocol_fee_bps() → u32
 get_treasury() → Address
@@ -390,6 +393,17 @@ decimals() → u32                     ← per-instance, set at initialize
 name() → String                      ← set at initialize()
 symbol() → String                    ← set at initialize()
 ```
+
+`pause_funding()` stops new advances during an incident without freezing the
+pool (#1287). While it is in effect `fund_invoice` and `batch_fund_invoice`
+panic with `FundingPaused` (#36), `get_max_fundable_amount` returns `0` and
+`get_funding_eligibility` lists `FundingRejectionReason::FundingPaused`.
+Repayment (`receive_repayment`, `receive_repayment_with_refund`), default
+resolution (`handle_default`), LP `deposit` and `withdraw` keep working under
+their existing rules. `unpause_funding()` lifts it and is not blocked by the
+full `pause()`. Both are admin-only and emit `funding_paused` /
+`funding_unpaused`; `is_funding_paused()` reads the flag (`false` for pools
+that never used it).
 
 The funding preflight views are permissionless and read-only. The maximum
 fundable amount uses the same rounded basis-point cap as `fund_invoice`, while
@@ -600,6 +614,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Pool | `pause` | `pause() -> ()` |
 | Pool | `unpause` | `unpause() -> ()` |
+| Pool | `pause_funding` | `pause_funding() -> ()` |
+| Pool | `unpause_funding` | `unpause_funding() -> ()` |
+| Pool | `is_funding_paused` | `is_funding_paused() -> bool` |
 | Pool | `get_fee_bps` | `get_fee_bps() -> u32` |
 | Pool | `get_treasury_address` | `get_treasury_address() -> Address` |
 | Pool | `get_invoice_contract` | `get_invoice_contract() -> Address` |
@@ -660,7 +677,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 247 public entry points across five deployable contracts.**
+**Total: 250 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
