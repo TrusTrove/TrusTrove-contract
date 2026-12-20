@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `invoice`: `delist(invoice_id) -> bool` lets the issuer withdraw a `Listed`
+  invoice before it is funded. It returns to `Created` with its discount and
+  `listed_at` cleared, leaves the `Listed` status index and emits
+  `invoice_delisted` with the discount the listing carried. The issuer can then
+  relist it or cancel it. No storage layout change (#1145)
+
 - `invoice`: `get_amount_due(invoice_id) -> u128`, the amount the buyer owes
   now for every status: `0` for invoices that were never funded (`Created`,
   `Listed`, `Expired`, `Cancelled`) and once `Repaid`; `remaining_balance`

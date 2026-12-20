@@ -155,6 +155,7 @@ create(issuer, buyer, face_value, due_date, funding_asset) → invoice_id
 batch_create(issuer, entries) → Vec<invoice_id>   ← atomic, max 50 entries
 submit_attestation(invoice_id, payload, signature) → bool
 list_for_financing(invoice_id, discount_bps) → bool
+delist(invoice_id) → bool   ← issuer only, Listed → Created before funding
 batch_list_for_financing(entries) → Vec<invoice_id>  ← tolerant, max 50 entries
 mark_funded(invoice_id, funded_amount) → bool   ← pool_contract only
 mark_shipped(invoice_id) → bool
@@ -214,6 +215,14 @@ loop {
 - Only the invoice `issuer` can call this.
 - Requires invoice to be in `Created` status.
 - Requires an active, non-expired risk attestation from an authorized Underwrite agent (`AttestationExpired` (#30) if its `valid_until` has passed).
+
+#### `delist(invoice_id) → bool`
+- Withdraws a `Listed` invoice from financing before it is funded and returns it to `Created` (#1145).
+- Only the invoice `issuer` can call this. Any other status panics with `InvalidStatusTransition` (#8), including once the invoice is funded or its listing has expired.
+- Clears the listing terms (`discount_bps` back to `0`, `listed_at` to `None`), moves the invoice from the `Listed` to the `Created` status index and bumps its status revision. The attestation is kept.
+- From `Created` the issuer can relist with new terms (`list_for_financing` runs its attestation and verification checks again) or `cancel`.
+- Allowed while the contract is paused, like `cancel`.
+- Emits `invoice_status_changed` and then `invoice_delisted`.
 
 #### `get_invoice_ids_by_status(status, cursor, page_size) → InvoiceIdPage`
 - Cursor-driven, ID-only view of one status for indexers (#1152). Each call reads at most `page_size` status-index rows and their membership markers, and never decodes an `Invoice` record.
@@ -489,6 +498,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
 | Invoice | `batch_list_for_financing` | `batch_list_for_financing(entries: Vec<(BytesN<32>, u32)>) -> Vec<BytesN<32>>` |
 | Invoice | `cancel` | `cancel(invoice_id: BytesN<32>) -> bool` |
+| Invoice | `delist` | `delist(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `submit_attestation` | `submit_attestation(invoice_id: BytesN<32>, payload: Bytes, signature: BytesN<65>) -> ()` |
 | Invoice | `mark_funded` | `mark_funded(invoice_id: BytesN<32>, pool_address: Address, asset_address: Address, funded_amount: u128) -> bool` |
 | Invoice | `mark_shipped` | `mark_shipped(invoice_id: BytesN<32>) -> bool` |

@@ -46,6 +46,23 @@ Emitted when an invoice is listed for financing.
 
 ---
 
+### `invoice_delisted`
+
+Emitted when the issuer withdraws a `Listed` invoice back to `Created` before
+it is funded (#1145). It follows the `invoice_status_changed` event of the same
+transition.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_delisted"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `u32` | Discount in basis points the listing carried |
+
+**Emitted by:** `delist()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `invoice_status_changed`
 
 Emitted after every successful invoice lifecycle status transition. The
