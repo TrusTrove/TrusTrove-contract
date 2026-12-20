@@ -163,6 +163,36 @@ profiles does not fetch every full `Profile`. Semantics:
   (extending their TTL when present), so existing stored profiles keep
   decoding unchanged.
 
+#### Single metadata field lookup (#1256)
+
+`get_metadata(address, key) -> Option<String>` exposes one metadata entry for
+a single profile without decoding the full map off-chain:
+
+- Returns `Some(value)` if the profile exists and stores `key`, or `None` if
+  the profile exists without `key`.
+- Panics with `RegistryError::NotFound` (`#3`) if no profile exists for
+  `address`, `RegistryError::InvalidMetadata` (`#6`) if `key` is empty or
+  longer than 64 characters, and `RegistryError::NotInitialized` (`#4`) if
+  uninitialized.
+- Extends both `Profile(address)` TTL and instance TTL on a successful profile
+  lookup; rejected calls leave storage and TTLs untouched.
+
+#### Batch revocation (#1254) and batch verification (#1257)
+
+- `batch_revoke(addresses) -> Vec<Address>` is an admin-only, bounded (≤ 50)
+  atomic batch revocation. It pre-checks that every address is registered
+  (panicking with `NotFound` before any write if any is missing), transitions
+  `Verified` and `Pending` profiles to `Revoked` (emitting one
+  `address_revoked` event and one `profile_version` bump per actual change),
+  and returns already-revoked addresses in encounter order.
+- `batch_verify_profiles(addresses) -> Vec<BatchVerifyOutcome>` is an
+  admin-only, bounded (≤ 50) batch approval for cohorts. It rejects duplicate
+  addresses up front with `DuplicateAddress` (`#18`), verifies `Pending`
+  profiles using the same state/event path as `verify_profile(..., true)`,
+  leaves `AlreadyVerified`, `Revoked`, and `NotFound` addresses untouched, and
+  returns per-address `BatchVerifyOutcome { address, status }` entries in input
+  order.
+
 `reinstate(address)` transition rule (#982): only a `Revoked` profile may be
 reinstated (to `Verified`). Calling it on a `Pending` or already `Verified`
 profile panics with `InvalidStateTransition` (`#17`) instead of silently
@@ -235,8 +265,11 @@ let status = if !profile_exists {
 
 #### Indexing Notes
 
-- Profiles are looked up by `is_verified(address)`; the per-role
-  `ProfileIndex` / `ProfileCount` keys back the enumeration views
+- Profiles are looked up by `is_verified(address)` and
+  `is_verified_for_role(address, role)` (#1255, which checks
+  `verified() && !revoked() && role() == role` against `packed_flags` and
+  returns `false` for missing, pending, revoked, or role-mismatched profiles);
+  the per-role `ProfileIndex` / `ProfileCount` keys back the enumeration views
   `get_profile_count(role)` and `list_profiles(role, start, limit)`.
 - `list_profiles` returns pages of at most 50 addresses (the same cap as the
   batch registration entry points) and panics with `PageSizeExceeded` (`#8`)

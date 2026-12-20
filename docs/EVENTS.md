@@ -1249,7 +1249,7 @@ Emitted when an address is revoked (issuer or buyer).
 | `topic[1]` | `Address` | Revoked address |
 | **Data** | `()` | None |
 
-**Emitted by:** `revoke()` in `contracts/registry/src/lib.rs:498`
+**Emitted by:** `revoke()` and `batch_revoke()` in `contracts/registry/src/lib.rs` (one event per profile that actually transitioned to `Revoked`; already-revoked entries emit nothing)
 
 ---
 
@@ -1293,7 +1293,7 @@ Emitted when a profile's verification status is checked/updated.
 | `topic[1]` | `Address` | Profile address |
 | **Data** | `bool` | Verification status (true = verified) |
 
-**Emitted by:** `verify_profile()` in `contracts/registry/src/lib.rs` — callable by the admin or the verifier role (#732).
+**Emitted by:** `verify_profile()` (callable by the admin or the verifier role, #732) and `batch_verify_profiles()` (admin-only, #1257, emitting once per `Pending` profile transitioned to `Verified`) in `contracts/registry/src/lib.rs`.
 
 ---
 
@@ -1400,7 +1400,7 @@ Emitted whenever a profile's update sequence number changes (#1128): `1` on regi
 | `topic[1]` | `Address` | Profile address |
 | **Data** | `u64` | New version |
 
-**Emitted by:** every `register_*` / `batch_register_*` (new profiles only), `update_profile`, `update_metadata`, `verify_profile`, `revoke`, `reinstate` in `contracts/registry/src/lib.rs`  
+**Emitted by:** every `register_*` / `batch_register_*` (new profiles only), `update_profile`, `update_metadata`, `verify_profile`, `batch_verify_profiles` (actual transitions only), `revoke`, `batch_revoke` (actual transitions only), `reinstate` in `contracts/registry/src/lib.rs`  
 **Source:** `contracts/registry/src/events.rs`
 
 ---

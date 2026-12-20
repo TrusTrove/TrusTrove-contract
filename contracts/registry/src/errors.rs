@@ -47,4 +47,7 @@ pub enum RegistryError {
     /// a `Pending` or `Verified` profile fails with this error instead of
     /// silently approving a never-verified profile or no-op succeeding.
     InvalidStateTransition = 17,
+    /// A batch operation received a duplicate address when unique inputs are
+    /// required (#1257).
+    DuplicateAddress = 18,
 }
