@@ -650,7 +650,7 @@ impl InvoiceContract {
         let attestation: Option<Attestation> = env
             .storage()
             .persistent()
-            .get(&DataKey::Attestation(invoice_id));
+            .get(&DataKey::Attestation(invoice_id.clone()));
         attestation.map(|stored| AttestationAge {
             submitted_at: stored.submitted_at,
             age_seconds: env.ledger().timestamp().saturating_sub(stored.submitted_at),
@@ -3737,7 +3737,7 @@ impl InvoiceContract {
         let attestation: Option<Attestation> = env
             .storage()
             .persistent()
-            .get(&DataKey::Attestation(invoice_id));
+            .get(&DataKey::Attestation(invoice_id.clone()));
         let now = env.ledger().timestamp();
         let attestation_valid_until = attestation.as_ref().map(|value| value.valid_until);
         match attestation.as_ref() {
@@ -3765,7 +3765,7 @@ impl InvoiceContract {
         let asset_supported = env
             .storage()
             .persistent()
-            .has(&DataKey::SupportedAsset(invoice.funding_asset));
+            .has(&DataKey::SupportedAsset(invoice.funding_asset.clone()));
         if !asset_supported {
             rejection_reasons.push_back(InvoiceFundingRejectionReason::UnsupportedAsset);
         }
@@ -3779,7 +3779,7 @@ impl InvoiceContract {
         let invoice_held = env
             .storage()
             .persistent()
-            .has(&DataKey::InvoiceHeld(invoice_id));
+            .has(&DataKey::InvoiceHeld(invoice_id.clone()));
         if invoice_held {
             rejection_reasons.push_back(InvoiceFundingRejectionReason::InvoiceHeld);
         }
