@@ -83,4 +83,9 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
+    /// `deposit_with_min_shares` would mint fewer shares than the caller's
+    /// `min_shares`, for example because the share price rose between the
+    /// wallet preview and inclusion. Nothing is transferred or minted
+    /// (issue #1279).
+    SharesBelowMinimum = 35,
 }

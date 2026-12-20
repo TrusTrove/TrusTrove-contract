@@ -681,7 +681,70 @@ impl PoolContract {
         require_not_paused(&env);
         Self::require_initialized(&env);
         lp.require_auth();
+        Self::deposit_minting_at_least(env, lp, usdc_amount, 0)
+    }
+
+    /// Deposits USDC like [`Self::deposit`], but only if it mints at least
+    /// `min_shares` pool shares (issue #1279).
+    ///
+    /// A wallet previews a deposit with [`Self::preview_deposit`], yet the
+    /// share price can rise before the transaction is included (a repayment
+    /// that adds yield, for example), so the same amount would mint fewer
+    /// shares. This entry point computes the shares first and rejects the
+    /// deposit before any token moves when they fall short, so the LP either
+    /// gets at least `min_shares` or nothing happens. Everything else,
+    /// including the events and the lifetime deposited-volume counter, is
+    /// exactly as in `deposit`, which stays available unchanged.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `lp` - The liquidity provider address.
+    /// * `usdc_amount` - The amount of USDC to deposit.
+    /// * `min_shares` - The fewest shares the LP accepts. `0` behaves exactly
+    ///   like `deposit`.
+    ///
+    /// # Auth
+    /// Requires self-authorization from `lp` (via `lp.require_auth()`).
+    ///
+    /// # Panics
+    /// * `SharesBelowMinimum` if the deposit would mint fewer than
+    ///   `min_shares` shares. No transfer, mint or storage write happens.
+    /// * Every panic of [`Self::deposit`]: `InvalidAmount`, `MinimumDeposit`
+    ///   and `Overflow` under the same conditions, and the pause guard.
+    ///
+    /// # Returns
+    /// * `u128` - The number of shares issued, at least `min_shares`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let expected = client.preview_deposit(&10_000_000);
+    /// let shares = client.deposit_with_min_shares(&lp, &10_000_000, &expected);
+    /// ```
+    pub fn deposit_with_min_shares(
+        env: Env,
+        lp: Address,
+        usdc_amount: u128,
+        min_shares: u128,
+    ) -> u128 {
+        require_not_paused(&env);
+        Self::require_initialized(&env);
+        lp.require_auth();
+        Self::deposit_minting_at_least(env, lp, usdc_amount, min_shares)
+    }
+
+    /// Shared body of [`Self::deposit`] and [`Self::deposit_with_min_shares`],
+    /// run after the pause, initialization and auth checks. The share count is
+    /// checked against `min_shares` before any token moves.
+    fn deposit_minting_at_least(
+        env: Env,
+        lp: Address,
+        usdc_amount: u128,
+        min_shares: u128,
+    ) -> u128 {
         let shares_to_issue = Self::shares_for_deposit(&env, usdc_amount);
+        if shares_to_issue < min_shares {
+            panic_with_error!(&env, PoolError::SharesBelowMinimum);
+        }
         let totals = Self::totals(&env);
         let total_deposits = totals.deposits;
         let utilization_before =

@@ -11898,3 +11898,136 @@ fn test_repayment_emits_utilization_change() {
         "repayment should report utilization returning to 0 bps"
     );
 }
+
+// ---------------------------------------------------------------------------
+// deposit_with_min_shares (#1279)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_deposit_with_min_shares_accepts_exactly_the_previewed_shares() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+    let lp2 = create_lp_with_balance(&te, 10_000_000_000);
+    let amount = 5_000_000_000u128;
+    let previewed = te.pool.preview_deposit(&amount);
+    let volume_before = te.pool.get_lifetime_deposited_volume();
+
+    let shares = te.pool.deposit_with_min_shares(&lp2, &amount, &previewed);
+
+    assert_eq!(shares, previewed);
+    assert_eq!(te.pool.balance(&lp2), previewed as i128);
+    assert_eq!(
+        te.pool.get_lifetime_deposited_volume(),
+        volume_before + amount
+    );
+}
+
+#[test]
+fn test_deposit_with_min_shares_rejects_one_share_above_the_minted_amount() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+    let lp2 = create_lp_with_balance(&te, 10_000_000_000);
+    let amount = 5_000_000_000u128;
+    let minted = te.pool.preview_deposit(&amount);
+
+    assert_eq!(
+        te.pool
+            .try_deposit_with_min_shares(&lp2, &amount, &(minted + 1)),
+        Err(Ok(PoolError::SharesBelowMinimum.into()))
+    );
+    assert_eq!(te.pool.balance(&lp2), 0);
+}
+
+#[test]
+fn test_deposit_with_min_shares_rejects_a_price_rise_without_touching_state() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let lp2 = create_lp_with_balance(&te, 10_000_000_000);
+    let amount = 5_000_000_000u128;
+    // The wallet previews at a share price of exactly 1.0...
+    let previewed = te.pool.preview_deposit(&amount);
+    assert_eq!(previewed, amount);
+
+    // ...then a yield-bearing repayment lands first and the price rises.
+    fund_and_repay_invoice(&te);
+    assert!(te.pool.preview_deposit(&amount) < previewed);
+
+    let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+    let stats_before = te.pool.get_stats();
+    let position_before = te.pool.get_lp_position(&lp2);
+    let lp_usdc_before = usdc.balance(&lp2);
+    let pool_usdc_before = usdc.balance(&te.pool_id);
+    let volume_before = te.pool.get_lifetime_deposited_volume();
+
+    assert_eq!(
+        te.pool
+            .try_deposit_with_min_shares(&lp2, &amount, &previewed),
+        Err(Ok(PoolError::SharesBelowMinimum.into()))
+    );
+
+    let stats_after = te.pool.get_stats();
+    let position_after = te.pool.get_lp_position(&lp2);
+    assert_eq!(stats_after.total_deposits, stats_before.total_deposits);
+    assert_eq!(stats_after.total_shares, stats_before.total_shares);
+    assert_eq!(position_after.shares, position_before.shares);
+    assert_eq!(position_after.deposit_count, position_before.deposit_count);
+    assert_eq!(usdc.balance(&lp2), lp_usdc_before);
+    assert_eq!(usdc.balance(&te.pool_id), pool_usdc_before);
+    assert_eq!(te.pool.get_lifetime_deposited_volume(), volume_before);
+}
+
+#[test]
+fn test_deposit_with_zero_min_shares_matches_deposit() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+    let lp2 = create_lp_with_balance(&te, 10_000_000_000);
+    let lp3 = create_lp_with_balance(&te, 10_000_000_000);
+    let amount = 3_000_000_000u128;
+
+    let via_min = te.pool.deposit_with_min_shares(&lp2, &amount, &0);
+    let via_deposit = te.pool.deposit(&lp3, &amount);
+
+    assert!(via_min > 0);
+    // Both ran at the same price except for lp2's own deposit, which the
+    // proportional formula keeps price-neutral up to rounding.
+    assert!(via_min.abs_diff(via_deposit) <= 1);
+}
+
+#[test]
+fn test_deposit_with_min_shares_keeps_the_dust_guard() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+    let lp2 = create_lp_with_balance(&te, 10_000_000_000);
+
+    // A deposit that rounds to zero shares still fails with MinimumDeposit,
+    // even with min_shares = 0.
+    assert_eq!(
+        te.pool.try_deposit_with_min_shares(&lp2, &1, &0),
+        Err(Ok(PoolError::MinimumDeposit.into()))
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth")]
+fn test_deposit_with_min_shares_requires_lp_auth() {
+    let te = setup();
+    te.env.set_auths(&[]);
+
+    te.pool.deposit_with_min_shares(&te.lp, &10_000_000_000, &1);
+}
+
+#[test]
+fn test_deposit_with_min_shares_is_blocked_while_paused() {
+    let te = setup();
+    te.pool.pause();
+
+    assert!(te
+        .pool
+        .try_deposit_with_min_shares(&te.lp, &10_000_000_000, &1)
+        .is_err());
+    assert_eq!(te.pool.balance(&te.lp), 0);
+}
