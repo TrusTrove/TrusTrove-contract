@@ -154,6 +154,12 @@ pub enum DataKey {
     /// with `get_memo_hash`. Absent when the issuer passed `None` or the
     /// all-zero hash, so old invoice records without an entry decode unchanged.
     IssuerMemoHash(BytesN<32>),
+    /// Per-asset freeze marker. Appended to preserve all existing key
+    /// discriminants. Frozen assets remain supported and remain repayable.
+    FundingAssetFrozen(Address),
+    /// Per-invoice emergency hold marker. Appended to keep existing invoice
+    /// record layouts and key discriminants unchanged.
+    InvoiceHeld(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
@@ -416,6 +422,8 @@ pub enum InvoiceFundingRejectionReason {
     BuyerNotVerified,
     UnsupportedAsset,
     InvalidDiscount,
+    AssetFrozen,
+    InvoiceHeld,
 }
 
 /// Read-only snapshot of an invoice's funding eligibility.
@@ -434,6 +442,10 @@ pub struct InvoiceFundingEligibility {
     pub buyer_verified: bool,
     /// Whether the invoice funding asset is currently allow-listed.
     pub asset_supported: bool,
+    /// Whether the funding asset is frozen for new financing operations.
+    pub asset_frozen: bool,
+    /// Whether the buyer has placed an emergency hold on this invoice.
+    pub invoice_held: bool,
     /// Whether the discount is within the invoice listing range `1..=5000`.
     pub discount_bps_valid: bool,
     /// True when no invoice funding rejection reasons apply.
@@ -475,6 +487,20 @@ pub struct RepaymentEligibility {
     pub is_eligible: bool,
     /// Every currently applicable invoice-level rejection reason.
     pub rejection_reasons: Vec<RepaymentRejectionReason>,
+}
+
+/// Exact repayment amount preview at the current ledger timestamp.
+/// The write-path repayment and this quote use the same discount accrual
+/// arithmetic. Amounts are in the invoice funding asset's stroops.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepaymentQuote {
+    /// Gross amount the buyer authorizes for escrow transfer.
+    pub gross_amount: u128,
+    /// Discount not earned by the pool, returned to the buyer.
+    pub expected_refund: u128,
+    /// Gross amount minus the expected refund.
+    pub net_amount: u128,
 }
 
 /// Why an invoice currently can or cannot be defaulted, as returned by

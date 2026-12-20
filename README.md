@@ -133,13 +133,14 @@ issuer or buyer can't originate, list, or get funded on a new invoice. It is
 **not** re-checked at any later lifecycle step (`mark_shipped`,
 `confirm_delivery`, `repay`, `repay_early`, `trigger_default`): once an
 invoice is `Funded`, pool capital is already committed and the repayment
-terms are already fixed, so a later `revoke()` does not unwind, freeze, or
-force-default an in-flight invoice. This is a deliberate choice — unwinding
-committed capital on revocation would be disruptive to LPs and gameable
-(e.g. an issuer could grief the pool by getting itself revoked mid-term to
-force a default). Admins who need to stop a specific in-flight invoice have
-`invoice.trigger_default()` (past due date) as the existing mechanism; there
-is no separate "freeze this invoice" primitive.
+terms are already fixed, so a later `revoke()` does not unwind or force-default
+an in-flight invoice. This is a deliberate choice — unwinding committed capital
+on revocation would be disruptive to LPs and gameable. Funding re-checks issuer
+verification immediately before `mark_funded`; a revoked issuer leaves the
+invoice `Listed` and moves no funds. Admins can freeze a funding asset for new
+create/list/fund operations, while existing funded invoices remain repayable
+and defaultable. Buyers can additionally place and release a hold while an
+invoice is `Created` or `Listed`.
 
 ### invoice_contract
 
@@ -528,8 +529,13 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_lifecycle_timestamps` | `get_lifecycle_timestamps(invoice_id: BytesN<32>) -> LifecycleTimestamps` |
 | Invoice | `get_seconds_to_maturity` | `get_seconds_to_maturity(invoice_id: BytesN<32>) -> i128` |
 | Invoice | `get_settlement_summary` | `get_settlement_summary(invoice_id: BytesN<32>) -> SettlementSummary` |
+| Invoice | `get_repayment_quote` | `get_repayment_quote(invoice_id: BytesN<32>) -> RepaymentQuote` |
 | Invoice | `get_funding_eligibility` | `get_funding_eligibility(invoice_id: BytesN<32>) -> InvoiceFundingEligibility` |
 | Invoice | `get_repayment_eligibility` | `get_repayment_eligibility(invoice_id: BytesN<32>, caller: Address) -> RepaymentEligibility` |
+| Invoice | `freeze_funding_asset` / `unfreeze_funding_asset` | `freeze_funding_asset(asset: Address) -> ()`, `unfreeze_funding_asset(asset: Address) -> ()` |
+| Invoice | `is_funding_asset_frozen` | `is_funding_asset_frozen(asset: Address) -> bool` |
+| Invoice | `hold_invoice` / `release_invoice_hold` | `hold_invoice(invoice_id: BytesN<32>) -> bool`, `release_invoice_hold(invoice_id: BytesN<32>) -> bool` |
+| Invoice | `is_invoice_held` | `is_invoice_held(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `get_funding_asset` | `get_funding_asset(invoice_id: BytesN<32>) -> Address` |
 | Invoice | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> u128` |
 | Invoice | `get` | `get(invoice_id: BytesN<32>) -> Invoice` |

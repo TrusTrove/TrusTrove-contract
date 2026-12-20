@@ -11705,3 +11705,140 @@ fn test_create_with_memo_requires_issuer_auth_and_persists_nothing_when_rejected
     );
     assert_eq!(env.events().all().len(), 0);
 }
+
+// ============== ISSUE #1271: RECHECK ISSUER AT FUNDING ==============
+
+#[test]
+fn test_mark_funded_rejects_revoked_issuer_without_mutation() {
+    let (env, client, issuer, buyer, registry, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+
+    let before = client.get(&invoice_id);
+    registry.revoke(&issuer);
+
+    assert!(client
+        .try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT)
+        .is_err());
+    let after = client.get(&invoice_id);
+    assert_eq!(after.status, InvoiceStatus::Listed);
+    assert_eq!(after.funded_amount, before.funded_amount);
+    assert_eq!(after.funded_at, before.funded_at);
+    assert_eq!(after.funding_pool, before.funding_pool);
+}
+
+// ============== ISSUE #1275: FUNDING ASSET FREEZE ==============
+
+#[test]
+fn test_freeze_asset_rejects_create_without_mutation() {
+    let (env, client, issuer, buyer, _, usdc, _admin) = setup_with_admin();
+    client.freeze_asset(&usdc);
+    assert!(client.is_asset_frozen(&usdc));
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    assert!(client
+        .try_create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .is_err());
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 0);
+    assert_eq!(client.get_supported_asset_count(), 1);
+
+    client.unfreeze_asset(&usdc);
+    assert!(!client.is_asset_frozen(&usdc));
+    assert!(client
+        .try_create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None,
+        )
+        .is_ok());
+}
+
+// ============== ISSUE #1272: BUYER INVOICE HOLD ==============
+
+#[test]
+fn test_buyer_hold_blocks_funding_and_release_restores_success() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+
+    assert!(client.hold_invoice(&invoice_id));
+    assert!(client.is_invoice_held(&invoice_id));
+    assert!(client
+        .try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT)
+        .is_err());
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Listed);
+
+    assert!(client.release_invoice_hold(&invoice_id));
+    assert!(!client.is_invoice_held(&invoice_id));
+    assert!(client.mark_funded(
+        &invoice_id,
+        &pool,
+        &usdc,
+        &DEFAULT_FUNDED_AMOUNT
+    ));
+}
+
+// ============== ISSUE #1269: REPAYMENT QUOTE ==============
+
+#[test]
+fn test_repayment_quote_matches_write_time_discount() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+    client.mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
+
+    let funded_at = env.ledger().timestamp();
+    let term = due_date - funded_at;
+    env.ledger().set_timestamp(funded_at + term / 2);
+
+    let quote = client.get_repayment_quote(&invoice_id);
+    let discount = DEFAULT_FACE_VALUE - DEFAULT_FUNDED_AMOUNT;
+    let earned = discount * (term / 2) as u128 / term as u128;
+    let expected_refund = discount - earned;
+    assert_eq!(quote.gross_amount, DEFAULT_FACE_VALUE);
+    assert_eq!(quote.expected_refund, expected_refund);
+    assert_eq!(quote.net_amount, DEFAULT_FACE_VALUE - expected_refund);
+}
