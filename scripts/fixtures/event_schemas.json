@@ -310,6 +310,15 @@
         "(Symbol::new(env,\"invoice_defaulted\"),invoice_id.clone()),(),"
       ]
     },
+    "invoice_delisted": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "discount_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_delisted\"),invoice_id.clone()),discount_bps,"
+      ]
+    },
     "invoice_expired": {
       "params": [
         "invoice_id:&BytesN<32>"
