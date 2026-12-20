@@ -11705,3 +11705,156 @@ fn test_create_with_memo_requires_issuer_auth_and_persists_nothing_when_rejected
     );
     assert_eq!(env.events().all().len(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// delist (#1145)
+// ---------------------------------------------------------------------------
+
+fn listed_invoice(
+    env: &Env,
+    client: &InvoiceContractClient,
+    issuer: &Address,
+    buyer: &Address,
+    usdc: &Address,
+) -> BytesN<32> {
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc, &None);
+    attest(env, client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    invoice_id
+}
+
+#[test]
+fn test_delist_returns_listed_invoice_to_created() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_invoice(&env, &client, &issuer, &buyer, &usdc);
+    let revision = client.get_status_revision(&invoice_id);
+
+    assert!(client.delist(&invoice_id));
+    let events = env.events().all();
+
+    let invoice = client.get(&invoice_id);
+    assert_eq!(invoice.status, InvoiceStatus::Created);
+    assert_eq!(invoice.discount_bps, 0);
+    assert_eq!(invoice.listed_at, None);
+    assert_eq!(client.get_status_revision(&invoice_id), revision + 1);
+    assert!(client.has_status_membership(&InvoiceStatus::Created, &invoice_id));
+    assert!(!client.has_status_membership(&InvoiceStatus::Listed, &invoice_id));
+    let counts = client.get_counts();
+    assert_eq!(counts.get(String::from_str(&env, "Created")), Some(1));
+    assert_eq!(counts.get(String::from_str(&env, "Listed")), Some(0));
+
+    let (event_contract, topics, data) = events.last().expect("expected a delist event");
+    assert_eq!(event_contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "invoice_delisted"), invoice_id.clone()).into_val(&env)
+    );
+    assert_eq!(
+        u32::try_from_val(&env, &data).unwrap(),
+        DEFAULT_DISCOUNT_BPS
+    );
+}
+
+#[test]
+fn test_delisted_invoice_can_be_relisted_with_new_terms() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_invoice(&env, &client, &issuer, &buyer, &usdc);
+    client.delist(&invoice_id);
+
+    assert!(client.list_for_financing(&invoice_id, &300));
+
+    let invoice = client.get(&invoice_id);
+    assert_eq!(invoice.status, InvoiceStatus::Listed);
+    assert_eq!(invoice.discount_bps, 300);
+    assert_eq!(invoice.listed_at, Some(env.ledger().timestamp()));
+}
+
+#[test]
+fn test_delisted_invoice_can_be_cancelled() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_invoice(&env, &client, &issuer, &buyer, &usdc);
+    client.delist(&invoice_id);
+
+    assert!(client.cancel(&invoice_id));
+
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Cancelled);
+    let counts = client.get_counts();
+    assert_eq!(counts.get(String::from_str(&env, "Listed")), Some(0));
+    assert_eq!(counts.get(String::from_str(&env, "Created")), Some(0));
+    assert_eq!(counts.get(String::from_str(&env, "Cancelled")), Some(1));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth")]
+fn test_delist_requires_issuer_auth() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_invoice(&env, &client, &issuer, &buyer, &usdc);
+    env.set_auths(&[]);
+
+    client.delist(&invoice_id);
+}
+
+#[test]
+fn test_delist_rejects_an_invoice_that_is_not_listed() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    assert_eq!(
+        client.try_delist(&invoice_id),
+        Err(Ok(InvoiceError::InvalidStatusTransition.into()))
+    );
+    let invoice = client.get(&invoice_id);
+    assert_eq!(invoice.status, InvoiceStatus::Created);
+    assert_eq!(client.get_status_revision(&invoice_id), 0);
+}
+
+#[test]
+fn test_delist_twice_rejects_the_second_call() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_invoice(&env, &client, &issuer, &buyer, &usdc);
+    client.delist(&invoice_id);
+    let revision = client.get_status_revision(&invoice_id);
+
+    assert_eq!(
+        client.try_delist(&invoice_id),
+        Err(Ok(InvoiceError::InvalidStatusTransition.into()))
+    );
+    assert_eq!(client.get_status_revision(&invoice_id), revision);
+    let counts = client.get_counts();
+    assert_eq!(counts.get(String::from_str(&env, "Created")), Some(1));
+}
+
+#[test]
+fn test_delist_rejects_an_unknown_invoice() {
+    let (env, client, _, _, _, _) = setup();
+    let unknown = BytesN::from_array(&env, &[7; 32]);
+
+    assert_eq!(
+        client.try_delist(&unknown),
+        Err(Ok(InvoiceError::NotFound.into()))
+    );
+}
+
+#[test]
+fn test_delist_rejects_an_expired_listing() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let invoice_id = listed_invoice(&env, &client, &issuer, &buyer, &usdc);
+    let window = client.get_expiry_window();
+    env.ledger().with_mut(|l| l.timestamp += window);
+    client.expire_listing(&invoice_id, &issuer);
+
+    assert_eq!(
+        client.try_delist(&invoice_id),
+        Err(Ok(InvoiceError::InvalidStatusTransition.into()))
+    );
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Expired);
+}

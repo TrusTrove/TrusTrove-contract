@@ -1598,6 +1598,71 @@ impl InvoiceContract {
         true
     }
 
+    /// Withdraws a `Listed` invoice from financing before it is funded,
+    /// returning it to `Created` (#1145).
+    ///
+    /// The listing terms are cleared: `discount_bps` goes back to `0` and
+    /// `listed_at` to `None`, so the listing-expiry clock stops. The invoice
+    /// leaves the `Listed` status index and rejoins `Created`, which also
+    /// bumps its status revision. From `Created` the issuer can relist it with
+    /// new terms through `list_for_financing` (the attestation and
+    /// verification checks run again there) or withdraw it for good through
+    /// `cancel`. The submitted attestation is kept.
+    ///
+    /// Like `cancel`, this is allowed while the contract is paused: it only
+    /// takes an invoice out of reach of pool capital.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to delist.
+    ///
+    /// # Auth
+    /// Requires authorization from the invoice's issuer.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice does not exist.
+    /// * `InvoiceError::InvalidStatusTransition` if the invoice is not
+    ///   `Listed`, including once it has been funded or the listing expired.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the invoice is delisted.
+    ///
+    /// # Events
+    /// Emits `invoice_delisted` with the discount the listing carried, after
+    /// the `invoice_status_changed` event of the transition.
+    ///
+    /// # Example
+    /// ```ignore
+    /// client.delist(&invoice_id);
+    /// ```
+    pub fn delist(env: Env, invoice_id: BytesN<32>) -> bool {
+        let inv_key = DataKey::Invoice(invoice_id.clone());
+        let mut invoice: Invoice = env
+            .storage()
+            .persistent()
+            .get(&inv_key)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+        invoice.issuer.require_auth();
+        if invoice.status != InvoiceStatus::Listed {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+
+        let discount_bps = invoice.discount_bps;
+        invoice.status = InvoiceStatus::Created;
+        invoice.discount_bps = 0;
+        invoice.listed_at = None;
+        Self::save_invoice(&env, inv_key, &invoice);
+        Self::extend_instance_ttl(&env);
+        move_status_index(
+            &env,
+            &invoice_id,
+            InvoiceStatus::Listed,
+            InvoiceStatus::Created,
+        );
+        events::invoice_delisted(&env, &invoice_id, discount_bps);
+        true
+    }
+
     /// Submits a signed risk attestation from a registered Underwrite agent
     /// against an invoice, unlocking it for `list_for_financing`.
     ///
