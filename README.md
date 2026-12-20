@@ -361,6 +361,7 @@ USDC liquidity pool where LP shares are a SEP-41 transferable token. Share price
 
 ```
 deposit(lp, usdc_amount) → shares
+deposit_with_min_shares(lp, usdc_amount, min_shares) → shares  ← rejects if fewer than min_shares (#1279)
 preview_withdraw(shares) → usdc_amount
 preview_withdraw_breakdown(lp, shares) → WithdrawalPreview  ← principal/yield split (#1185)
 withdraw(lp, shares) → usdc_amount
@@ -395,6 +396,15 @@ The funding preflight views are permissionless and read-only. The maximum
 fundable amount uses the same rounded basis-point cap as `fund_invoice`, while
 the eligibility result includes the invoice's computed amount, pool capacity,
 asset match, current utilization, and any applicable rejection reasons.
+
+`deposit_with_min_shares(lp, usdc_amount, min_shares)` is `deposit` with a
+slippage floor (#1279). A wallet previews the shares with `preview_deposit`, but
+the share price can rise before the transaction is included, so the same amount
+would mint fewer shares. This entry point computes the shares first and panics
+with `SharesBelowMinimum` (#35) before any token moves when they fall short;
+on success it behaves exactly like `deposit` (same events, same lifetime
+deposited-volume update). `min_shares = 0` is equivalent to `deposit`, which is
+unchanged.
 
 `preview_withdraw_breakdown(lp, shares)` is also permissionless and read-only.
 It returns `WithdrawalPreview { usdc_amount, principal_amount, yield_amount }`
@@ -605,6 +615,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_invoice_contract` | `get_invoice_contract() -> Address` |
 | Pool | `get_escrow_contract` | `get_escrow_contract() -> Address` |
 | Pool | `deposit` | `deposit(lp: Address, usdc_amount: u128) -> u128` |
+| Pool | `deposit_with_min_shares` | `deposit_with_min_shares(lp: Address, usdc_amount: u128, min_shares: u128) -> u128` |
 | Pool | `preview_deposit` | `preview_deposit(usdc_amount: u128) -> u128` |
 | Pool | `preview_withdraw` | `preview_withdraw(shares: u128) -> u128` |
 | Pool | `preview_withdraw_breakdown` | `preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview` |

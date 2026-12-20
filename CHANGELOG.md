@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `pool`: `deposit_with_min_shares(lp, usdc_amount, min_shares) -> u128`
+  deposits only if it mints at least `min_shares` shares, so a share-price
+  rise between a wallet preview and inclusion cannot mint fewer shares than
+  the LP accepted. The check runs before any transfer; a shortfall panics with
+  the new `SharesBelowMinimum` (#35) and changes nothing. `deposit` is
+  unchanged and both share one code path. No storage layout change (#1279)
+
 - `invoice`: `get_amount_due(invoice_id) -> u128`, the amount the buyer owes
   now for every status: `0` for invoices that were never funded (`Created`,
   `Listed`, `Expired`, `Cancelled`) and once `Repaid`; `remaining_balance`
