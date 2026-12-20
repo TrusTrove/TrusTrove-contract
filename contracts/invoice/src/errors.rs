@@ -63,4 +63,9 @@ pub enum InvoiceError {
     InvalidEvidenceHash = 34,
     /// The evidence hash for this invoice has already been recorded.
     EvidenceAlreadyRecorded = 35,
+    /// A funding asset has been frozen by the contract admin and cannot be
+    /// used for create, listing, or funding operations.
+    AssetFrozen = 36,
+    /// An invoice hold by the buyer prevents financing while the hold remains.
+    InvoiceHeld = 37,
 }

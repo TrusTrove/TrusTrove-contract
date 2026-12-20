@@ -345,3 +345,35 @@ pub fn max_invoice_lifetime_set(env: &Env, lifetime: u64) {
     env.events()
         .publish((Symbol::new(env, "max_invoice_lifetime_set"),), lifetime);
 }
+
+/// Emitted after an admin freezes or unfreezes a supported funding asset.
+/// Topics: `(funding_asset_freeze_set, asset, frozen)`. Frozen assets cannot
+/// be used for create/list/fund operations, but existing repayments and
+/// defaults remain valid.
+pub fn funding_asset_freeze_set(env: &Env, asset: &Address, frozen: bool) {
+    env.events().publish(
+        (
+            Symbol::new(env, "funding_asset_freeze_set"),
+            asset.clone(),
+        ),
+        frozen,
+    );
+}
+
+/// Emitted after the buyer holds or releases an invoice.
+/// Topics: `(invoice_hold_set, invoice_id, buyer, held)`.
+pub fn invoice_hold_set(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    buyer: &Address,
+    held: bool,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_hold_set"),
+            invoice_id.clone(),
+            buyer.clone(),
+        ),
+        held,
+    );
+}

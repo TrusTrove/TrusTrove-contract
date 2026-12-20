@@ -109,6 +109,37 @@ Emitted when an invoice is funded by the pool.
 
 ---
 
+### `funding_asset_freeze_set`
+
+Emitted after an admin freezes or unfreezes a supported funding asset.
+Frozen assets cannot be used for create, list, or fund operations. Existing
+invoices using a frozen asset remain eligible for repayment and default
+processing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"funding_asset_freeze_set"` |
+| `topic[1]` | `Address` | Funding asset |
+| **Data** | `bool` | `true` when frozen, `false` when unfrozen |
+
+---
+
+### `invoice_hold_set`
+
+Emitted after the buyer holds or releases an invoice. Holds are allowed only
+while the invoice is `Created` or `Listed`; a held invoice cannot be funded.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_hold_set"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Buyer |
+| **Data** | `bool` | `true` when held, `false` when released |
+
+---
+
 ### `invoice_shipped`
 
 Emitted when the issuer marks the invoice as shipped.

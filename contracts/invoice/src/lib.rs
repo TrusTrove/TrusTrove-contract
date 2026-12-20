@@ -164,6 +164,26 @@ fn settlement_summary_from_invoice(env: &Env, invoice: &Invoice) -> SettlementSu
     }
 }
 
+fn repayment_discount_preview(env: &Env, invoice: &Invoice) -> (u128, u128) {
+    let discount = invoice.face_value.saturating_sub(invoice.funded_amount);
+    let funded_at = match invoice.funded_at {
+        Some(value) => value,
+        None => return (0, discount),
+    };
+    let now = env.ledger().timestamp();
+    let term = invoice.due_date.saturating_sub(funded_at);
+    let elapsed = now.saturating_sub(funded_at);
+    let earned_by_pool = if term == 0 || elapsed >= term {
+        discount
+    } else {
+        discount
+            .checked_mul(elapsed as u128)
+            .unwrap_or_else(|| panic_with_error!(env, InvoiceError::MathOverflow))
+            / (term as u128)
+    };
+    (earned_by_pool, discount.saturating_sub(earned_by_pool))
+}
+
 fn listing_expiry_preview(env: &Env, invoice: &Invoice) -> ListingExpiryPreview {
     let expiry_window = env
         .storage()
@@ -735,6 +755,82 @@ impl InvoiceContract {
         events::supported_asset_added(&env, &asset);
     }
 
+    /// Freezes one supported asset for create, listing, and funding operations.
+    /// Existing funded invoices remain repayable and can be defaulted.
+    pub fn freeze_funding_asset(env: Env, asset: Address) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+        if !env
+            .storage()
+            .persistent()
+            .has(&DataKey::SupportedAsset(asset.clone()))
+        {
+            panic_with_error!(&env, InvoiceError::UnsupportedAsset);
+        }
+        let key = DataKey::FundingAssetFrozen(asset.clone());
+        env.storage().persistent().set(&key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::extend_instance_ttl(&env);
+        events::funding_asset_freeze_set(&env, &asset, true);
+    }
+
+    /// Unfreezes a supported funding asset.
+    pub fn unfreeze_funding_asset(env: Env, asset: Address) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+        env.storage()
+            .persistent()
+            .remove(&DataKey::FundingAssetFrozen(asset.clone()));
+        Self::extend_instance_ttl(&env);
+        events::funding_asset_freeze_set(&env, &asset, false);
+    }
+
+    /// Short alias for [`Self::freeze_funding_asset`].
+    pub fn freeze_asset(env: Env, asset: Address) {
+        Self::freeze_funding_asset(env, asset);
+    }
+
+    /// Short alias for [`Self::unfreeze_funding_asset`].
+    pub fn unfreeze_asset(env: Env, asset: Address) {
+        Self::unfreeze_funding_asset(env, asset);
+    }
+
+    /// Reports whether a funding asset is frozen.
+    pub fn is_funding_asset_frozen(env: Env, asset: Address) -> bool {
+        let key = DataKey::FundingAssetFrozen(asset);
+        let frozen = env.storage().persistent().has(&key);
+        if frozen {
+            bump_persistent(&env, &key);
+        }
+        frozen
+    }
+
+    /// Short alias for [`Self::is_funding_asset_frozen`].
+    pub fn is_asset_frozen(env: Env, asset: Address) -> bool {
+        Self::is_funding_asset_frozen(env, asset)
+    }
+
+    /// Sets the freeze state for a supported funding asset.
+    pub fn set_funding_asset_frozen(env: Env, asset: Address, frozen: bool) {
+        if frozen {
+            Self::freeze_funding_asset(env, asset);
+        } else {
+            Self::unfreeze_funding_asset(env, asset);
+        }
+    }
+
     /// Removes an asset from the allow-list of funding assets.
     ///
     /// Removing an asset that is not currently supported is a no-op. Once
@@ -784,6 +880,9 @@ impl InvoiceContract {
         env.storage()
             .persistent()
             .remove(&DataKey::AssetMetadata(asset.clone()));
+        env.storage()
+            .persistent()
+            .remove(&DataKey::FundingAssetFrozen(asset.clone()));
 
         if let Some(list) = env
             .storage()
@@ -1091,6 +1190,9 @@ impl InvoiceContract {
         if !env.storage().persistent().has(&asset_key) {
             panic_with_error!(env, InvoiceError::UnsupportedAsset);
         }
+        if env.storage().persistent().has(&DataKey::FundingAssetFrozen(funding_asset.clone())) {
+            panic_with_error!(env, InvoiceError::AssetFrozen);
+        }
         // Issue #863 keep-alive (bump-on-use): every invoice actually
         // created against an asset re-extends that asset's allow-list
         // marker, so a marker cannot lapse underneath a still-in-use asset
@@ -1364,6 +1466,20 @@ impl InvoiceContract {
         if invoice.status != InvoiceStatus::Created {
             panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
         }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::FundingAssetFrozen(invoice.funding_asset.clone()))
+        {
+            panic_with_error!(&env, InvoiceError::AssetFrozen);
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::InvoiceHeld(invoice_id.clone()))
+        {
+            panic_with_error!(&env, InvoiceError::InvoiceHeld);
+        }
         if Self::get_buyer_acknowledgement(env.clone())
             && !Self::has_buyer_listing_acknowledged(&env, &invoice_id)
         {
@@ -1530,6 +1646,20 @@ impl InvoiceContract {
             authorized.push_back(invoice.issuer.clone());
         }
         if invoice.status != InvoiceStatus::Created {
+            return false;
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::FundingAssetFrozen(invoice.funding_asset.clone()))
+        {
+            return false;
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::InvoiceHeld(invoice_id.clone()))
+        {
             return false;
         }
         if Self::get_buyer_acknowledgement(env.clone())
@@ -1823,6 +1953,31 @@ impl InvoiceContract {
         if asset_address != invoice.funding_asset {
             panic_with_error!(&env, InvoiceError::UnsupportedAsset);
         }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::FundingAssetFrozen(invoice.funding_asset.clone()))
+        {
+            panic_with_error!(&env, InvoiceError::AssetFrozen);
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::InvoiceHeld(invoice_id.clone()))
+        {
+            panic_with_error!(&env, InvoiceError::InvoiceHeld);
+        }
+        let registry_id: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::RegistryContract)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+        require_verified(
+            &env,
+            &registry_id,
+            &invoice.issuer,
+            InvoiceError::IssuerNotVerified,
+        );
 
         invoice.status = InvoiceStatus::Funded;
         invoice.funded_amount = funded_amount;
@@ -2365,26 +2520,12 @@ impl InvoiceContract {
                 .clone()
                 .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
             let face_value = invoice.face_value;
-            let funded_amount = invoice.funded_amount;
 
             let now = env.ledger().timestamp();
-            let funded_at = invoice
+            let _funded_at = invoice
                 .funded_at
                 .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
-            let discount = face_value.saturating_sub(funded_amount);
-            let term = invoice.due_date.saturating_sub(funded_at);
-            let elapsed = now.saturating_sub(funded_at);
-            // Stop accrual at maturity before multiplying: late repayment
-            // cannot earn more than the discount or overflow on elapsed time.
-            let earned_by_pool = if term == 0 || elapsed >= term {
-                discount
-            } else {
-                discount
-                    .checked_mul(elapsed as u128)
-                    .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::MathOverflow))
-                    / (term as u128)
-            };
-            let refund_to_buyer = discount - earned_by_pool;
+            let (_, refund_to_buyer) = repayment_discount_preview(&env, &invoice);
 
             // Step 2: escrow releases full face_value back to pool
             let mut escrow_args = Vec::new(&env);
@@ -2517,10 +2658,7 @@ impl InvoiceContract {
             .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
 
         let face_value = invoice.face_value;
-        let funded_amount = invoice.funded_amount;
-        let discount = face_value.saturating_sub(funded_amount);
-
-        let funded_at = invoice
+        let _funded_at = invoice
             .funded_at
             .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
         let now = env.ledger().timestamp();
@@ -2529,18 +2667,7 @@ impl InvoiceContract {
         }
 
         let _prev_status = invoice.status;
-        let term = invoice.due_date.saturating_sub(funded_at);
-        let elapsed = now.saturating_sub(funded_at);
-
-        let earned_by_pool = if term == 0 {
-            discount
-        } else {
-            discount
-                .checked_mul(elapsed as u128)
-                .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::MathOverflow))
-                / (term as u128)
-        };
-        let refund_to_buyer = discount.saturating_sub(earned_by_pool);
+        let (_, refund_to_buyer) = repayment_discount_preview(&env, &invoice);
 
         let buyer = invoice.buyer.clone();
         let funding_asset = invoice.funding_asset.clone();
@@ -2893,6 +3020,80 @@ impl InvoiceContract {
             .persistent()
             .get(&DataKey::BuyerListingAcknowledgement(invoice_id.clone()))
             .unwrap_or(false)
+    }
+
+    /// Places a buyer-authenticated emergency hold on a Created or Listed
+    /// invoice. A held invoice cannot be listed or funded.
+    pub fn hold_invoice(env: Env, invoice_id: BytesN<32>) -> bool {
+        require_not_paused(&env);
+        let invoice = Self::get_invoice(&env, invoice_id.clone());
+        if invoice.status != InvoiceStatus::Created
+            && invoice.status != InvoiceStatus::Listed
+        {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+        invoice.buyer.require_auth();
+        let key = DataKey::InvoiceHeld(invoice_id.clone());
+        if env.storage().persistent().has(&key) {
+            return true;
+        }
+        env.storage().persistent().set(&key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::extend_instance_ttl(&env);
+        events::invoice_hold_set(&env, &invoice_id, &invoice.buyer, true);
+        true
+    }
+
+    /// Releases a buyer-authenticated hold while the invoice is Created or
+    /// Listed.
+    pub fn release_invoice_hold(env: Env, invoice_id: BytesN<32>) -> bool {
+        require_not_paused(&env);
+        let invoice = Self::get_invoice(&env, invoice_id.clone());
+        if invoice.status != InvoiceStatus::Created
+            && invoice.status != InvoiceStatus::Listed
+        {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+        invoice.buyer.require_auth();
+        let key = DataKey::InvoiceHeld(invoice_id.clone());
+        if !env.storage().persistent().has(&key) {
+            return true;
+        }
+        env.storage().persistent().remove(&key);
+        Self::extend_instance_ttl(&env);
+        events::invoice_hold_set(&env, &invoice_id, &invoice.buyer, false);
+        true
+    }
+
+    /// Short alias for [`Self::hold_invoice`].
+    pub fn set_invoice_hold(env: Env, invoice_id: BytesN<32>, held: bool) -> bool {
+        if held {
+            Self::hold_invoice(env, invoice_id)
+        } else {
+            Self::release_invoice_hold(env, invoice_id)
+        }
+    }
+
+    /// Reports whether a buyer hold is active for an invoice.
+    pub fn is_invoice_held(env: Env, invoice_id: BytesN<32>) -> bool {
+        let key = DataKey::InvoiceHeld(invoice_id.clone());
+        let held = env.storage().persistent().has(&key);
+        if held {
+            bump_persistent(&env, &key);
+        }
+        held
+    }
+
+    /// Short read alias for [`Self::is_invoice_held`].
+    pub fn get_invoice_held(env: Env, invoice_id: BytesN<32>) -> bool {
+        Self::is_invoice_held(env, invoice_id)
+    }
+
+    /// Alias for [`Self::is_invoice_held`].
+    pub fn get_invoice_hold(env: Env, invoice_id: BytesN<32>) -> bool {
+        Self::is_invoice_held(env, invoice_id)
     }
 
     /// Returns the current listing expiry window in seconds.
@@ -3470,6 +3671,44 @@ impl InvoiceContract {
         settlement_summary_from_invoice(&env, &invoice)
     }
 
+    /// Returns the exact buyer repayment transfer preview at the current ledger
+    /// timestamp. `gross_amount` is the token amount that `repay` or
+    /// `repay_early` transfers, `expected_refund` is returned to the buyer,
+    /// and `net_amount` is the buyer's effective cost.
+    pub fn get_repayment_quote(env: Env, invoice_id: BytesN<32>) -> RepaymentQuote {
+        let invoice = Self::get_invoice(&env, invoice_id);
+        let gross_amount = if invoice.status == InvoiceStatus::Confirmed
+            && env.ledger().timestamp() < invoice.due_date
+        {
+            // repay_early currently settles in full.
+            invoice.face_value
+        } else {
+            invoice.remaining_balance
+        };
+        let (_, expected_refund) = repayment_discount_preview(&env, &invoice);
+        let net_amount = gross_amount.saturating_sub(expected_refund);
+        RepaymentQuote {
+            gross_amount,
+            expected_refund,
+            net_amount,
+        }
+    }
+
+    /// Alias for [`Self::get_repayment_quote`].
+    pub fn get_repay_quote(env: Env, invoice_id: BytesN<32>) -> RepaymentQuote {
+        Self::get_repayment_quote(env, invoice_id)
+    }
+
+    /// Alias for [`Self::get_repayment_quote`].
+    pub fn get_current_repayment_quote(env: Env, invoice_id: BytesN<32>) -> RepaymentQuote {
+        Self::get_repayment_quote(env, invoice_id)
+    }
+
+    /// Alias for [`Self::get_repayment_quote`].
+    pub fn quote_repayment(env: Env, invoice_id: BytesN<32>) -> RepaymentQuote {
+        Self::get_repayment_quote(env, invoice_id)
+    }
+
     /// Reports whether a listed invoice passes its invoice-level funding checks.
     ///
     /// Checks listing status and expiry, attestation presence and validity,
@@ -3530,6 +3769,20 @@ impl InvoiceContract {
         if !asset_supported {
             rejection_reasons.push_back(InvoiceFundingRejectionReason::UnsupportedAsset);
         }
+        let asset_frozen = env
+            .storage()
+            .persistent()
+            .has(&DataKey::FundingAssetFrozen(invoice.funding_asset.clone()));
+        if asset_frozen {
+            rejection_reasons.push_back(InvoiceFundingRejectionReason::AssetFrozen);
+        }
+        let invoice_held = env
+            .storage()
+            .persistent()
+            .has(&DataKey::InvoiceHeld(invoice_id));
+        if invoice_held {
+            rejection_reasons.push_back(InvoiceFundingRejectionReason::InvoiceHeld);
+        }
 
         let discount_bps_valid = (1..=5000).contains(&invoice.discount_bps);
         if !discount_bps_valid {
@@ -3543,6 +3796,8 @@ impl InvoiceContract {
             issuer_verified,
             buyer_verified,
             asset_supported,
+            asset_frozen,
+            invoice_held,
             discount_bps_valid,
             is_eligible: rejection_reasons.is_empty(),
             rejection_reasons,
