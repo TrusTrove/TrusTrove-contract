@@ -37,48 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "X3mbp"
-                      },
-                      "val": {
-                        "string": "qxnDBH_f"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "gD1Z1PBP"
-                      },
-                      "val": {
-                        "string": "PelmO70z_8g_8IY3Sm_e"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "j"
-                      },
-                      "val": {
-                        "string": "aynKc_9"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "lY"
-                      },
-                      "val": {
-                        "string": "q"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "rl3a10j"
-                      },
-                      "val": {
-                        "string": "_"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -175,48 +134,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "X3mbp"
-                            },
-                            "val": {
-                              "string": "qxnDBH_f"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "gD1Z1PBP"
-                            },
-                            "val": {
-                              "string": "PelmO70z_8g_8IY3Sm_e"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "j"
-                            },
-                            "val": {
-                              "string": "aynKc_9"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "lY"
-                            },
-                            "val": {
-                              "string": "q"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "rl3a10j"
-                            },
-                            "val": {
-                              "string": "_"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {

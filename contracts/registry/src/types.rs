@@ -187,3 +187,29 @@ pub enum MetadataKeyPolicy {
     Unrestricted,
     AllowlistV1,
 }
+
+/// Per-address status produced by
+/// [`RegistryContract::batch_verify_profiles`](crate::RegistryContract::batch_verify_profiles)
+/// (#1257).
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BatchVerifyStatus {
+    /// The `Pending` profile transitioned to `Verified`.
+    Verified,
+    /// The profile was already `Verified`; left unchanged.
+    AlreadyVerified,
+    /// The profile is `Revoked`; left unchanged (use `reinstate` to restore).
+    Revoked,
+    /// No profile is stored for this address; left unchanged.
+    NotFound,
+}
+
+/// Per-address outcome returned by
+/// [`RegistryContract::batch_verify_profiles`](crate::RegistryContract::batch_verify_profiles)
+/// (#1257).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BatchVerifyOutcome {
+    pub address: Address,
+    pub status: BatchVerifyStatus,
+}

@@ -87,12 +87,13 @@ Only the stored admin address may call this function.
 
 | Function | Contract | Why |
 |----------|----------|-----|
-| `revoke` | Registry | Prevents unauthorised removal of profiles |
+| `revoke`, `batch_revoke` | Registry | Prevents unauthorised removal of profiles |
 | `reinstate` | Registry | Kept admin-only (not delegated to the verifier role, #732) |
 | `set_verifier`, `remove_verifier` | Registry | Assigning the verifier role is an admin decision (#732) |
 | `issue_verifier_permit`, `revoke_verifier_permit` | Registry | Granting temporary verification authority is an admin decision (#1259) |
 | `renew_verification` | Registry | Verification expiry is admin policy; verifiers cannot lift it (#1260) |
-| `batch_register_issuers` | Registry | Batch operations gated by admin |
+| `batch_register_issuers`, `batch_register_buyers` | Registry | Batch operations gated by admin |
+| `batch_verify_profiles` | Registry | Cohort batch verification gated by admin (#1257) |
 | `set_pool_contract` | Invoice | Wiring a new pool changes fund flows |
 | `set_expiry_window` | Invoice | Configuration parameter |
 | `fund_invoice` | Pool | (*currently*) Capital allocation from pool |
@@ -209,7 +210,7 @@ Any account can call these.
 
 | Function | Contract | Notes |
 |----------|----------|-------|
-| `get_profile`, `is_verified`, `get_verification_status`, `get_admin`, `get_verifier` | Registry | Read-only views |
+| `get_profile`, `is_verified`, `is_verified_for_role`, `get_verification_status`, `get_admin`, `get_verifier`, `get_metadata` | Registry | Read-only views |
 | `get`, `exists`, `get_status`, `get_face_value`, `get_discount_bps`, `get_funding_asset`, `get_issuer`, `get_by_status`, `get_invoice_ids_by_status`, `get_by_issuer`, `get_issuer_invoice_ids`, `get_by_buyer`, `get_buyer_invoice_ids`, `get_invoice_count_by_issuer`, `get_invoice_count_by_buyer`, `get_counts`, `get_expiry_window`, `get_attestation_evidence_hash`, `get_listing_expiry_preview`, `get_funding_eligibility`, `get_repayment_eligibility` | Invoice | Read-only views |
 | `get_locked`, `get_history` | Escrow | Read-only views |
 | `get_stats`, `get_lp_position`, `get_utilization_rate`, `get_usdc_asset` | Pool | Read-only views |

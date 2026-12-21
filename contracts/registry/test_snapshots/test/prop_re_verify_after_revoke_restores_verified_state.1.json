@@ -40,10 +40,10 @@
                   "map": [
                     {
                       "key": {
-                        "string": "aw_p5c"
+                        "string": "_he6__lpf"
                       },
                       "val": {
-                        "string": "4__n8w3_j___R"
+                        "string": "1Nr8g"
                       }
                     }
                   ]
@@ -541,10 +541,10 @@
                         "map": [
                           {
                             "key": {
-                              "string": "aw_p5c"
+                              "string": "_he6__lpf"
                             },
                             "val": {
-                              "string": "4__n8w3_j___R"
+                              "string": "1Nr8g"
                             }
                           }
                         ]
@@ -724,6 +724,51 @@
                 "durability": "persistent",
                 "val": {
                   "u64": "8"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "VerificationChangedAt"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "VerificationChangedAt"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u64": "0"
                 }
               }
             },

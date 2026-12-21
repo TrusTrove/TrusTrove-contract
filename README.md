@@ -151,11 +151,14 @@ Created → Listed → Funded → Active → Confirmed → Repaid
 ```
 
 ```
-create(issuer, buyer, face_value, due_date, funding_asset) → invoice_id
+create(issuer, buyer, face_value, due_date, funding_asset, memo_hash) → invoice_id  ← role-verified issuer & buyer
 batch_create(issuer, entries) → Vec<invoice_id>   ← atomic, max 50 entries
 submit_attestation(invoice_id, payload, signature) → bool
-list_for_financing(invoice_id, discount_bps) → bool
+list_for_financing(invoice_id, discount_bps) → bool  ← enforces max listing risk score cap
 batch_list_for_financing(entries) → Vec<invoice_id>  ← tolerant, max 50 entries
+extend_due_date(invoice_id, new_due_date) → bool     ← dual issuer+buyer auth, bounded extension
+set_max_listing_risk_score(max_risk_score) / get_max_listing_risk_score() → u32
+set_max_due_date_extension(max_extension) / get_max_due_date_extension() → u64
 mark_funded(invoice_id, funded_amount) → bool   ← pool_contract only
 mark_shipped(invoice_id) → bool
 confirm_delivery(invoice_id, confirmer) → bool  ← dual confirmation required
@@ -214,6 +217,12 @@ loop {
 - Only the invoice `issuer` can call this.
 - Requires invoice to be in `Created` status.
 - Requires an active, non-expired risk attestation from an authorized Underwrite agent (`AttestationExpired` (#30) if its `valid_until` has passed).
+- Enforces the admin-configured maximum attestation risk score (`get_max_listing_risk_score()`, defaulting to `10_000` bps); over-limit listings are rejected with `RiskScoreTooHigh` (#37) before any status change (#1265).
+
+#### `extend_due_date(invoice_id, new_due_date) → bool`
+- Allows both the invoice `issuer` and `buyer` (dual authorization) to mutually extend `due_date` before repayment or default (`Created`, `Listed`, `Funded`, `Active`, or `Confirmed`) without altering `face_value` or other financing terms (#1266).
+- `new_due_date` must be strictly greater than both the current `due_date` and the ledger timestamp (`InvalidDueDate` (#7) otherwise), and cumulative extensions may not exceed `original_due_date + get_max_due_date_extension()` (`DueDateExtensionExceeded` (#38) otherwise; default cap is 90 days, admin-configurable up to 365 days via `set_max_due_date_extension`).
+- Emits `due_date_extended(invoice_id, old_due_date, new_due_date)`.
 
 #### `get_invoice_ids_by_status(status, cursor, page_size) → InvoiceIdPage`
 - Cursor-driven, ID-only view of one status for indexers (#1152). Each call reads at most `page_size` status-index rows and their membership markers, and never decodes an `Invoice` record.
@@ -423,12 +432,14 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `withdraw_registration` | `withdraw_registration(address: Address, index: u32) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
+| Registry | `get_metadata` | `get_metadata(address: Address, key: String) -> Option<String>` |
 | Registry | `batch_get_metadata_key` | `batch_get_metadata_key(addresses: Vec<Address>, metadata_key: String) -> Vec<(Address, Option<String>)>` |
 | Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_registered_at` | `get_registered_at(address: Address) -> u64` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
 | Registry | `has_profile` | `has_profile(address: Address) -> bool` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
+| Registry | `is_verified_for_role` | `is_verified_for_role(address: Address, role: Role) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
 | Registry | `get_verification_changed_at` | `get_verification_changed_at(address: Address) -> Option<u64>` |
 | Registry | `renew_verification` | `renew_verification(address: Address, valid_until: Option<u64>) -> bool` |
@@ -438,10 +449,12 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
+| Registry | `batch_revoke` | `batch_revoke(addresses: Vec<Address>) -> Vec<Address>` |
 | Registry | `revoke_with_reason` | `revoke_with_reason(address: Address, reason_hash: BytesN<32>) -> bool` |
 | Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
+| Registry | `batch_verify_profiles` | `batch_verify_profiles(addresses: Vec<Address>) -> Vec<BatchVerifyOutcome>` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Registry | `transfer_admin` | `transfer_admin(new_admin: Address) -> ()` |
 | Registry | `set_verifier` | `set_verifier(verifier: Address) -> ()` |
@@ -520,6 +533,11 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_expiry_window` | `get_expiry_window() -> u64` |
 | Invoice | `set_max_invoice_lifetime` | `set_max_invoice_lifetime(lifetime: u64) -> ()` |
 | Invoice | `get_max_invoice_lifetime` | `get_max_invoice_lifetime() -> u64` |
+| Invoice | `set_max_listing_risk_score` | `set_max_listing_risk_score(max_risk_score: u32) -> ()` |
+| Invoice | `get_max_listing_risk_score` | `get_max_listing_risk_score() -> u32` |
+| Invoice | `set_max_due_date_extension` | `set_max_due_date_extension(max_extension: u64) -> ()` |
+| Invoice | `get_max_due_date_extension` | `get_max_due_date_extension() -> u64` |
+| Invoice | `extend_due_date` | `extend_due_date(invoice_id: BytesN<32>, new_due_date: u64) -> bool` |
 | Invoice | `expire_listing` | `expire_listing(invoice_id: BytesN<32>, caller: Address) -> bool` |
 | Invoice | `get_status` | `get_status(invoice_id: BytesN<32>) -> u32` |
 | Invoice | `has_status_membership` | `has_status_membership(status: InvoiceStatus, invoice_id: BytesN<32>) -> bool` |
@@ -666,7 +684,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 253 public entry points across five deployable contracts.**
+**Total: 262 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
@@ -1114,6 +1132,14 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 | 28 | `BatchSizeExceeded` | Batch entry point was given more than `MAX_BATCH_SIZE` (50) entries |
 | 29 | `PayloadBindingMismatch` | Attestation payload bound to a different contract address or network (issue #822) |
 | 30 | `AttestationExpired` | Attestation payload/record past its `valid_until` at submission or listing (issue #823) |
+| 31 | `InvalidRiskScore` | Attestation payload or `set_max_listing_risk_score` risk score exceeds 10,000 bps |
+| 32 | `InvalidRecoveryId` | Signature recovery id is outside Soroban's supported range (`0..=3`) |
+| 33 | `BuyerAcknowledgementRequired` | Listing is blocked until the buyer acknowledges the invoice |
+| 34 | `InvalidEvidenceHash` | Proof-of-delivery evidence hash is invalid (e.g. all zeros) |
+| 35 | `EvidenceAlreadyRecorded` | Proof-of-delivery evidence hash has already been recorded for this invoice |
+| 36 | `InvalidPartyRole` | Party's registry role does not match its invoice role (`issuer` must be `Role::Issuer`, `buyer` must be `Role::Buyer`, issue #1264) |
+| 37 | `RiskScoreTooHigh` | Invoice attestation `risk_score` exceeds the admin-configured listing risk score cap (issue #1265) |
+| 38 | `DueDateExtensionExceeded` | Requested `new_due_date` exceeds the maximum cumulative extension from the original due date (issue #1266) |
 
 #### Pool Contract (`PoolError`)
 

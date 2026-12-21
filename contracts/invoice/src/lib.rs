@@ -45,6 +45,18 @@ pub const MAX_ASSET_CODE_LEN: u32 = 32;
 /// Default delay after an invoice's due date before it can be defaulted.
 pub const DEFAULT_GRACE_SECONDS: u64 = 24 * 60 * 60;
 
+/// Default (and maximum valid) attestation risk score permitted by
+/// `list_for_financing`, in basis points (`10_000` = 100%, issue #1265).
+pub const DEFAULT_MAX_LISTING_RISK_SCORE: u32 = 10_000;
+
+/// Default maximum cumulative due-date extension permitted by
+/// `extend_due_date` (90 days in seconds, issue #1266).
+pub const DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS: u64 = 90 * 24 * 60 * 60;
+
+/// Hard upper bound for the admin-configurable due-date extension cap
+/// (365 days in seconds, issue #1266).
+pub const MAX_DUE_DATE_EXTENSION_SECONDS: u64 = 365 * 24 * 60 * 60;
+
 /// Fixed 32-byte domain separator that Underwrite agents must include in
 /// the [`AttestationPayload`] they sign. Binds a signature to this
 /// contract's attestation scheme specifically, so it can't be replayed
@@ -988,6 +1000,9 @@ impl InvoiceContract {
     /// * `InvoiceError::NotFound` if the contract has not been initialized.
     /// * `InvoiceError::IssuerNotVerified` if the issuer is not verified in the registry.
     /// * `InvoiceError::BuyerNotVerified` if the buyer is not verified in the registry.
+    /// * `InvoiceError::InvalidPartyRole` if `issuer` is not registered with
+    ///   `Role::Issuer` or `buyer` is not registered with `Role::Buyer` in the
+    ///   registry (issue #1264).
     /// * `InvoiceError::InvalidFaceValue` if `face_value` is less than
     ///   [`MIN_FACE_VALUE`] (zero included): dust face values can never be
     ///   funded because the pool's `funded_amount` rounds to zero at high
@@ -1084,8 +1099,20 @@ impl InvoiceContract {
             .get(&DataKey::RegistryContract)
             .unwrap_or_else(|| panic_with_error!(env, InvoiceError::NotFound));
 
-        require_verified(env, &registry_id, &issuer, InvoiceError::IssuerNotVerified);
-        require_verified(env, &registry_id, &buyer, InvoiceError::BuyerNotVerified);
+        require_verified_role(
+            env,
+            &registry_id,
+            &issuer,
+            RegistryRole::Issuer,
+            InvoiceError::IssuerNotVerified,
+        );
+        require_verified_role(
+            env,
+            &registry_id,
+            &buyer,
+            RegistryRole::Buyer,
+            InvoiceError::BuyerNotVerified,
+        );
 
         let asset_key = DataKey::SupportedAsset(funding_asset.clone());
         if !env.storage().persistent().has(&asset_key) {
@@ -1327,6 +1354,9 @@ impl InvoiceContract {
     ///   valid_until`; equality on the boundary second is still valid
     ///   (issue #823).
     /// * `InvoiceError::InvalidStatusTransition` if invoice status is not `Created`.
+    /// * `InvoiceError::RiskScoreTooHigh` if the attestation's `risk_score`
+    ///   exceeds the admin-configured maximum listing risk score
+    ///   (`get_max_listing_risk_score`, defaulting to `10_000`, issue #1265).
     /// * `InvoiceError::IssuerNotVerified` if the issuer's registry verification
     ///   has since been revoked.
     /// * `InvoiceError::BuyerNotVerified` if the buyer's registry verification
@@ -1363,6 +1393,9 @@ impl InvoiceContract {
         invoice.issuer.require_auth();
         if invoice.status != InvoiceStatus::Created {
             panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+        if attestation.risk_score > Self::get_max_listing_risk_score(env.clone()) {
+            panic_with_error!(&env, InvoiceError::RiskScoreTooHigh);
         }
         if Self::get_buyer_acknowledgement(env.clone())
             && !Self::has_buyer_listing_acknowledged(&env, &invoice_id)
@@ -1518,18 +1551,21 @@ impl InvoiceContract {
             .storage()
             .persistent()
             .get(&DataKey::Attestation(invoice_id.clone()));
-        match attestation {
+        let attestation = match attestation {
             // Missing attestation, or one past `valid_until` (issue #823):
             // a failed entry, not a panic, so the batch keeps going.
             None => return false,
             Some(a) if env.ledger().timestamp() > a.valid_until => return false,
-            Some(_) => {}
-        }
+            Some(a) => a,
+        };
         if !authorized.contains(&invoice.issuer) {
             invoice.issuer.require_auth();
             authorized.push_back(invoice.issuer.clone());
         }
         if invoice.status != InvoiceStatus::Created {
+            return false;
+        }
+        if attestation.risk_score > Self::get_max_listing_risk_score(env.clone()) {
             return false;
         }
         if Self::get_buyer_acknowledgement(env.clone())
@@ -2265,7 +2301,7 @@ impl InvoiceContract {
     /// `partial_repayment_received` is emitted. Once the cumulative repayment
     /// reaches `face_value`, escrow releases the funds to the pool, the pool's
     /// repayment accounting is updated, the invoice transitions to `Repaid`,
-    /// and `invoice_repaid` is emitted.
+    /// and `invoice_repaid` plus `repayment_receipt` are emitted (issue #1267).
     ///
     /// Yield accrues linearly from `funded_at` to `due_date`, capped at the
     /// full discount (`face_value - funded_amount`). At or after maturity
@@ -2420,8 +2456,19 @@ impl InvoiceContract {
             Self::save_invoice(&env, inv_key, &updated);
             Self::extend_instance_ttl(&env);
 
+            let net_pool_receipt = face_value.saturating_sub(refund_to_buyer);
+            let funding_asset = updated.funding_asset.clone();
             move_status_index(&env, &invoice_id, prev_status, InvoiceStatus::Repaid);
             events::invoice_repaid(&env, &invoice_id, updated.face_value);
+            events::repayment_receipt(
+                &env,
+                &invoice_id,
+                face_value,
+                refund_to_buyer,
+                net_pool_receipt,
+                &funding_asset,
+                now,
+            );
             true
         }
     }
@@ -2470,9 +2517,11 @@ impl InvoiceContract {
     /// same fund route as [`Self::repay`]) before maturity. Instead of the
     /// buyer owning the full unbilled discount, the pool only earns the
     /// discount for the portion of the term that has already elapsed; the
-    /// remaining discount is refunded back to the buyer. This function must
-    /// be called before `due_date` — once the invoice is due, use
-    /// [`Self::repay`] instead.
+    /// remaining discount is refunded back to the buyer. On success, emits
+    /// both `invoice_repaid` and `repayment_receipt` with gross payment,
+    /// buyer refund, net pool receipt, funding asset, and ledger timestamp
+    /// (issue #1267). This function must be called before `due_date` — once
+    /// the invoice is due, use [`Self::repay`] instead.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -2596,6 +2645,7 @@ impl InvoiceContract {
         Self::save_invoice(&env, inv_key, &updated);
         Self::extend_instance_ttl(&env);
 
+        let net_pool_receipt = face_value.saturating_sub(refund_to_buyer);
         move_status_index(
             &env,
             &invoice_id,
@@ -2603,6 +2653,15 @@ impl InvoiceContract {
             InvoiceStatus::Repaid,
         );
         events::invoice_repaid(&env, &invoice_id, updated.face_value);
+        events::repayment_receipt(
+            &env,
+            &invoice_id,
+            face_value,
+            refund_to_buyer,
+            net_pool_receipt,
+            &funding_asset,
+            now,
+        );
         true
     }
 
@@ -2961,6 +3020,193 @@ impl InvoiceContract {
             .instance()
             .get(&DataKey::MaxInvoiceLifetime)
             .unwrap_or(MAX_INVOICE_LIFETIME_SECONDS)
+    }
+
+    /// Sets the maximum permitted attestation risk score (in basis points,
+    /// `0..=10_000`) for future `list_for_financing` calls (issue #1265).
+    ///
+    /// Already-listed invoices are unaffected when the cap is lowered.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `max_risk_score` - Maximum risk score in basis points (`0..=10_000`).
+    ///
+    /// # Auth
+    /// Requires authorization from the contract admin.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotInitialized` if the contract admin is not set.
+    /// * `InvoiceError::InvalidRiskScore` if `max_risk_score > 10_000`.
+    pub fn set_max_listing_risk_score(env: Env, max_risk_score: u32) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+
+        if max_risk_score > DEFAULT_MAX_LISTING_RISK_SCORE {
+            panic_with_error!(&env, InvoiceError::InvalidRiskScore);
+        }
+
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxListingRiskScore, &max_risk_score);
+        events::max_listing_risk_score_set(&env, max_risk_score);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the maximum permitted attestation risk score (in basis points)
+    /// for `list_for_financing` (issue #1265).
+    ///
+    /// Defaults to [`DEFAULT_MAX_LISTING_RISK_SCORE`] (`10_000`) when unset.
+    pub fn get_max_listing_risk_score(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxListingRiskScore)
+            .unwrap_or(DEFAULT_MAX_LISTING_RISK_SCORE)
+    }
+
+    /// Sets the maximum cumulative due-date extension window (in seconds)
+    /// permitted by [`Self::extend_due_date`] (issue #1266).
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `max_extension` - Maximum cumulative extension in seconds
+    ///   (`1..=MAX_DUE_DATE_EXTENSION_SECONDS`).
+    ///
+    /// # Auth
+    /// Requires authorization from the contract admin.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotInitialized` if the contract admin is not set.
+    /// * `InvoiceError::InvalidConfiguration` if `max_extension == 0` or
+    ///   exceeds [`MAX_DUE_DATE_EXTENSION_SECONDS`].
+    pub fn set_max_due_date_extension(env: Env, max_extension: u64) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+
+        if max_extension == 0 || max_extension > MAX_DUE_DATE_EXTENSION_SECONDS {
+            panic_with_error!(&env, InvoiceError::InvalidConfiguration);
+        }
+
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxDueDateExtension, &max_extension);
+        events::max_due_date_extension_set(&env, max_extension);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the maximum cumulative due-date extension window in seconds
+    /// enforced by [`Self::extend_due_date`] (issue #1266).
+    ///
+    /// Defaults to [`DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS`] (90 days) if
+    /// unset.
+    pub fn get_max_due_date_extension(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxDueDateExtension)
+            .unwrap_or(DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS)
+    }
+
+    /// Extends an invoice's `due_date` with mutual issuer and buyer approval
+    /// before repayment or default (issue #1266).
+    ///
+    /// Only `due_date` changes; `face_value`, `discount_bps`, `funded_amount`,
+    /// `remaining_balance`, and `status` remain unchanged. To prevent unbounded
+    /// repeated extensions, the invoice's original pre-extension due date is
+    /// recorded in `DataKey::OriginalDueDate(invoice_id)` on the first
+    /// extension, and every `new_due_date` must satisfy
+    /// `new_due_date <= original_due_date + get_max_due_date_extension()`.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice whose due date is being extended.
+    /// * `new_due_date` - The proposed Unix timestamp (seconds), strictly
+    ///   greater than both the current `due_date` and the ledger timestamp.
+    ///
+    /// # Auth
+    /// Requires authorization from both the invoice's `issuer` and `buyer`.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice does not exist.
+    /// * `InvoiceError::InvalidStatusTransition` if the invoice is already in
+    ///   a terminal state (`Repaid`, `Defaulted`, `Expired`, or `Cancelled`).
+    /// * `InvoiceError::InvalidDueDate` if `new_due_date <= invoice.due_date`
+    ///   or `new_due_date <= env.ledger().timestamp()`.
+    /// * `InvoiceError::DueDateExtensionExceeded` if `new_due_date` exceeds
+    ///   `original_due_date + get_max_due_date_extension()`.
+    /// * `InvoiceError::MathOverflow` if `original_due_date + max_extension`
+    ///   overflows `u64`.
+    ///
+    /// # Events
+    /// Emits `due_date_extended` with topics `(due_date_extended, invoice_id)`
+    /// and payload `(old_due_date, new_due_date)`.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the due date is updated.
+    pub fn extend_due_date(env: Env, invoice_id: BytesN<32>, new_due_date: u64) -> bool {
+        require_not_paused(&env);
+        let inv_key = DataKey::Invoice(invoice_id.clone());
+        let mut invoice: Invoice = env
+            .storage()
+            .persistent()
+            .get(&inv_key)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+
+        invoice.issuer.require_auth();
+        invoice.buyer.require_auth();
+
+        let extendable_status = matches!(
+            invoice.status,
+            InvoiceStatus::Created
+                | InvoiceStatus::Listed
+                | InvoiceStatus::Funded
+                | InvoiceStatus::Active
+                | InvoiceStatus::Confirmed
+        );
+        if !extendable_status {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+
+        let now = env.ledger().timestamp();
+        if new_due_date <= invoice.due_date || new_due_date <= now {
+            panic_with_error!(&env, InvoiceError::InvalidDueDate);
+        }
+
+        let orig_key = DataKey::OriginalDueDate(invoice_id.clone());
+        let stored_original: Option<u64> = env.storage().persistent().get(&orig_key);
+        let original_due_date = stored_original.unwrap_or(invoice.due_date);
+        let max_extension = Self::get_max_due_date_extension(env.clone());
+        let max_allowed_due_date = original_due_date
+            .checked_add(max_extension)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::MathOverflow));
+        if new_due_date > max_allowed_due_date {
+            panic_with_error!(&env, InvoiceError::DueDateExtensionExceeded);
+        }
+
+        if stored_original.is_none() {
+            env.storage()
+                .persistent()
+                .set(&orig_key, &original_due_date);
+        }
+        env.storage()
+            .persistent()
+            .extend_ttl(&orig_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        let old_due_date = invoice.due_date;
+        invoice.due_date = new_due_date;
+        Self::save_invoice(&env, inv_key, &invoice);
+        Self::extend_instance_ttl(&env);
+
+        events::due_date_extended(&env, &invoice_id, old_due_date, new_due_date);
+        true
     }
 
     /// Expires a listing whose expiry window has passed.
@@ -4548,6 +4794,26 @@ fn require_verified(env: &Env, registry_id: &Address, addr: &Address, err: Invoi
     let verified: bool = env.invoke_contract(registry_id, &Symbol::new(env, "is_verified"), args);
     if !verified {
         panic_with_error!(env, err);
+    }
+}
+
+/// Checks that an address is both verified in the registry and registered with
+/// the expected [`RegistryRole`] (`Issuer` or `Buyer`), panicking with
+/// `unverified_err` if not verified or [`InvoiceError::InvalidPartyRole`] if
+/// the stored profile role does not match (issue #1264).
+fn require_verified_role(
+    env: &Env,
+    registry_id: &Address,
+    addr: &Address,
+    expected_role: RegistryRole,
+    unverified_err: InvoiceError,
+) {
+    require_verified(env, registry_id, addr, unverified_err);
+    let mut args = Vec::new(env);
+    args.push_back(addr.clone().into_val(env));
+    let role: RegistryRole = env.invoke_contract(registry_id, &Symbol::new(env, "get_role"), args);
+    if role != expected_role {
+        panic_with_error!(env, InvoiceError::InvalidPartyRole);
     }
 }
 

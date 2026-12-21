@@ -34,10 +34,17 @@ export enum RegistryError {
   InvalidAdminTransfer = 15,
   UnknownMetadataKey = 16,
   InvalidStateTransition = 17,
-  InvalidVerificationExpiry = 18,
-  InvalidPermitExpiry = 19,
-  InvalidProfileIndex = 20,
+  DuplicateAddress = 18,
+  InvalidVerificationExpiry = 19,
+  InvalidPermitExpiry = 20,
+  InvalidProfileIndex = 21,
 }
+
+export type BatchVerifyStatus =
+  | { tag: "AlreadyVerified"; values?: void }
+  | { tag: "NotFound"; values?: void }
+  | { tag: "Revoked"; values?: void }
+  | { tag: "Verified"; values?: void };
 
 export type MetadataKeyPolicy =
   | { tag: "AllowlistV1"; values?: void }
@@ -52,6 +59,11 @@ export type VerificationStatus =
   | { tag: "Revoked"; values?: void }
   | { tag: "Unregistered"; values?: void }
   | { tag: "Verified"; values?: void };
+
+export interface BatchVerifyOutcome {
+  address: Address;
+  status: BatchVerifyStatus;
+}
 
 export interface PendingAdminTransfer {
   activates_at: u64;
@@ -70,11 +82,14 @@ export interface RegistryClient {
   batch_get_metadata_key(args: { addresses: Array<Address>; metadata_key: string }): Promise<Array<readonly [Address, Option<string>]>>;
   batch_register_buyers(args: { entries: Array<readonly [Address, Map<string, string>]> }): Promise<Array<Address>>;
   batch_register_issuers(args: { entries: Array<readonly [Address, Map<string, string>]> }): Promise<Array<Address>>;
+  batch_revoke(args: { addresses: Array<Address> }): Promise<Array<Address>>;
+  batch_verify_profiles(args: { addresses: Array<Address> }): Promise<Array<BatchVerifyOutcome>>;
   cancel_admin_transfer(args: { caller: Address }): Promise<void>;
   freeze_admin(): Promise<void>;
   get_admin(): Promise<Address>;
   get_allowed_metadata_keys(): Promise<Option<Array<string>>>;
   get_guardian(): Promise<Option<Address>>;
+  get_metadata(args: { address: Address; key: string }): Promise<Option<string>>;
   get_metadata_key_count(args: { address: Address }): Promise<u32>;
   get_metadata_key_policy(): Promise<MetadataKeyPolicy>;
   get_pending_admin_transfer(): Promise<Option<PendingAdminTransfer>>;
@@ -94,6 +109,7 @@ export interface RegistryClient {
   has_profile(args: { address: Address }): Promise<boolean>;
   is_admin_frozen(): Promise<boolean>;
   is_verified(args: { address: Address }): Promise<boolean>;
+  is_verified_for_role(args: { address: Address; role: Role }): Promise<boolean>;
   issue_verifier_permit(args: { verifier: Address; expires_at: u64 }): Promise<void>;
   list_profiles(args: { role: Role; start: u32; limit: u32 }): Promise<Array<Address>>;
   pause(): Promise<void>;
@@ -122,4 +138,4 @@ export interface RegistryClient {
   withdraw_registration(args: { address: Address; index: u32 }): Promise<boolean>;
 }
 
-export const REGISTRY_METHODS = ["__constructor", "accept_admin", "batch_get_metadata_key", "batch_register_buyers", "batch_register_issuers", "cancel_admin_transfer", "freeze_admin", "get_admin", "get_allowed_metadata_keys", "get_guardian", "get_metadata_key_count", "get_metadata_key_policy", "get_pending_admin_transfer", "get_profile", "get_profile_count", "get_profile_metadata_hash", "get_profile_version", "get_registered_at", "get_revocation_reason_hash", "get_role", "get_verification_changed_at", "get_verification_status", "get_verification_valid_until", "get_verified_since", "get_verifier", "get_verifier_permit", "has_profile", "is_admin_frozen", "is_verified", "issue_verifier_permit", "list_profiles", "pause", "propose_admin", "register_buyer", "register_issuer", "reinstate", "remove_guardian", "remove_metadata_key", "remove_verifier", "renew_verification", "revoke", "revoke_verifier_permit", "revoke_with_reason", "set_guardian", "set_metadata_key_policy", "set_verifier", "transfer_admin", "transfer_ownership", "unfreeze_admin", "unpause", "update_metadata", "update_profile", "upgrade", "verify_profile", "withdraw_registration"] as const;
+export const REGISTRY_METHODS = ["__constructor", "accept_admin", "batch_get_metadata_key", "batch_register_buyers", "batch_register_issuers", "batch_revoke", "batch_verify_profiles", "cancel_admin_transfer", "freeze_admin", "get_admin", "get_allowed_metadata_keys", "get_guardian", "get_metadata", "get_metadata_key_count", "get_metadata_key_policy", "get_pending_admin_transfer", "get_profile", "get_profile_count", "get_profile_metadata_hash", "get_profile_version", "get_registered_at", "get_revocation_reason_hash", "get_role", "get_verification_changed_at", "get_verification_status", "get_verification_valid_until", "get_verified_since", "get_verifier", "get_verifier_permit", "has_profile", "is_admin_frozen", "is_verified", "is_verified_for_role", "issue_verifier_permit", "list_profiles", "pause", "propose_admin", "register_buyer", "register_issuer", "reinstate", "remove_guardian", "remove_metadata_key", "remove_verifier", "renew_verification", "revoke", "revoke_verifier_permit", "revoke_with_reason", "set_guardian", "set_metadata_key_policy", "set_verifier", "transfer_admin", "transfer_ownership", "unfreeze_admin", "unpause", "update_metadata", "update_profile", "upgrade", "verify_profile", "withdraw_registration"] as const;

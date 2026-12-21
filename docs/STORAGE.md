@@ -175,6 +175,36 @@ profiles does not fetch every full `Profile`. Semantics:
   (extending their TTL when present), so existing stored profiles keep
   decoding unchanged.
 
+#### Single metadata field lookup (#1256)
+
+`get_metadata(address, key) -> Option<String>` exposes one metadata entry for
+a single profile without decoding the full map off-chain:
+
+- Returns `Some(value)` if the profile exists and stores `key`, or `None` if
+  the profile exists without `key`.
+- Panics with `RegistryError::NotFound` (`#3`) if no profile exists for
+  `address`, `RegistryError::InvalidMetadata` (`#6`) if `key` is empty or
+  longer than 64 characters, and `RegistryError::NotInitialized` (`#4`) if
+  uninitialized.
+- Extends both `Profile(address)` TTL and instance TTL on a successful profile
+  lookup; rejected calls leave storage and TTLs untouched.
+
+#### Batch revocation (#1254) and batch verification (#1257)
+
+- `batch_revoke(addresses) -> Vec<Address>` is an admin-only, bounded (≤ 50)
+  atomic batch revocation. It pre-checks that every address is registered
+  (panicking with `NotFound` before any write if any is missing), transitions
+  `Verified` and `Pending` profiles to `Revoked` (emitting one
+  `address_revoked` event and one `profile_version` bump per actual change),
+  and returns already-revoked addresses in encounter order.
+- `batch_verify_profiles(addresses) -> Vec<BatchVerifyOutcome>` is an
+  admin-only, bounded (≤ 50) batch approval for cohorts. It rejects duplicate
+  addresses up front with `DuplicateAddress` (`#18`), verifies `Pending`
+  profiles using the same state/event path as `verify_profile(..., true)`,
+  leaves `AlreadyVerified`, `Revoked`, and `NotFound` addresses untouched, and
+  returns per-address `BatchVerifyOutcome { address, status }` entries in input
+  order.
+
 `reinstate(address)` transition rule (#982): only a `Revoked` profile may be
 reinstated (to `Verified`). Calling it on a `Pending` or already `Verified`
 profile panics with `InvalidStateTransition` (`#17`) instead of silently
@@ -247,8 +277,11 @@ let status = if !profile_exists {
 
 #### Indexing Notes
 
-- Profiles are looked up by `is_verified(address)`; the per-role
-  `ProfileIndex` / `ProfileCount` keys back the enumeration views
+- Profiles are looked up by `is_verified(address)` and
+  `is_verified_for_role(address, role)` (#1255, which checks
+  `verified() && !revoked() && role() == role` against `packed_flags` and
+  returns `false` for missing, pending, revoked, or role-mismatched profiles);
+  the per-role `ProfileIndex` / `ProfileCount` keys back the enumeration views
   `get_profile_count(role)` and `list_profiles(role, start, limit)`.
 - `list_profiles` returns pages of at most 50 addresses (the same cap as the
   batch registration entry points) and panics with `PageSizeExceeded` (`#8`)
@@ -289,6 +322,8 @@ let status = if !profile_exists {
 | `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
+| `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
+| `MaxDueDateExtension` | `u64` | Maximum cumulative due-date extension window in seconds for `extend_due_date()` (default `7_776_000` = 90 days, capped at 365 days, issue #1266) | `set_max_due_date_extension()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -305,13 +340,20 @@ let status = if !profile_exists {
 | `BuyerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the buyer's delivery confirmation; read with `get_buyer_confirmed_at` (#1136) | First buyer `confirm_delivery()` |
 | `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
 | `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
+| `OriginalDueDate(BytesN<32>)` | `u64` | Original pre-extension `due_date` recorded once on an invoice's first `extend_due_date()` call so cumulative extensions remain bounded against `MaxDueDateExtension` without altering `Invoice` serialization (#1266) | First `extend_due_date()` |
 
-Status revision, acknowledgement, memo and confirmation metadata are stored
-separately from `Invoice`, so adding them does not alter the serialized invoice
-layout or prevent older invoice records from decoding. New keys are appended to
-`DataKey` so existing discriminants stay stable. The acknowledgement gate is
-disabled by default; disabling it permits all otherwise-valid created invoices
-to be listed, including invoices created before the setting was introduced.
+Status revision, acknowledgement, memo, original due-date, and confirmation
+metadata are stored separately from `Invoice`, so adding them does not alter
+the serialized invoice layout or prevent older invoice records from decoding.
+New keys are appended to `DataKey` so existing discriminants stay stable.
+`create()` validates both `is_verified(addr)` and `get_role(addr)` against the
+registry (`Role::Issuer` for `issuer`, `Role::Buyer` for `buyer`), rejecting
+mismatched or swapped roles with `InvalidPartyRole` (#1264). The
+acknowledgement gate is disabled by default; disabling it permits all
+otherwise-valid created invoices to be listed, including invoices created
+before the setting was introduced. The listing risk score cap defaults to
+`10_000` bps when unset, preserving existing listing behavior until tightened
+by the admin (#1265).
 
 #### Supported Asset Allow-List
 

@@ -40,34 +40,18 @@
                   "map": [
                     {
                       "key": {
-                        "string": "I__0_r9WI2"
+                        "string": "Q_uciR"
                       },
                       "val": {
-                        "string": "_y"
+                        "string": "j4XgK_gsL1_kMB"
                       }
                     },
                     {
                       "key": {
-                        "string": "WXh3w_TPSO"
+                        "string": "_q_y"
                       },
                       "val": {
-                        "string": "knI1_"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "_yXByA_u5x"
-                      },
-                      "val": {
-                        "string": "xaf9_OM0gfoO"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "d9CdCE"
-                      },
-                      "val": {
-                        "string": "e7Y4__VS05fF_Z"
+                        "string": "P_8"
                       }
                     }
                   ]
@@ -565,34 +549,18 @@
                         "map": [
                           {
                             "key": {
-                              "string": "I__0_r9WI2"
+                              "string": "Q_uciR"
                             },
                             "val": {
-                              "string": "_y"
+                              "string": "j4XgK_gsL1_kMB"
                             }
                           },
                           {
                             "key": {
-                              "string": "WXh3w_TPSO"
+                              "string": "_q_y"
                             },
                             "val": {
-                              "string": "knI1_"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "_yXByA_u5x"
-                            },
-                            "val": {
-                              "string": "xaf9_OM0gfoO"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "d9CdCE"
-                            },
-                            "val": {
-                              "string": "e7Y4__VS05fF_Z"
+                              "string": "P_8"
                             }
                           }
                         ]
@@ -772,6 +740,51 @@
                 "durability": "persistent",
                 "val": {
                   "u64": "8"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "VerificationChangedAt"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "VerificationChangedAt"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u64": "0"
                 }
               }
             },
