@@ -12658,11 +12658,13 @@ fn test_invoice_created_before_counting_releases_no_capacity() {
         let store = env.storage().persistent();
         store.remove(&crate::DataKey::ActiveSlot(legacy.clone()));
         store.remove(&crate::DataKey::IssuerActiveCount(issuer.clone()));
+        store.remove(&crate::DataKey::BuyerActiveCount(buyer.clone()));
     });
     create_invoice(&env, &client, &issuer, &buyer, &usdc);
 
     assert!(client.cancel(&legacy));
     assert_eq!(client.get_issuer_active_invoice_count(&issuer), 1);
+    assert_eq!(client.get_buyer_active_invoice_count(&buyer), 1);
 }
 
 #[test]
@@ -12671,4 +12673,76 @@ fn test_set_issuer_invoice_cap_requires_admin_authorization() {
     env.mock_auths(&[]);
     assert!(client.try_set_issuer_invoice_cap(&1).is_err());
     assert_eq!(client.get_issuer_invoice_cap(), 0);
+}
+
+// ============== ISSUE #1277: PER-BUYER ACTIVE INVOICE CAP ==============
+
+#[test]
+fn test_buyer_cap_spans_issuers_and_rejects_without_mutating() {
+    let (env, client, issuer, buyer, registry, usdc) = setup();
+    let other_issuer = Address::generate(&env);
+    registry.register_issuer(&other_issuer);
+    assert_eq!(client.get_buyer_invoice_cap(), 0);
+    client.set_buyer_invoice_cap(&1);
+    let first = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    let counts = client.get_counts();
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    assert_eq!(
+        client.try_create(
+            &other_issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None
+        ),
+        Err(Ok(InvoiceError::BuyerInvoiceCapReached.into()))
+    );
+    assert_eq!(client.get_buyer_active_invoice_count(&buyer), 1);
+    assert_eq!(client.get_issuer_active_invoice_count(&other_issuer), 0);
+    assert_eq!(client.get_invoice_count_by_buyer(&buyer), 1);
+    assert_eq!(client.get_counts(), counts);
+
+    assert!(client.cancel(&first));
+    assert_eq!(client.get_buyer_active_invoice_count(&buyer), 0);
+    assert!(try_create_invoice(
+        &env,
+        &client,
+        &other_issuer,
+        &buyer,
+        &usdc
+    ));
+}
+
+#[test]
+fn test_lowered_buyer_cap_does_not_block_repayment() {
+    let (env, client, buyer, id, _, _) = setup_confirmed_invoice();
+    let invoice = client.get(&id);
+    create_invoice(
+        &env,
+        &client,
+        &invoice.issuer,
+        &buyer,
+        &invoice.funding_asset,
+    );
+    client.set_buyer_invoice_cap(&1);
+    assert_eq!(client.get_buyer_active_invoice_count(&buyer), 2);
+
+    mint_tokens(
+        &env,
+        &invoice.funding_asset,
+        &buyer,
+        DEFAULT_FACE_VALUE as i128,
+    );
+    assert!(client.repay(&id));
+    assert_eq!(client.get_buyer_active_invoice_count(&buyer), 1);
+}
+
+#[test]
+fn test_set_buyer_invoice_cap_requires_admin_authorization() {
+    let (env, client, _, _, _, _) = setup();
+    env.mock_auths(&[]);
+    assert!(client.try_set_buyer_invoice_cap(&1).is_err());
+    assert_eq!(client.get_buyer_invoice_cap(), 0);
 }

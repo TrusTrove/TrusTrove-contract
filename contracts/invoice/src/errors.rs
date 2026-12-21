@@ -77,4 +77,7 @@ pub enum InvoiceError {
     /// The issuer already holds as many nonterminal invoices as
     /// `set_issuer_invoice_cap` allows (issue #1276).
     IssuerInvoiceCapReached = 39,
+    /// The buyer already holds as many nonterminal invoices as
+    /// `set_buyer_invoice_cap` allows (issue #1277).
+    BuyerInvoiceCapReached = 40,
 }

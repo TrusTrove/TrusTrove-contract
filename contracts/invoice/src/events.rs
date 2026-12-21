@@ -408,3 +408,10 @@ pub fn issuer_invoice_cap_set(env: &Env, cap: u32) {
     env.events()
         .publish((Symbol::new(env, "issuer_invoice_cap_set"),), cap);
 }
+
+/// Emitted when the admin sets the per-buyer cap on nonterminal invoices
+/// (issue #1277). `0` means unlimited.
+pub fn buyer_invoice_cap_set(env: &Env, cap: u32) {
+    env.events()
+        .publish((Symbol::new(env, "buyer_invoice_cap_set"),), cap);
+}

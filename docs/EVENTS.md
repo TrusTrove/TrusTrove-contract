@@ -283,6 +283,20 @@ Emitted when the admin sets the per-issuer cap on nonterminal invoices (issue #1
 
 ---
 
+### `buyer_invoice_cap_set`
+
+Emitted when the admin sets the per-buyer cap on nonterminal invoices (issue #1277).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"buyer_invoice_cap_set"` |
+| **Data** | `u32` | New cap; `0` means unlimited |
+
+**Emitted by:** `set_buyer_invoice_cap()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `max_listing_risk_score_set`
 
 Emitted when the admin updates the maximum permitted attestation risk score for `list_for_financing()` (issue #1265).

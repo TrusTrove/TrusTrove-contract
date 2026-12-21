@@ -173,11 +173,17 @@ pub enum DataKey {
     /// Number of nonterminal invoices currently counted against an issuer
     /// (issue #1276). Persistent `u32`; absent means `0`.
     IssuerActiveCount(Address),
-    /// Present while an invoice is counted as active, holding the address(es)
-    /// whose counts it occupies (issue #1276). Written by `create`, removed
+    /// Present while an invoice is counted as active, holding the
+    /// `(issuer, buyer)` whose counts it occupies (issues #1276, #1277). Written by `create`, removed
     /// on the terminal transition. Invoices created before counting existed
     /// have no entry, so finishing them releases nothing.
     ActiveSlot(BytesN<32>),
+    /// Admin-configured maximum number of nonterminal invoices one buyer may
+    /// hold (issue #1277). Instance storage; absent or `0` means unlimited.
+    BuyerInvoiceCap,
+    /// Number of nonterminal invoices currently counted against a buyer
+    /// (issue #1277). Persistent `u32`; absent means `0`.
+    BuyerActiveCount(Address),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).

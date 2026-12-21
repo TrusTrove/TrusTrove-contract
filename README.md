@@ -501,6 +501,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `set_issuer_invoice_cap` | `set_issuer_invoice_cap(cap: u32) -> ()` |
 | Invoice | `get_issuer_invoice_cap` | `get_issuer_invoice_cap() -> u32` |
 | Invoice | `get_issuer_active_invoice_count` | `get_issuer_active_invoice_count(issuer: Address) -> u32` |
+| Invoice | `set_buyer_invoice_cap` | `set_buyer_invoice_cap(cap: u32) -> ()` |
+| Invoice | `get_buyer_invoice_cap` | `get_buyer_invoice_cap() -> u32` |
+| Invoice | `get_buyer_active_invoice_count` | `get_buyer_active_invoice_count(buyer: Address) -> u32` |
 | Invoice | `batch_create` | `batch_create(issuer: Address, entries: Vec<(Address, u128, u64, Address)>) -> Vec<BytesN<32>>` |
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
 | Invoice | `batch_list_for_financing` | `batch_list_for_financing(entries: Vec<(BytesN<32>, u32)>) -> Vec<BytesN<32>>` |
@@ -682,7 +685,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 260 public entry points across five deployable contracts.**
+**Total: 263 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
@@ -1139,6 +1142,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 | 37 | `RiskScoreTooHigh` | Invoice attestation `risk_score` exceeds the admin-configured listing risk score cap (issue #1265) |
 | 38 | `DueDateExtensionExceeded` | Requested `new_due_date` exceeds the maximum cumulative extension from the original due date (issue #1266) |
 | 39 | `IssuerInvoiceCapReached` | Issuer already holds the maximum number of nonterminal invoices (issue #1276) |
+| 40 | `BuyerInvoiceCapReached` | Buyer already holds the maximum number of nonterminal invoices (issue #1277) |
 
 #### Pool Contract (`PoolError`)
 
