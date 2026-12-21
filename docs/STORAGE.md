@@ -607,7 +607,7 @@ The `History` vector entries are never removed — they form an append-only log 
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` increments it and withdrawals never reduce it (issue #1172) |
+| `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` and `deposit_for` increment it and withdrawals never reduce it (issue #1172) |
 | `LifetimeWithdrawnVolume` | `u128` | Lifetime gross `FundingAsset` base units returned by LP withdrawals; failed calls and internal funding transfers do not increment it (issue #1173) |
 | `LifetimeRepaidVolume` | `u128` | Lifetime gross `FundingAsset` base units received from successful buyer repayments, including early repayments and before any refund (issue #1174) |
 
@@ -626,15 +626,18 @@ not grow the instance entry that every pool call reads.
 
 ##### LP principal, deposit count and realised yield lifecycles (#977)
 
+`deposit_for(payer, lp, amount)` (#1281) credits all of these to `lp`, the
+beneficiary. Nothing is recorded under `payer`, and no new storage key exists.
+
 The three keys above have deliberately different lifecycles. They are
-written by `deposit` and `withdraw` only — share transfers
+written by `deposit`, `deposit_for` and `withdraw` only — share transfers
 (`transfer` / `transfer_from` / `transfer_shares`) move `LPShares` alone and
 never adjust any of them, so a recipient of transferred shares keeps its own
 principal/count/yield records (all absent, hence `0`, for a first-time
 recipient). All amounts are in funding-asset base units (stroops for USDC).
 
 * **`LPInitialDeposit`** — the LP's tracked principal *for the current
-  cycle*: the sum of every `deposit` amount since the cycle started, minus
+  cycle*: the sum of every `deposit` / `deposit_for` amount since the cycle started, minus
   the principal portion attributed to each withdrawal in the cycle. It is a
   single aggregate, not per-deposit lots: a withdrawal of `shares` out of
   `lp_shares` attributes
@@ -643,7 +646,7 @@ recipient). All amounts are in funding-asset base units (stroops for USDC).
   FIFO/HIFO lot accounting when deposits were made at different share
   prices. The remainder (including any truncation remainder) stays in the
   key while shares remain.
-* **`LPDepositCount`** — the number of successful `deposit` calls in the
+* **`LPDepositCount`** — the number of successful `deposit` / `deposit_for` calls in the
   current cycle. It increments by one per deposit and resets on full
   withdrawal; it does not count withdrawals.
 * **`LPYieldEarned`** — cumulative *realised* yield over the LP's whole

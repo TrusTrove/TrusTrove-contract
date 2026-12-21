@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `pool`: `deposit_for(payer, lp, usdc_amount) -> u128` lets one address fund a
+  deposit for another. Only `payer` authorizes; `payer`'s tokens are taken and
+  the shares, principal and deposit count are credited to `lp`. Emits the new
+  `lp_deposited_for` event naming both, alongside `lp_deposited`. No storage
+  change (#1281)
 - `invoice`: `get_amount_due(invoice_id) -> u128`, the amount the buyer owes
   now for every status: `0` for invoices that were never funded (`Created`,
   `Listed`, `Expired`, `Cancelled`) and once `Repaid`; `remaining_balance`

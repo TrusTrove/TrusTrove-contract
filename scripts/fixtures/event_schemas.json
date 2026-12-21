@@ -529,6 +529,17 @@
         "(Symbol::new(env,\"lp_deposited\"),lp.clone()),(usdc_amount,shares_issued),"
       ]
     },
+    "lp_deposited_for": {
+      "params": [
+        "payer:&Address",
+        "lp:&Address",
+        "usdc_amount:u128",
+        "shares_issued:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_deposited_for\"),payer.clone(),lp.clone(),),(usdc_amount,shares_issued),"
+      ]
+    },
     "lp_position_checkpoint": {
       "params": [
         "lp:&Address",

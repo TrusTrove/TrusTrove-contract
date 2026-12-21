@@ -11932,3 +11932,108 @@ fn test_repayment_emits_utilization_change() {
         "repayment should report utilization returning to 0 bps"
     );
 }
+
+// --------------- #1281: deposit on behalf of another LP ---------------
+
+fn fund_usdc(te: &TestEnv, who: &Address, amount: i128) {
+    te.env.as_contract(&te.usdc_id, || {
+        te.env
+            .storage()
+            .persistent()
+            .set(&TKey(who.clone()), &amount);
+    });
+}
+
+#[test]
+fn test_deposit_for_takes_payer_tokens_and_credits_beneficiary() {
+    let te = setup();
+    let payer = Address::generate(&te.env);
+    let amount = 10_000_000_000u128;
+    fund_usdc(&te, &payer, amount as i128);
+    let usdc = soroban_sdk::token::Client::new(&te.env, &te.usdc_id);
+    let lp_tokens_before = usdc.balance(&te.lp);
+
+    let shares = te.pool.deposit_for(&payer, &te.lp, &amount);
+
+    // Only the payer is asked to authorize.
+    let auths = te.env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, payer);
+
+    let events = te.env.events().all();
+    assert_eq!(events.len(), 3);
+    let (contract, topics, data) = events.get(1).unwrap();
+    assert_eq!(contract, te.pool_id);
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "lp_deposited_for")
+    );
+    assert_eq!(
+        Address::try_from_val(&te.env, &topics.get(1).unwrap()).unwrap(),
+        payer
+    );
+    assert_eq!(
+        Address::try_from_val(&te.env, &topics.get(2).unwrap()).unwrap(),
+        te.lp
+    );
+    assert_eq!(
+        <(u128, u128)>::try_from_val(&te.env, &data).unwrap(),
+        (amount, shares)
+    );
+    let (_, last_topics, _) = events.get(2).unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &last_topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "lp_deposited")
+    );
+
+    assert_eq!(usdc.balance(&payer), 0);
+    assert_eq!(usdc.balance(&te.lp), lp_tokens_before);
+    assert_eq!(te.pool.get_lp_position(&te.lp).shares, shares);
+    assert_eq!(te.pool.get_lp_position(&te.lp).deposit_count, 1);
+    assert_eq!(te.pool.get_lp_position(&payer).shares, 0);
+    assert_eq!(te.pool.get_stats().total_deposits, amount);
+    assert!(te.pool.try_withdraw(&payer, &shares).is_err());
+    // The beneficiary owns the position outright.
+    assert_eq!(te.pool.withdraw(&te.lp, &shares), amount);
+}
+
+#[test]
+fn test_deposit_for_requires_payer_auth_and_mutates_nothing() {
+    let te = setup();
+    let payer = Address::generate(&te.env);
+    let amount = 10_000_000_000u128;
+    fund_usdc(&te, &payer, amount as i128);
+
+    // The beneficiary's signature alone must not move the payer's tokens.
+    te.env.mock_auths(&[MockAuth {
+        address: &te.lp,
+        invoke: &MockAuthInvoke {
+            contract: &te.pool_id,
+            fn_name: "deposit_for",
+            args: (payer.clone(), te.lp.clone(), amount).into_val(&te.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(te.pool.try_deposit_for(&payer, &te.lp, &amount).is_err());
+
+    let usdc = soroban_sdk::token::Client::new(&te.env, &te.usdc_id);
+    assert_eq!(usdc.balance(&payer), amount as i128);
+    assert_eq!(te.pool.get_lp_position(&te.lp).shares, 0);
+    assert_eq!(te.pool.get_stats().total_deposits, 0);
+    assert_eq!(te.pool.get_stats().total_shares, 0);
+}
+
+#[test]
+fn test_deposit_for_rejects_zero_amount_and_mutates_nothing() {
+    let te = setup();
+    let payer = Address::generate(&te.env);
+    fund_usdc(&te, &payer, 10_000_000_000);
+
+    assert!(te.pool.try_deposit_for(&payer, &te.lp, &0).is_err());
+
+    let usdc = soroban_sdk::token::Client::new(&te.env, &te.usdc_id);
+    assert_eq!(usdc.balance(&payer), 10_000_000_000);
+    assert_eq!(te.pool.get_lp_position(&te.lp).shares, 0);
+    assert_eq!(te.pool.get_lp_position(&te.lp).deposit_count, 0);
+    assert_eq!(te.pool.get_stats().total_deposits, 0);
+}
