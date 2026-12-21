@@ -431,12 +431,14 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `update_metadata` | `update_metadata(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
+| Registry | `get_metadata` | `get_metadata(address: Address, key: String) -> Option<String>` |
 | Registry | `batch_get_metadata_key` | `batch_get_metadata_key(addresses: Vec<Address>, metadata_key: String) -> Vec<(Address, Option<String>)>` |
 | Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_registered_at` | `get_registered_at(address: Address) -> u64` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
 | Registry | `has_profile` | `has_profile(address: Address) -> bool` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
+| Registry | `is_verified_for_role` | `is_verified_for_role(address: Address, role: Role) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
 | Registry | `get_verification_changed_at` | `get_verification_changed_at(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
@@ -444,10 +446,12 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
+| Registry | `batch_revoke` | `batch_revoke(addresses: Vec<Address>) -> Vec<Address>` |
 | Registry | `revoke_with_reason` | `revoke_with_reason(address: Address, reason_hash: BytesN<32>) -> bool` |
 | Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
+| Registry | `batch_verify_profiles` | `batch_verify_profiles(addresses: Vec<Address>) -> Vec<BatchVerifyOutcome>` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Registry | `transfer_admin` | `transfer_admin(new_admin: Address) -> ()` |
 | Registry | `set_verifier` | `set_verifier(verifier: Address) -> ()` |
@@ -674,7 +678,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 252 public entry points across five deployable contracts.**
+**Total: 256 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
