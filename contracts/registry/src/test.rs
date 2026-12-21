@@ -28,6 +28,8 @@ use soroban_sdk::{
 
 
 
+
+
 #[test]
 fn test_batch_get_profile_role() {
     let (env, _admin, client) = setup();
@@ -53,7 +55,6 @@ fn test_batch_get_profile_role() {
     let empty_roles = client.batch_get_profile_roles(&empty_addresses);
     assert_eq!(empty_roles.len(), 0);
 }
-
 #[test]
 #[should_panic]
 fn test_batch_get_profile_role_exceeded() {
