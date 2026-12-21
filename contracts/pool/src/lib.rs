@@ -682,6 +682,13 @@ impl PoolContract {
         Self::require_initialized(&env);
         lp.require_auth();
         let shares_to_issue = Self::shares_for_deposit(&env, usdc_amount);
+        let cap = Self::get_lp_deposit_cap(env.clone());
+        if cap != 0 {
+            let current = Self::get_lp_position(env.clone(), lp.clone()).usdc_value;
+            if usdc_amount > cap.saturating_sub(current) {
+                panic_with_error!(&env, PoolError::InvalidAmount);
+            }
+        }
         let totals = Self::totals(&env);
         let total_deposits = totals.deposits;
         let utilization_before =
@@ -1628,7 +1635,8 @@ impl PoolContract {
             }
         }
         let available = total_deposits - total_funded;
-        if funded_amount > available {
+        let reserve = Self::get_min_retained_liquidity(env.clone());
+        if funded_amount > available.saturating_sub(reserve) {
             if stop_on_capacity {
                 return false;
             }
@@ -1922,7 +1930,10 @@ impl PoolContract {
         let usdc_id = Self::funding_asset(&env);
         let usdc = token::Client::new(&env, &usdc_id);
         if refund > 0 {
-            usdc.transfer(&env.current_contract_address(), &buyer, &(refund as i128));
+            let amount = i128::try_from(refund)
+                .unwrap_or_else(|_| panic_with_error!(&env, PoolError::Overflow));
+            usdc.transfer(&env.current_contract_address(), &buyer, &amount);
+            Self::bump_lifetime_volume(&env, &DataKey::LifetimeRefundVolume, refund);
         }
 
         true
@@ -2503,6 +2514,52 @@ impl PoolContract {
     /// ```
     pub fn get_lifetime_repaid_volume(env: Env) -> u128 {
         Self::read_lifetime_volume(&env, &DataKey::LifetimeRepaidVolume)
+    }
+
+    /// Total principal advanced, including repaid and defaulted invoices.
+    /// Reads the existing loss-ratio denominator, including legacy backfills.
+    pub fn get_lifetime_funded_volume(env: Env) -> u128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::CumulativeFunded)
+            .unwrap_or(0)
+    }
+
+    /// Successful buyer refunds since deployment or upgrade, in token base units.
+    pub fn get_lifetime_refund_volume(env: Env) -> u128 {
+        Self::read_lifetime_volume(&env, &DataKey::LifetimeRefundVolume)
+    }
+
+    /// Minimum available balance after new funding. Zero disables the floor.
+    pub fn get_min_retained_liquidity(env: Env) -> u128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MinRetainedLiquidity)
+            .unwrap_or(0)
+    }
+
+    /// Admin only. Applies to new single and batch funding, never to settlements.
+    pub fn set_min_retained_liquidity(env: Env, amount: u128) {
+        Self::get_admin(env.clone()).require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::MinRetainedLiquidity, &amount);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Maximum current position value plus incoming deposit per LP, or zero for unlimited.
+    pub fn get_lp_deposit_cap(env: Env) -> u128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::LpDepositCap)
+            .unwrap_or(0)
+    }
+
+    /// Admin only. A lower cap restricts new deposits without seizing existing shares.
+    pub fn set_lp_deposit_cap(env: Env, amount: u128) {
+        Self::get_admin(env.clone()).require_auth();
+        env.storage().instance().set(&DataKey::LpDepositCap, &amount);
+        Self::extend_instance_ttl(&env);
     }
 
     /// Returns the LP's position, including shares, value, yield, and deposits.

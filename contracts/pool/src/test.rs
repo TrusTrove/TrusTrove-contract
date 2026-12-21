@@ -3803,6 +3803,7 @@ fn test_receive_repayment_with_refund_rolls_back_when_refund_transfer_fails() {
         "the refund transfer must be the call that fails"
     );
 
+    assert_eq!(te.pool.get_lifetime_refund_volume(), 0);
     // The settlement accounting must be rolled back with the failed transfer.
     let after = te.pool.get_stats();
     assert_eq!(
@@ -4100,6 +4101,7 @@ fn test_handle_default_realizes_loss_without_burning_shares() {
     let lp_after = te.pool.get_lp_position(&te.lp);
     let pool_after = te.pool.get_stats();
 
+    assert_eq!(te.pool.get_lifetime_funded_volume(), DEFAULT_FUNDED_AMOUNT);
     // Issue #819: a default after the issuer payout is a real capital loss —
     // escrow returns nothing, so `TotalDeposits` shrinks by the funded
     // principal and the LP's share value falls with it. Shares themselves are
@@ -11931,4 +11933,73 @@ fn test_repayment_emits_utilization_change() {
         Some((980, 0)),
         "repayment should report utilization returning to 0 bps"
     );
+}
+
+#[test]
+fn lifetime_volumes_preserve_principal_and_count_only_paid_refunds() {
+    let te = setup();
+    assert_eq!(te.pool.get_lifetime_funded_volume(), 0);
+    assert_eq!(te.pool.get_lifetime_refund_volume(), 0);
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let first = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&first);
+    assert!(te.pool.try_fund_invoice(&first).is_err());
+    te.pool.receive_repayment(&first, &DEFAULT_FACE_VALUE);
+    assert_eq!(te.pool.get_lifetime_funded_volume(), DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(te.pool.get_lifetime_refund_volume(), 0);
+    for n in 1..=2u128 {
+        let id = create_and_list(&te, &te.usdc_id);
+        te.pool.fund_invoice(&id);
+        te.pool.receive_repayment_with_refund(
+            &id,
+            &DEFAULT_FACE_VALUE,
+            &100_000_000,
+            &te.buyer,
+        );
+        assert_eq!(te.pool.get_lifetime_refund_volume(), n * 100_000_000);
+    }
+    assert_eq!(
+        te.pool.get_lifetime_funded_volume(),
+        3 * DEFAULT_FUNDED_AMOUNT
+    );
+}
+
+#[test]
+fn reserve_stops_new_funding_but_allows_deposits_and_repayment() {
+    let te = setup();
+    assert_eq!(te.pool.get_min_retained_liquidity(), 0);
+    let reserve = 100_000_000_000 - DEFAULT_FUNDED_AMOUNT;
+    te.pool.set_min_retained_liquidity(&(reserve + 1));
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let id = create_and_list(&te, &te.usdc_id);
+    assert!(te.pool.try_fund_invoice(&id).is_err());
+    assert_eq!(te.pool.get_lifetime_funded_volume(), 0);
+    te.pool.set_min_retained_liquidity(&reserve);
+    assert!(te.pool.fund_invoice(&id));
+    te.pool.set_min_retained_liquidity(&200_000_000_000);
+    assert!(te.pool.receive_repayment(&id, &DEFAULT_FACE_VALUE));
+}
+
+#[test]
+fn deposit_cap_includes_yield_and_accepts_exact_boundary() {
+    let te = setup();
+    assert_eq!(te.pool.get_lp_deposit_cap(), 0);
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&id);
+    te.pool.receive_repayment(&id, &DEFAULT_FACE_VALUE);
+    let value = te.pool.get_lp_position(&te.lp).usdc_value;
+    te.pool.set_lp_deposit_cap(&(value + 1_000_000_000));
+    assert!(te.pool.try_deposit(&te.lp, &1_000_000_001).is_err());
+    te.pool.deposit(&te.lp, &1_000_000_000);
+    te.pool.set_lp_deposit_cap(&0);
+    te.pool.deposit(&te.lp, &1_000_000_000);
+}
+
+#[test]
+fn funding_and_deposit_limits_require_admin() {
+    let te = setup();
+    te.env.set_auths(&[]);
+    assert!(te.pool.try_set_lp_deposit_cap(&1).is_err());
+    assert!(te.pool.try_set_min_retained_liquidity(&1).is_err());
 }
