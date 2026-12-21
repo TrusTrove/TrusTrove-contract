@@ -197,6 +197,14 @@ pub enum DataKey {
     /// new funding is allowed (issue #1289). Unset means disabled. Appended
     /// after `MinFundPrincipal` to keep existing discriminants stable.
     MaxLossThresholdBps,
+    /// Per-invoice admin pause for new funding. The key is persistent so a
+    /// pause survives pool upgrades and unrelated pool activity. Appended to
+    /// preserve existing storage discriminants.
+    InvoiceFundingPaused(BytesN<32>),
+    /// Ledger sequence of the last successful deposit, withdrawal, funding,
+    /// repayment, or default. Appended to preserve existing storage
+    /// discriminants; older instances read `0` until their first update.
+    LastAccountingUpdateLedger,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -307,6 +315,8 @@ pub enum FundingRejectionReason {
     /// Cumulative realised loss exceeds the admin-configured maximum loss
     /// threshold (issue #1289).
     MaxLossExceeded,
+    /// New funding is paused for this invoice by the pool admin.
+    InvoiceFundingPaused,
     Overflow,
 }
 

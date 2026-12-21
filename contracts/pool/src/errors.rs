@@ -83,4 +83,6 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
+    /// The pool admin has paused new funding for this invoice.
+    InvoiceFundingPaused = 35,
 }

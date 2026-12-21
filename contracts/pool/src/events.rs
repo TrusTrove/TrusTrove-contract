@@ -65,6 +65,20 @@ pub fn lp_withdrawn(env: &Env, lp: &Address, usdc_amount: u128, shares_burned: u
     );
 }
 
+/// Emitted by `withdraw_to` when an LP redeems shares to an explicit recipient.
+pub fn lp_withdrawn_to(
+    env: &Env,
+    lp: &Address,
+    recipient: &Address,
+    usdc_amount: u128,
+    shares_burned: u128,
+) {
+    env.events().publish(
+        (Symbol::new(env, "lp_withdrawn_to"), lp.clone()),
+        (recipient.clone(), usdc_amount, shares_burned),
+    );
+}
+
 /// Emitted by both SEP-41 share-movement entry points — `transfer` and
 /// `transfer_from` — using the standard `transfer(from, to, amount)` data
 /// shape, so generic token indexers can watch share movements the same way
@@ -81,6 +95,30 @@ pub fn invoice_funded(env: &Env, invoice_id: &BytesN<32>, funded_amount: u128) {
     env.events().publish(
         (Symbol::new(env, "invoice_funded"), invoice_id.clone()),
         funded_amount,
+    );
+}
+
+/// Emitted by `set_invoice_funding_paused` when a per-invoice funding pause
+/// is enabled.
+pub fn invoice_funding_paused(env: &Env, invoice_id: &BytesN<32>) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_funding_paused"),
+            invoice_id.clone(),
+        ),
+        (),
+    );
+}
+
+/// Emitted by `set_invoice_funding_paused` when a per-invoice funding pause
+/// is removed.
+pub fn invoice_funding_unpaused(env: &Env, invoice_id: &BytesN<32>) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_funding_unpaused"),
+            invoice_id.clone(),
+        ),
+        (),
     );
 }
 

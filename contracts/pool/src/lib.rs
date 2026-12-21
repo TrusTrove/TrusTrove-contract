@@ -738,6 +738,7 @@ impl PoolContract {
             env.ledger().timestamp(),
         );
         events::lp_deposited(&env, &lp, usdc_amount, shares_to_issue);
+        Self::record_accounting_update(&env);
         // #865: deposit is the most frequent LP write path; like every other
         // state-changing entrypoint it must refresh the instance TTL (the
         // regression of #281 was introduced when the bump was lost in the
@@ -933,95 +934,18 @@ impl PoolContract {
     /// let returned = client.withdraw(&lp, 500);
     /// ```
     pub fn withdraw(env: Env, lp: Address, shares: u128) -> u128 {
-        require_not_paused(&env);
-        Self::require_initialized(&env);
-        lp.require_auth();
-        if shares == 0 {
-            panic_with_error!(&env, PoolError::InvalidAmount);
-        }
+        Self::withdraw_inner(&env, &lp, &lp, shares, false)
+    }
 
-        let lp_shares_key = DataKey::LPShares(lp.clone());
-        let lp_shares: u128 = env
-            .storage()
-            .persistent()
-            .get(&lp_shares_key)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::NoShares));
-        if shares > lp_shares {
-            panic_with_error!(&env, PoolError::InsufficientShares);
-        }
-
-        let totals = Self::totals(&env);
-        let total_deposits = totals.deposits;
-        let utilization_before =
-            Self::utilization_bps_or_panic(&env, totals.funded, total_deposits);
-        let usdc_to_return = Self::preview_withdraw_amount(&env, shares);
-
-        let usdc_id = Self::funding_asset(&env);
-        let usdc = token::Client::new(&env, &usdc_id);
-        usdc.transfer(
-            &env.current_contract_address(),
-            &lp,
-            &(usdc_to_return as i128),
-        );
-
-        let remaining_shares = Self::_burn(&env, &lp, shares);
-        let new_total_deposits = total_deposits - usdc_to_return;
-        env.storage()
-            .instance()
-            .set(&DataKey::TotalDeposits, &new_total_deposits);
-        Self::bump_lifetime_volume(&env, &DataKey::LifetimeWithdrawnVolume, usdc_to_return);
-
-        let utilization_after =
-            Self::utilization_bps_or_panic(&env, totals.funded, new_total_deposits);
-        if utilization_before != utilization_after {
-            events::utilization_updated(&env, utilization_before, utilization_after);
-        }
-
-        if remaining_shares == 0 {
-            // Full withdrawal: reset LP-scoped storage to prevent stale state
-            // on re-deposit. LPInitialDeposit is zeroed below via the
-            // principal_portion calculation; LPDepositCount must be removed too.
-            let dep_count_key = DataKey::LPDepositCount(lp.clone());
-            env.storage().persistent().remove(&dep_count_key);
-        }
-
-        let init_dep_key = DataKey::LPInitialDeposit(lp.clone());
-        let init_dep: u128 = env.storage().persistent().get(&init_dep_key).unwrap_or(0);
-        let (principal_portion, yield_earned) =
-            Self::withdraw_position_breakdown(&env, &lp, lp_shares, shares, usdc_to_return);
-
-        let new_init_dep = init_dep.saturating_sub(principal_portion);
-        if new_init_dep > 0 {
-            env.storage().persistent().set(&init_dep_key, &new_init_dep);
-            env.storage()
-                .persistent()
-                .extend_ttl(&init_dep_key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        } else {
-            env.storage().persistent().remove(&init_dep_key);
-        }
-
-        let yield_key = DataKey::LPYieldEarned(lp.clone());
-        let prev_yield: u128 = env.storage().persistent().get(&yield_key).unwrap_or(0);
-        env.storage()
-            .persistent()
-            .set(&yield_key, &(prev_yield + yield_earned));
-        env.storage()
-            .persistent()
-            .extend_ttl(&yield_key, TTL_THRESHOLD, TTL_EXTEND_TO);
-
-        events::lp_position_checkpoint(
-            &env,
-            &lp,
-            remaining_shares,
-            new_init_dep,
-            env.ledger().timestamp(),
-        );
-        events::lp_withdrawn(&env, &lp, usdc_to_return, shares);
-        // #865: mirror of the deposit fix — the withdrawal success path must
-        // bump the instance TTL too, otherwise the LP-facing entrypoints
-        // alone cannot keep an active pool's instance alive.
-        Self::extend_instance_ttl(&env);
-        usdc_to_return
+    /// Withdraws shares from the LP and transfers the redemption to an
+    /// explicit recipient. Only the LP authorizes the burn; the recipient
+    /// does not need to authorize. Pool and escrow addresses are rejected.
+    ///
+    /// # Panics
+    /// * `InvalidConfiguration` when `recipient` is the pool or escrow.
+    /// * All validation errors documented by [`Self::withdraw`].
+    pub fn withdraw_to(env: Env, lp: Address, recipient: Address, shares: u128) -> u128 {
+        Self::withdraw_inner(&env, &lp, &recipient, shares, true)
     }
 
     /// Moves `amount` LP shares from `from` to `to` — the standard SEP-41
@@ -1469,6 +1393,13 @@ impl PoolContract {
         if env.storage().persistent().has(&funded_key) {
             panic_with_error!(&env, PoolError::AlreadyFunded);
         }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::InvoiceFundingPaused(invoice_id.clone()))
+        {
+            panic_with_error!(&env, PoolError::InvoiceFundingPaused);
+        }
 
         // Single batched read of every invoice field the funding path needs
         // (status, face_value, discount_bps, issuer, buyer, funding_asset).
@@ -1721,6 +1652,7 @@ impl PoolContract {
             events::utilization_updated(&env, utilization_before, utilization_after);
         }
         events::invoice_funded(&env, &invoice_id, funded_amount);
+        Self::record_accounting_update(&env);
         Self::extend_instance_ttl(&env);
         true
     }
@@ -2186,6 +2118,7 @@ impl PoolContract {
             events::utilization_updated(&env, utilization_before, utilization_after);
         }
         events::invoice_defaulted(&env, &invoice_id, funded_amount);
+        Self::record_accounting_update(&env);
         Self::extend_instance_ttl(&env);
         true
     }
@@ -2505,6 +2438,20 @@ impl PoolContract {
         Self::read_lifetime_volume(&env, &DataKey::LifetimeRepaidVolume)
     }
 
+    /// Returns the ledger sequence of the last successful accounting update.
+    ///
+    /// Accounting updates are deposit, withdrawal, funding, repayment, and
+    /// default. Older instances that have never performed one return `0`.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    pub fn get_last_accounting_update(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::LastAccountingUpdateLedger)
+            .unwrap_or(0)
+    }
+
     /// Returns the LP's position, including shares, value, yield, and deposits.
     ///
     /// # Arguments
@@ -2726,6 +2673,13 @@ impl PoolContract {
             .has(&DataKey::FundedInvoice(invoice_id.clone()))
         {
             rejection_reasons.push_back(FundingRejectionReason::AlreadyFunded);
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::InvoiceFundingPaused(invoice_id.clone()))
+        {
+            rejection_reasons.push_back(FundingRejectionReason::InvoiceFundingPaused);
         }
         if ctx.status != 1 {
             rejection_reasons.push_back(FundingRejectionReason::InvoiceNotListed);
@@ -2980,6 +2934,38 @@ impl PoolContract {
         events::max_utilization_updated(&env, old_cap_bps, new_cap_bps);
         Self::extend_instance_ttl(&env);
         true
+    }
+
+    /// Pauses or unpauses new funding for one invoice.
+    ///
+    /// Existing funded invoices and deposits, withdrawals, repayments, and
+    /// defaults remain available. Only the stored admin can change the pause.
+    pub fn set_invoice_funding_paused(env: Env, invoice_id: BytesN<32>, paused: bool) -> bool {
+        require_not_paused(&env);
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+
+        let key = DataKey::InvoiceFundingPaused(invoice_id.clone());
+        if paused {
+            env.storage().persistent().set(&key, &true);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            events::invoice_funding_paused(&env, &invoice_id);
+        } else {
+            env.storage().persistent().remove(&key);
+            events::invoice_funding_unpaused(&env, &invoice_id);
+        }
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns whether new funding is paused for one invoice.
+    pub fn is_invoice_funding_paused(env: Env, invoice_id: BytesN<32>) -> bool {
+        env.storage()
+            .persistent()
+            .has(&DataKey::InvoiceFundingPaused(invoice_id))
     }
 
     /// Sets the protocol fee in basis points and the treasury address.
@@ -3570,6 +3556,117 @@ impl PoolContract {
         updated
     }
 
+    fn record_accounting_update(env: &Env) {
+        env.storage().instance().set(
+            &DataKey::LastAccountingUpdateLedger,
+            &env.ledger().sequence(),
+        );
+    }
+
+    fn withdraw_inner(
+        env: &Env,
+        lp: &Address,
+        recipient: &Address,
+        shares: u128,
+        explicit_recipient: bool,
+    ) -> u128 {
+        require_not_paused(env);
+        Self::require_initialized(env);
+        lp.require_auth();
+        if explicit_recipient
+            && (recipient == &env.current_contract_address()
+                || recipient
+                    == &Self::escrow_contract(env)
+                        .unwrap_or_else(|| panic_with_error!(env, PoolError::NotInitialized)))
+        {
+            panic_with_error!(env, PoolError::InvalidConfiguration);
+        }
+        if shares == 0 {
+            panic_with_error!(env, PoolError::InvalidAmount);
+        }
+
+        let lp_shares_key = DataKey::LPShares(lp.clone());
+        let lp_shares: u128 = env
+            .storage()
+            .persistent()
+            .get(&lp_shares_key)
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::NoShares));
+        if shares > lp_shares {
+            panic_with_error!(env, PoolError::InsufficientShares);
+        }
+
+        let totals = Self::totals(env);
+        let total_deposits = totals.deposits;
+        let utilization_before = Self::utilization_bps_or_panic(env, totals.funded, total_deposits);
+        let usdc_to_return = Self::preview_withdraw_amount(env, shares);
+
+        let usdc_id = Self::funding_asset(env);
+        let usdc = token::Client::new(env, &usdc_id);
+        usdc.transfer(
+            &env.current_contract_address(),
+            recipient,
+            &(usdc_to_return as i128),
+        );
+
+        let remaining_shares = Self::_burn(env, lp, shares);
+        let new_total_deposits = total_deposits - usdc_to_return;
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalDeposits, &new_total_deposits);
+        Self::bump_lifetime_volume(env, &DataKey::LifetimeWithdrawnVolume, usdc_to_return);
+
+        let utilization_after =
+            Self::utilization_bps_or_panic(env, totals.funded, new_total_deposits);
+        if utilization_before != utilization_after {
+            events::utilization_updated(env, utilization_before, utilization_after);
+        }
+
+        if remaining_shares == 0 {
+            let dep_count_key = DataKey::LPDepositCount(lp.clone());
+            env.storage().persistent().remove(&dep_count_key);
+        }
+
+        let init_dep_key = DataKey::LPInitialDeposit(lp.clone());
+        let init_dep: u128 = env.storage().persistent().get(&init_dep_key).unwrap_or(0);
+        let (principal_portion, yield_earned) =
+            Self::withdraw_position_breakdown(env, lp, lp_shares, shares, usdc_to_return);
+
+        let new_init_dep = init_dep.saturating_sub(principal_portion);
+        if new_init_dep > 0 {
+            env.storage().persistent().set(&init_dep_key, &new_init_dep);
+            env.storage()
+                .persistent()
+                .extend_ttl(&init_dep_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        } else {
+            env.storage().persistent().remove(&init_dep_key);
+        }
+
+        let yield_key = DataKey::LPYieldEarned(lp.clone());
+        let prev_yield: u128 = env.storage().persistent().get(&yield_key).unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&yield_key, &(prev_yield + yield_earned));
+        env.storage()
+            .persistent()
+            .extend_ttl(&yield_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        events::lp_position_checkpoint(
+            env,
+            lp,
+            remaining_shares,
+            new_init_dep,
+            env.ledger().timestamp(),
+        );
+        if explicit_recipient {
+            events::lp_withdrawn_to(env, lp, recipient, usdc_to_return, shares);
+        } else {
+            events::lp_withdrawn(env, lp, usdc_to_return, shares);
+        }
+        Self::record_accounting_update(env);
+        Self::extend_instance_ttl(env);
+        usdc_to_return
+    }
+
     fn utilization_bps_or_panic(env: &Env, total_funded: u128, total_deposits: u128) -> u32 {
         if total_deposits == 0 {
             return 0;
@@ -4029,6 +4126,7 @@ impl PoolContract {
         }
         // Update event to include protocol cut information
         events::repayment_received(env, invoice_id, amount, lp_yield, protocol_cut);
+        Self::record_accounting_update(env);
         Self::extend_instance_ttl(env);
     }
 

@@ -546,6 +546,24 @@ Emitted when an LP withdraws USDC from the pool by burning shares.
 
 ---
 
+### `lp_withdrawn_to`
+
+Emitted by `withdraw_to()` when an LP redeems shares to an explicit recipient.
+The LP authorizes the burn, while the recipient is recorded in the event
+payload.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"lp_withdrawn_to"` |
+| `topic[1]` | `Address` | LP address |
+| **Data** | `(Address, u128, u128)` | `(recipient, usdc_amount, shares_burned)` |
+
+**Emitted by:** `withdraw_to()` in `contracts/pool/src/lib.rs`
+**Source:** `contracts/pool/src/events.rs`
+
+---
+
 ### `lp_position_checkpoint`
 
 Emitted after every successful LP `deposit` or `withdraw` with the resulting
@@ -617,6 +635,38 @@ Emitted when the pool funds an invoice.
 
 **Emitted by:** `fund_invoice()` (and called per-invoice in `batch_fund_invoice()`) in `contracts/pool/src/lib.rs`  
 **Source:** `contracts/pool/src/events.rs:63`
+
+---
+
+### `invoice_funding_paused`
+
+Emitted when the admin pauses new funding for one invoice.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_funding_paused"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `()` | No payload |
+
+**Emitted by:** `set_invoice_funding_paused()` in `contracts/pool/src/lib.rs`
+**Source:** `contracts/pool/src/events.rs`
+
+---
+
+### `invoice_funding_unpaused`
+
+Emitted when the admin removes a per-invoice funding pause.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_funding_unpaused"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `()` | No payload |
+
+**Emitted by:** `set_invoice_funding_paused()` in `contracts/pool/src/lib.rs`
+**Source:** `contracts/pool/src/events.rs`
 
 ---
 
