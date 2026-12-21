@@ -14,6 +14,13 @@ Closes #
 - 
 - 
 
+## Public API Surface Review Note
+
+<!-- Required only when entry points were added/removed/re-signed and
+scripts/fixtures/api_surface.txt changed: explain each API change. Otherwise write "N/A". -->
+
+N/A
+
 ## Test Coverage
 
 <!-- Describe tests added or modified. -->
@@ -27,6 +34,7 @@ Closes #
 - [ ] `cargo fmt --all --check` passes
 - [ ] `cargo clippy --all-targets -- -D warnings` passes
 - [ ] `cargo test --workspace` passes
+- [ ] If the public contract API changed, `scripts/fixtures/api_surface.txt` was regenerated with `python3 scripts/check_api_surface.py --write` and the review note below explains every added/removed entry point (issue #1016)
 - [ ] Documentation updated (if applicable)
 - [ ] CHANGELOG.md updated (if applicable)
 
