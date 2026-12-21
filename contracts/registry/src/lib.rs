@@ -839,7 +839,9 @@ impl RegistryContract {
         let key = DataKey::Profile(address);
         match env.storage().persistent().get::<_, Profile>(&key) {
             Some(profile) => {
-                let verified = profile.verified();
+                // A suspended profile (#1261) keeps its verification decision
+                // but must not pass verification-gated checks.
+                let verified = profile.verified() && !profile.suspended();
                 env.storage()
                     .persistent()
                     .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -881,7 +883,7 @@ impl RegistryContract {
         }
         Self::extend_instance_ttl(&env);
 
-        if profile.verified() && !profile.revoked() {
+        if profile.verified() && !profile.revoked() && !profile.suspended() {
             since
         } else {
             None
@@ -933,7 +935,9 @@ impl RegistryContract {
                 env.storage()
                     .persistent()
                     .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-                if profile.verified() {
+                if profile.suspended() {
+                    VerificationStatus::Suspended
+                } else if profile.verified() {
                     VerificationStatus::Verified
                 } else if profile.revoked() {
                     VerificationStatus::Revoked
@@ -1172,6 +1176,8 @@ impl RegistryContract {
         }
         profile.set_verified(false);
         profile.set_revoked(true);
+        // Permanent revocation supersedes a temporary hold (#1261).
+        profile.set_suspended(false);
         let verified_since_key = DataKey::VerifiedSince(address.clone());
         env.storage().persistent().remove(&verified_since_key);
         let changed_at_key = DataKey::VerificationChangedAt(address.clone());
@@ -1371,8 +1377,12 @@ impl RegistryContract {
         let flags_before = profile.packed_flags;
         let verified_since_key = DataKey::VerifiedSince(address.clone());
         let should_be_revoked = !verify;
-        let status_changed = profile.verified() != verify || profile.revoked() != should_be_revoked;
+        let status_changed = profile.verified() != verify
+            || profile.revoked() != should_be_revoked
+            || profile.suspended();
         profile.set_verified(verify);
+        // A fresh verification decision replaces any compliance hold (#1261).
+        profile.set_suspended(false);
         if verify {
             profile.set_revoked(false);
             env.storage()
@@ -1405,6 +1415,140 @@ impl RegistryContract {
             Self::bump_profile_version(&env, &address);
         }
         Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Verifies (or un-verifies) a profile and records the off-chain review
+    /// policy version that produced the decision (#1262).
+    ///
+    /// Same semantics, auth and panics as [`verify_profile`](Self::verify_profile),
+    /// plus the `policy_version` is stored under
+    /// `DataKey::VerificationPolicyVersion(address)` (beside — not inside —
+    /// `Profile`, so existing storage keeps decoding) and a compact
+    /// `verification_policy(address) -> (verified, policy_version)` event is
+    /// emitted.
+    ///
+    /// # Panics
+    /// * `RegistryError::InvalidPolicyVersion` if `policy_version` is
+    ///   `LEGACY_POLICY_VERSION` (0). Checked before any storage write.
+    /// * Everything [`verify_profile`](Self::verify_profile) panics with.
+    pub fn verify_profile_with_policy(
+        env: Env,
+        caller: Address,
+        address: Address,
+        verify: bool,
+        policy_version: u32,
+    ) -> bool {
+        if policy_version == LEGACY_POLICY_VERSION {
+            panic_with_error!(&env, RegistryError::InvalidPolicyVersion);
+        }
+        Self::verify_profile(env.clone(), caller, address.clone(), verify);
+        let key = DataKey::VerificationPolicyVersion(address.clone());
+        env.storage().persistent().set(&key, &policy_version);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        events::verification_policy(&env, &address, verify, policy_version);
+        true
+    }
+
+    /// Returns the policy version recorded with the most recent
+    /// verification decision for `address` (#1262).
+    ///
+    /// Profiles whose last decision was made before policy versions existed,
+    /// or through plain `verify_profile`, report the explicit
+    /// [`LEGACY_POLICY_VERSION`] (0).
+    ///
+    /// # Panics
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    pub fn get_verification_policy_version(env: Env, address: Address) -> u32 {
+        Self::require_initialized(&env);
+        let profile_key = DataKey::Profile(address.clone());
+        if !env.storage().persistent().has(&profile_key) {
+            panic_with_error!(&env, RegistryError::NotFound);
+        }
+        let key = DataKey::VerificationPolicyVersion(address);
+        match env.storage().persistent().get::<_, u32>(&key) {
+            Some(version) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                version
+            }
+            None => LEGACY_POLICY_VERSION,
+        }
+    }
+
+    /// Places a temporary compliance hold on a profile (#1261).
+    ///
+    /// A suspended profile fails `is_verified` (so every verification-gated
+    /// action in dependent contracts is blocked) and reports
+    /// `VerificationStatus::Suspended`, but its role, metadata, original
+    /// `registered_at` and underlying verification decision are preserved;
+    /// [`resume`](Self::resume) lifts the hold. `revoke` and a fresh
+    /// `verify_profile` decision both clear a hold.
+    ///
+    /// Emits `profile_suspended(address, caller)`.
+    ///
+    /// # Auth
+    /// * `caller.require_auth()`, where `caller` is the admin or verifier.
+    ///
+    /// # Panics
+    /// * `RegistryError::Unauthorized` if `caller` is neither admin nor verifier.
+    /// * `RegistryError::AdminFrozen` while admin writes are frozen.
+    /// * `RegistryError::NotFound` if `address` is not registered.
+    /// * `RegistryError::InvalidStateTransition` if the profile is revoked or
+    ///   already suspended.
+    pub fn suspend(env: Env, caller: Address, address: Address) -> bool {
+        require_not_paused(&env);
+        Self::require_not_frozen(&env);
+        Self::require_admin_or_verifier(&env, &caller);
+        caller.require_auth();
+        let key = DataKey::Profile(address.clone());
+        let mut profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        if profile.revoked() || profile.suspended() {
+            panic_with_error!(&env, RegistryError::InvalidStateTransition);
+        }
+        profile.set_suspended(true);
+        Self::store_hold_change(&env, &address, &key, &profile);
+        events::profile_suspended(&env, &address, &caller);
+        true
+    }
+
+    /// Lifts a compliance hold placed by [`suspend`](Self::suspend) (#1261),
+    /// restoring the profile's previous verification decision.
+    ///
+    /// Emits `profile_resumed(address, caller)`.
+    ///
+    /// # Auth
+    /// * `caller.require_auth()`, where `caller` is the admin or verifier.
+    ///
+    /// # Panics
+    /// * `RegistryError::Unauthorized` if `caller` is neither admin nor verifier.
+    /// * `RegistryError::AdminFrozen` while admin writes are frozen.
+    /// * `RegistryError::NotFound` if `address` is not registered.
+    /// * `RegistryError::InvalidStateTransition` if the profile is not suspended.
+    pub fn resume(env: Env, caller: Address, address: Address) -> bool {
+        require_not_paused(&env);
+        Self::require_not_frozen(&env);
+        Self::require_admin_or_verifier(&env, &caller);
+        caller.require_auth();
+        let key = DataKey::Profile(address.clone());
+        let mut profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        if !profile.suspended() {
+            panic_with_error!(&env, RegistryError::InvalidStateTransition);
+        }
+        profile.set_suspended(false);
+        Self::store_hold_change(&env, &address, &key, &profile);
+        events::profile_resumed(&env, &address, &caller);
         true
     }
 
@@ -1936,6 +2080,23 @@ impl RegistryContract {
 }
 
 impl RegistryContract {
+    /// Persists a suspend/resume flag change and records the status change.
+    fn store_hold_change(env: &Env, address: &Address, key: &DataKey, profile: &Profile) {
+        env.storage().persistent().set(key, profile);
+        env.storage()
+            .persistent()
+            .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        let changed_at_key = DataKey::VerificationChangedAt(address.clone());
+        env.storage()
+            .persistent()
+            .set(&changed_at_key, &env.ledger().timestamp());
+        env.storage()
+            .persistent()
+            .extend_ttl(&changed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        Self::bump_profile_version(env, address);
+        Self::extend_instance_ttl(env);
+    }
+
     fn require_admin(env: &Env) -> Address {
         env.storage()
             .instance()

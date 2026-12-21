@@ -14,6 +14,10 @@ pub enum VerificationStatus {
     Pending,
     Verified,
     Revoked,
+    /// Temporary compliance hold (#1261). Blocks verification-gated actions
+    /// (`is_verified` returns `false`) but, unlike `Revoked`, keeps the
+    /// underlying verification decision so `resume` restores it.
+    Suspended,
 }
 
 /// Registered profile, storage-packed via the optimization introduced in #142.
@@ -83,6 +87,20 @@ impl Profile {
             self.packed_flags &= !4;
         }
     }
+
+    /// Temporary compliance hold flag (#1261). Bit 8 was unused before, so
+    /// existing stored profiles decode as not suspended.
+    pub fn suspended(&self) -> bool {
+        (self.packed_flags & 8) != 0
+    }
+
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if suspended {
+            self.packed_flags |= 8;
+        } else {
+            self.packed_flags &= !8;
+        }
+    }
 }
 
 #[contracttype]
@@ -147,9 +165,14 @@ pub enum DataKey {
     /// Stored separately from [`Profile`] so existing profile storage decoding
     /// is preserved.
     ///
-    /// Keep this variant last so the serialized discriminants of existing
-    /// storage keys remain unchanged.
+    /// New variants are appended after this one so existing storage keys
+    /// remain unchanged.
     VerificationChangedAt(Address),
+    /// Off-chain review policy version recorded with the most recent
+    /// verification decision for `address` (#1262). Absent for decisions made
+    /// before this key existed or through `verify_profile`, which report
+    /// [`LEGACY_POLICY_VERSION`](crate::LEGACY_POLICY_VERSION).
+    VerificationPolicyVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).

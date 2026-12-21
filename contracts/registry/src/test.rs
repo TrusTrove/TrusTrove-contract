@@ -5206,3 +5206,177 @@ fn test_get_profile_metadata_hash_not_found() {
         .unwrap();
     assert_eq!(err, RegistryError::NotFound.into());
 }
+
+// ============== SUSPENSION TESTS (#1261) ==============
+
+#[test]
+fn test_suspend_blocks_verification_and_resume_restores_it() {
+    let (env, admin, client) = setup();
+    env.ledger().set_timestamp(1_000);
+    let buyer = Address::generate(&env);
+    let metadata = map![
+        &env,
+        (
+            String::from_str(&env, "name"),
+            String::from_str(&env, "Buyer Co")
+        )
+    ];
+    client.register_buyer(&buyer, &metadata);
+    client.verify_profile(&admin, &buyer, &true);
+    let registered_at = client.get_registered_at(&buyer);
+
+    env.ledger().set_timestamp(2_000);
+    assert!(client.suspend(&admin, &buyer));
+    assert!(!client.is_verified(&buyer));
+    assert_eq!(
+        client.get_verification_status(&buyer),
+        VerificationStatus::Suspended
+    );
+    assert_eq!(client.get_verified_since(&buyer), None);
+    assert_eq!(client.get_verification_changed_at(&buyer), Some(2_000));
+    // Role, metadata and original registration time are preserved.
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
+    assert_eq!(client.get_profile(&buyer).metadata, metadata);
+    assert_eq!(client.get_registered_at(&buyer), registered_at);
+
+    assert!(client.resume(&admin, &buyer));
+    assert!(client.is_verified(&buyer));
+    assert_eq!(
+        client.get_verification_status(&buyer),
+        VerificationStatus::Verified
+    );
+    assert_eq!(client.get_role(&buyer), Role::Buyer);
+    assert_eq!(client.get_registered_at(&buyer), registered_at);
+}
+
+#[test]
+fn test_verifier_can_suspend_and_resume() {
+    let (env, admin, client) = setup();
+    let verifier = Address::generate(&env);
+    client.set_verifier(&verifier);
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.verify_profile(&admin, &issuer, &true);
+    client.suspend(&verifier, &issuer);
+    assert!(!client.is_verified(&issuer));
+    client.resume(&verifier, &issuer);
+    assert!(client.is_verified(&issuer));
+}
+
+#[test]
+fn test_suspend_unauthorized_caller_does_not_mutate() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.verify_profile(&admin, &issuer, &true);
+    let before = client.get_profile(&issuer);
+    let version_before = client.get_profile_version(&issuer);
+
+    let stranger = Address::generate(&env);
+    let res = client.try_suspend(&stranger, &issuer);
+    assert_eq!(res, Err(Ok(RegistryError::Unauthorized)));
+    assert_eq!(
+        client.get_profile(&issuer).packed_flags,
+        before.packed_flags
+    );
+    assert_eq!(client.get_profile_version(&issuer), version_before);
+    assert!(client.is_verified(&issuer));
+}
+
+#[test]
+fn test_suspend_invalid_transitions_rejected() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.verify_profile(&admin, &issuer, &true);
+
+    // Resume on a non-suspended profile.
+    assert_eq!(
+        client.try_resume(&admin, &issuer),
+        Err(Ok(RegistryError::InvalidStateTransition))
+    );
+    // Double suspend.
+    client.suspend(&admin, &issuer);
+    let flags = client.get_profile(&issuer).packed_flags;
+    assert_eq!(
+        client.try_suspend(&admin, &issuer),
+        Err(Ok(RegistryError::InvalidStateTransition))
+    );
+    assert_eq!(client.get_profile(&issuer).packed_flags, flags);
+
+    // Revocation supersedes the hold; a revoked profile cannot be suspended.
+    client.revoke(&issuer);
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+    assert_eq!(
+        client.try_suspend(&admin, &issuer),
+        Err(Ok(RegistryError::InvalidStateTransition))
+    );
+    // Unregistered address.
+    let unknown = Address::generate(&env);
+    assert_eq!(
+        client.try_suspend(&admin, &unknown),
+        Err(Ok(RegistryError::NotFound))
+    );
+}
+
+// ============== VERIFICATION POLICY VERSION TESTS (#1262) ==============
+
+#[test]
+fn test_verification_policy_version_recorded_and_legacy_default() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    // Existing / legacy decisions report LEGACY_POLICY_VERSION.
+    client.verify_profile(&admin, &issuer, &true);
+    assert_eq!(
+        client.get_verification_policy_version(&issuer),
+        crate::LEGACY_POLICY_VERSION
+    );
+
+    assert!(client.verify_profile_with_policy(&admin, &issuer, &true, &3));
+    let events = env.events().all();
+    assert!(count_named_in(&env, &events, "verification_policy") == 1);
+    assert_eq!(client.get_verification_policy_version(&issuer), 3);
+    assert!(client.is_verified(&issuer));
+
+    client.verify_profile_with_policy(&admin, &issuer, &false, &4);
+    assert_eq!(client.get_verification_policy_version(&issuer), 4);
+    assert!(!client.is_verified(&issuer));
+}
+
+#[test]
+fn test_verification_policy_version_rejects_zero_without_mutation() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    let flags = client.get_profile(&issuer).packed_flags;
+    assert_eq!(
+        client.try_verify_profile_with_policy(&admin, &issuer, &true, &0),
+        Err(Ok(RegistryError::InvalidPolicyVersion))
+    );
+    assert_eq!(client.get_profile(&issuer).packed_flags, flags);
+    assert!(!client.is_verified(&issuer));
+    assert_eq!(client.get_verification_policy_version(&issuer), 0);
+}
+
+#[test]
+fn test_verification_policy_version_unauthorized_does_not_mutate() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    let stranger = Address::generate(&env);
+    assert_eq!(
+        client.try_verify_profile_with_policy(&stranger, &issuer, &true, &2),
+        Err(Ok(RegistryError::Unauthorized))
+    );
+    assert!(!client.is_verified(&issuer));
+    assert_eq!(client.get_verification_policy_version(&issuer), 0);
+    let unknown = Address::generate(&env);
+    assert_eq!(
+        client.try_get_verification_policy_version(&unknown),
+        Err(Ok(RegistryError::NotFound))
+    );
+}

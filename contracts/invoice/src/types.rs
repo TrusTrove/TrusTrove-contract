@@ -167,6 +167,11 @@ pub enum DataKey {
     /// existing serialized `Invoice` records keep decoding unchanged while
     /// cumulative extensions remain bounded against the original due date.
     OriginalDueDate(BytesN<32>),
+    /// Buyer-supplied 32-byte external settlement reference hash (issue
+    /// #1268), e.g. a SHA-256 of a bank or ERP reconciliation record. Stored
+    /// beside `Invoice` so existing serialized `Invoice` records keep
+    /// decoding unchanged. Frozen once the invoice reaches a terminal status.
+    SettlementReference(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).

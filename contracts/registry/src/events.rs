@@ -199,3 +199,30 @@ pub fn metadata_key_policy_set(env: &Env, admin: &Address, policy: crate::Metada
         policy,
     );
 }
+
+/// Emitted when an operator places a temporary compliance hold (#1261).
+/// Topics: `("profile_suspended", address)`; data: `operator`.
+pub fn profile_suspended(env: &Env, address: &Address, operator: &Address) {
+    env.events().publish(
+        (Symbol::new(env, "profile_suspended"), address.clone()),
+        operator.clone(),
+    );
+}
+
+/// Emitted when an operator lifts a compliance hold (#1261).
+/// Topics: `("profile_resumed", address)`; data: `operator`.
+pub fn profile_resumed(env: &Env, address: &Address, operator: &Address) {
+    env.events().publish(
+        (Symbol::new(env, "profile_resumed"), address.clone()),
+        operator.clone(),
+    );
+}
+
+/// Emitted with each policy-versioned verification decision (#1262).
+/// Topics: `("verification_policy", address)`; data: `(verified, policy_version)`.
+pub fn verification_policy(env: &Env, address: &Address, verified: bool, policy_version: u32) {
+    env.events().publish(
+        (Symbol::new(env, "verification_policy"), address.clone()),
+        (verified, policy_version),
+    );
+}

@@ -7,3 +7,8 @@
 
 pub use trusttrove_ttl::EXTEND_TO as TTL_EXTEND_TO;
 pub use trusttrove_ttl::THRESHOLD as TTL_THRESHOLD;
+
+/// Policy version reported for profiles whose verification decision was made
+/// without an explicit policy version (#1262): decisions recorded before the
+/// policy version existed, or through plain `verify_profile`.
+pub const LEGACY_POLICY_VERSION: u32 = 0;
