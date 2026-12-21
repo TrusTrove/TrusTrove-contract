@@ -2558,7 +2558,9 @@ impl PoolContract {
     /// Admin only. A lower cap restricts new deposits without seizing existing shares.
     pub fn set_lp_deposit_cap(env: Env, amount: u128) {
         Self::get_admin(env.clone()).require_auth();
-        env.storage().instance().set(&DataKey::LpDepositCap, &amount);
+        env.storage()
+            .instance()
+            .set(&DataKey::LpDepositCap, &amount);
         Self::extend_instance_ttl(&env);
     }
 

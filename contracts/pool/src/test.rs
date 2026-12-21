@@ -11950,12 +11950,8 @@ fn lifetime_volumes_preserve_principal_and_count_only_paid_refunds() {
     for n in 1..=2u128 {
         let id = create_and_list(&te, &te.usdc_id);
         te.pool.fund_invoice(&id);
-        te.pool.receive_repayment_with_refund(
-            &id,
-            &DEFAULT_FACE_VALUE,
-            &100_000_000,
-            &te.buyer,
-        );
+        te.pool
+            .receive_repayment_with_refund(&id, &DEFAULT_FACE_VALUE, &100_000_000, &te.buyer);
         assert_eq!(te.pool.get_lifetime_refund_volume(), n * 100_000_000);
     }
     assert_eq!(
