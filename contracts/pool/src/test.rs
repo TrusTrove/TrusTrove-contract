@@ -4558,6 +4558,191 @@ fn test_handle_default_rejects_unpersisted_default() {
     assert_eq!(te.invoice.get_status(&invoice_id), invoice_status_before);
 }
 
+//  ISSUE #1017: CROSS-CONTRACT FAILURE ROLLBACK (REAL ESCROW) //
+// The stub-swap rollback tests above replace the escrow (or invoice) the
+// pool points at, so the swapped-out contract's state is never checked.
+// These two end-to-end fixtures keep the *real* pool, invoice, and escrow
+// wiring from `setup()` and fail a downstream escrow call for real:
+// funding must roll back when the real escrow rejects `lock`, and default
+// handling must roll back when the real escrow rejects `handle_default`.
+// In both cases all three contracts must retain their exact pre-call state.
+
+/// Funding rollback: a pre-existing real escrow lock for the invoice makes
+/// the pool's `escrow.lock` call inside `fund_invoice` fail with
+/// `AlreadyLocked`. The pool commits its funding accounting before that
+/// call, so this pins the whole transaction reverting: no pool totals, no
+/// `FundedInvoice` entry, invoice still `Listed` with nothing funded, and
+/// the pre-existing escrow lock/history/balances untouched.
+#[test]
+fn test_fund_invoice_rolls_back_all_contracts_when_real_escrow_lock_fails() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+
+    // Real escrow, real lock: seed a lock for this invoice directly (the
+    // pool-authorized `lock` entry point) so the funding path's own lock
+    // attempt collides with it.
+    let escrow = RealEscrowClient::new(&te.env, &te.escrow_id);
+    let prelock_amount: u128 = 123_456_789;
+    assert!(escrow.lock(&invoice_id, &prelock_amount, &te.issuer));
+
+    let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+    let stats_before = te.pool.get_stats();
+    let invoice_before = te.invoice.get(&invoice_id);
+    assert_eq!(
+        invoice_before.status,
+        trusttrove_invoice::InvoiceStatus::Listed
+    );
+    let escrow_history_before = escrow.get_history(&invoice_id);
+    assert_eq!(escrow_history_before.len(), 1);
+    let pool_balance_before = usdc.balance(&te.pool_id);
+    let escrow_balance_before = usdc.balance(&te.escrow_id);
+    let issuer_balance_before = usdc.balance(&te.issuer);
+    let funded_key = DataKey::FundedInvoice(invoice_id.clone());
+    assert!(!te.env.as_contract(&te.pool_id, || te
+        .env
+        .storage()
+        .persistent()
+        .has(&funded_key)));
+
+    // The real pool instance must revert when the real escrow rejects lock.
+    let result = te.pool.try_fund_invoice(&invoice_id);
+    assert!(
+        result.is_err(),
+        "fund_invoice must revert when the real escrow.lock fails"
+    );
+
+    // Pool retained its pre-call state.
+    let stats_after = te.pool.get_stats();
+    assert_eq!(stats_after.total_deposits, stats_before.total_deposits);
+    assert_eq!(stats_after.total_funded, stats_before.total_funded);
+    assert_eq!(stats_after.total_shares, stats_before.total_shares);
+    assert_eq!(
+        stats_after.active_invoice_count,
+        stats_before.active_invoice_count
+    );
+    assert!(
+        !te.env.as_contract(&te.pool_id, || te
+            .env
+            .storage()
+            .persistent()
+            .has(&funded_key)),
+        "no FundedInvoice entry may survive the failed funding"
+    );
+    assert_eq!(usdc.balance(&te.pool_id), pool_balance_before);
+
+    // Invoice retained its pre-call state: still Listed, nothing funded.
+    let invoice_after = te.invoice.get(&invoice_id);
+    assert_eq!(invoice_after.status, invoice_before.status);
+    assert_eq!(invoice_after.funded_amount, invoice_before.funded_amount);
+    assert_eq!(invoice_after.face_value, invoice_before.face_value);
+    assert_eq!(invoice_after.discount_bps, invoice_before.discount_bps);
+    assert_eq!(invoice_after.funding_pool, invoice_before.funding_pool);
+    assert_eq!(invoice_after.funded_at, invoice_before.funded_at);
+
+    // Real escrow retained its pre-call state: the pre-existing lock, its
+    // history, and every balance are exactly as they were before the call.
+    assert_eq!(escrow.get_locked(&invoice_id), prelock_amount);
+    assert_eq!(escrow.get_history(&invoice_id), escrow_history_before);
+    assert!(!escrow.was_released_to_issuer(&invoice_id));
+    assert_eq!(usdc.balance(&te.escrow_id), escrow_balance_before);
+    assert_eq!(usdc.balance(&te.issuer), issuer_balance_before);
+}
+
+/// Default rollback: fund for real, then pause the real escrow so its
+/// `handle_default` rejects the pool's call. `pool.handle_default` runs
+/// after escrow in the documented sequence and records the loss itself, so
+/// this pins the whole transaction reverting across all three contracts:
+/// pool totals and the funded entry unchanged, invoice still `Funded`,
+/// escrow history/marker/balances unchanged — and once escrow is unpaused
+/// the very same default call succeeds against the retained state.
+#[test]
+fn test_handle_default_rolls_back_all_contracts_when_real_escrow_fails() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + 60);
+
+    let escrow = RealEscrowClient::new(&te.env, &te.escrow_id);
+    let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+
+    // Pre-call state across all three contracts.
+    let stats_before = te.pool.get_stats();
+    let invoice_before = te.invoice.get(&invoice_id);
+    assert_eq!(
+        invoice_before.status,
+        trusttrove_invoice::InvoiceStatus::Funded
+    );
+    let escrow_history_before = escrow.get_history(&invoice_id);
+    assert_eq!(escrow_history_before.len(), 2);
+    assert!(escrow.was_released_to_issuer(&invoice_id));
+    let pool_balance_before = usdc.balance(&te.pool_id);
+    let escrow_balance_before = usdc.balance(&te.escrow_id);
+    let issuer_balance_before = usdc.balance(&te.issuer);
+
+    // Fail the downstream escrow call for real: a paused escrow rejects
+    // `handle_default` before it can release anything.
+    escrow.pause();
+
+    let result = te.pool.try_handle_default(&invoice_id);
+    assert!(
+        result.is_err(),
+        "handle_default must revert when the real escrow.handle_default fails"
+    );
+
+    // Pool retained its pre-call state, funded entry included.
+    let stats_after = te.pool.get_stats();
+    assert_eq!(stats_after.total_deposits, stats_before.total_deposits);
+    assert_eq!(stats_after.total_funded, stats_before.total_funded);
+    assert_eq!(
+        stats_after.total_loss_realised,
+        stats_before.total_loss_realised
+    );
+    assert_eq!(
+        stats_after.active_invoice_count,
+        stats_before.active_invoice_count
+    );
+    assert_eq!(
+        stats_after.total_shares, stats_before.total_shares,
+        "total_shares must not change on escrow failure"
+    );
+    assert_eq!(
+        te.pool.get_funded_amount(&invoice_id),
+        Some(DEFAULT_FUNDED_AMOUNT)
+    );
+    assert_eq!(usdc.balance(&te.pool_id), pool_balance_before);
+
+    // Invoice retained its pre-call state: still Funded, not Defaulted.
+    let invoice_after = te.invoice.get(&invoice_id);
+    assert_eq!(invoice_after.status, invoice_before.status);
+    assert_eq!(invoice_after.funded_amount, invoice_before.funded_amount);
+    assert_eq!(invoice_after.face_value, invoice_before.face_value);
+    assert_eq!(invoice_after.repaid_amount, invoice_before.repaid_amount);
+    assert_eq!(
+        invoice_after.remaining_balance,
+        invoice_before.remaining_balance
+    );
+    assert_eq!(invoice_after.funding_pool, invoice_before.funding_pool);
+
+    // Real escrow retained its pre-call state (read-only views stay
+    // callable while paused): history, issuer-release marker, balances.
+    assert_eq!(escrow.get_history(&invoice_id), escrow_history_before);
+    assert!(escrow.was_released_to_issuer(&invoice_id));
+    assert_eq!(escrow.get_locked(&invoice_id), 0);
+    assert_eq!(usdc.balance(&te.escrow_id), escrow_balance_before);
+    assert_eq!(usdc.balance(&te.issuer), issuer_balance_before);
+
+    // The retained state is fully usable: unpausing escrow lets the same
+    // default call complete instead of tripping over half-applied writes.
+    escrow.unpause();
+    assert!(te.pool.handle_default(&invoice_id));
+    assert_eq!(te.pool.get_stats().total_funded, 0);
+    assert_eq!(te.pool.get_stats().active_invoice_count, 0);
+}
+
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn test_handle_default_requires_invoice_contract_authorization() {
@@ -6572,6 +6757,132 @@ fn prop_initial_deposit_below_minimum_always_rejected() {
             Ok(())
         })
         .unwrap();
+}
+
+/// Issue #1018: `deposit` takes a `u128` amount but forwards it to the token
+/// contract as `i128`. Amounts across the representable and
+/// non-representable ranges must either transfer exactly (minting shares
+/// 1:1 on an empty pool) or be rejected with the typed `InvalidAmount`
+/// error — zero, below the initial-deposit minimum, and above `i128::MAX`
+/// alike — without minting shares or moving any balance.
+#[test]
+fn prop_deposit_amount_boundaries_transfer_exactly_or_reject_without_mutation() {
+    let i128_max = i128::MAX as u128;
+    // Selector-tuple strategy (this file's `soroban_sdk::vec` import shadows
+    // the `vec!` macro `prop_oneof!` expands to): band 0 is the zero /
+    // below-minimum range, band 1 the accepted small range, band 2 the
+    // exact boundary values, and band 3 the above-`i128::MAX` range.
+    let boundaries = [
+        0u128,
+        1u128,
+        DEFAULT_MIN_INITIAL_DEPOSIT,
+        i128_max,
+        i128_max + 1,
+        u128::MAX,
+    ];
+    let amounts = (0u8..4, any::<u128>()).prop_map(move |(band, raw)| match band {
+        0 => raw % DEFAULT_MIN_INITIAL_DEPOSIT,
+        1 => {
+            DEFAULT_MIN_INITIAL_DEPOSIT
+                + raw % (1_000_000_000_001u128 - DEFAULT_MIN_INITIAL_DEPOSIT)
+        }
+        2 => boundaries[(raw % boundaries.len() as u128) as usize],
+        _ => i128_max + 1 + raw % (u128::MAX - i128_max),
+    });
+    let mut runner = TestRunner::new(ProptestConfig::with_cases(10));
+    runner
+        .run(&amounts, |deposit_amount| {
+            let te = setup();
+            // Seed the LP with the largest representable token balance so
+            // every accepted boundary amount transfers with no mock overflow.
+            let lp_key = TKey(te.lp.clone());
+            te.env.as_contract(&te.usdc_id, || {
+                te.env.storage().persistent().set(&lp_key, &i128::MAX);
+            });
+            let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+            let stats_before = te.pool.get_stats();
+            let lp_balance_before = usdc.balance(&te.lp);
+            let pool_balance_before = usdc.balance(&te.pool_id);
+
+            let result = te.pool.try_deposit(&te.lp, &deposit_amount);
+            if deposit_amount == 0
+                || deposit_amount < DEFAULT_MIN_INITIAL_DEPOSIT
+                || deposit_amount > i128_max
+            {
+                prop_assert_eq!(
+                    result.err().and_then(|e| e.ok()),
+                    Some(soroban_sdk::Error::from(PoolError::InvalidAmount))
+                );
+                let stats_after = te.pool.get_stats();
+                prop_assert_eq!(stats_after.total_deposits, stats_before.total_deposits);
+                prop_assert_eq!(stats_after.total_shares, stats_before.total_shares);
+                prop_assert_eq!(stats_after.total_funded, stats_before.total_funded);
+                prop_assert_eq!(
+                    stats_after.active_invoice_count,
+                    stats_before.active_invoice_count
+                );
+                prop_assert_eq!(usdc.balance(&te.lp), lp_balance_before);
+                prop_assert_eq!(usdc.balance(&te.pool_id), pool_balance_before);
+                prop_assert_eq!(te.pool.balance(&te.lp), 0);
+            } else {
+                prop_assert!(matches!(result, Ok(Ok(v)) if v == deposit_amount));
+                let stats_after = te.pool.get_stats();
+                prop_assert_eq!(stats_after.total_deposits, deposit_amount);
+                prop_assert_eq!(stats_after.total_shares, deposit_amount);
+                prop_assert_eq!(
+                    usdc.balance(&te.lp),
+                    lp_balance_before - deposit_amount as i128
+                );
+                prop_assert_eq!(
+                    usdc.balance(&te.pool_id),
+                    pool_balance_before + deposit_amount as i128
+                );
+                prop_assert_eq!(te.pool.balance(&te.lp), deposit_amount as i128);
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Issue #1018 deterministic complement to the property test below it: the
+/// exact `i128::MAX` boundary transfers and mints 1:1, while `i128::MAX + 1`
+/// (and `u128::MAX`) are rejected with the typed `InvalidAmount` error
+/// before any transfer or share minting, regardless of which amounts the
+/// property runner happens to sample.
+#[test]
+fn test_deposit_i128_boundaries_transfer_exactly_or_reject_without_mutation() {
+    let i128_max = i128::MAX as u128;
+    for amount in [i128_max + 1, u128::MAX] {
+        let te = setup();
+        let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+        let lp_before = usdc.balance(&te.lp);
+        let pool_before = usdc.balance(&te.pool_id);
+
+        let result = te.pool.try_deposit(&te.lp, &amount);
+        assert_eq!(
+            result.err().and_then(|e| e.ok()),
+            Some(soroban_sdk::Error::from(PoolError::InvalidAmount)),
+            "deposit of {amount} above i128::MAX must be InvalidAmount"
+        );
+        assert_eq!(te.pool.get_stats().total_deposits, 0);
+        assert_eq!(te.pool.get_stats().total_shares, 0);
+        assert_eq!(te.pool.balance(&te.lp), 0);
+        assert_eq!(usdc.balance(&te.lp), lp_before);
+        assert_eq!(usdc.balance(&te.pool_id), pool_before);
+    }
+
+    // Exactly `i128::MAX` is representable end to end.
+    let te = setup();
+    let lp_key = TKey(te.lp.clone());
+    te.env.as_contract(&te.usdc_id, || {
+        te.env.storage().persistent().set(&lp_key, &i128::MAX);
+    });
+    let shares = te.pool.deposit(&te.lp, &i128_max);
+    assert_eq!(shares, i128_max);
+    let usdc = MockTokenClient::new(&te.env, &te.usdc_id);
+    assert_eq!(usdc.balance(&te.lp), 0);
+    assert_eq!(usdc.balance(&te.pool_id), i128::MAX);
+    assert_eq!(te.pool.get_stats().total_deposits, i128_max);
 }
 
 // For any withdrawal of all shares after a deposit, the USDC returned must

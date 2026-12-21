@@ -660,7 +660,7 @@ impl PoolContract {
     /// Requires self-authorization from `lp` (via `lp.require_auth()`).
     ///
     /// # Panics
-    /// * `InvalidAmount` if `usdc_amount` is zero or if initial deposit is below this instance's configured minimum (see the `__constructor`'s `min_initial_deposit`).
+    /// * `InvalidAmount` if `usdc_amount` is zero, exceeds `i128::MAX` (not representable as a token amount, issue #1018), or if initial deposit is below this instance's configured minimum (see the `__constructor`'s `min_initial_deposit`).
     /// * `MinimumDeposit` if the deposit is too small to mint at least 1 share
     ///   at the current share price (prevents 0-share dust deposits).
     /// * `Overflow` if `usdc_amount * total_shares` would overflow `u128`
@@ -3677,6 +3677,14 @@ impl PoolContract {
 
     fn shares_for_deposit(env: &Env, usdc_amount: u128) -> u128 {
         if usdc_amount == 0 {
+            panic_with_error!(env, PoolError::InvalidAmount);
+        }
+        // Issue #1018: `deposit` forwards this `u128` to the token contract
+        // as `i128`. An amount above `i128::MAX` would wrap to a negative
+        // token amount, so reject it with the typed error before any
+        // transfer or share accounting happens. `preview_deposit` shares
+        // this helper and inherits the same boundary.
+        if usdc_amount > i128::MAX as u128 {
             panic_with_error!(env, PoolError::InvalidAmount);
         }
 

@@ -5961,6 +5961,73 @@ fn test_discount_bps_boundaries_1_5000_5001() {
     }
 }
 
+/// Issue #1018: `create` takes a `u128` face value that downstream flows
+/// (pool funding math, invoice repayment) forward to token calls as `i128`.
+/// Values across the representable and non-representable ranges must either
+/// be stored exactly or be rejected with the typed error for their band —
+/// `InvalidFaceValue` below `MIN_FACE_VALUE` (zero included) and
+/// `InvalidAmount` above `MAX_FACE_VALUE` — without creating any invoice.
+#[test]
+fn prop_create_face_value_boundaries_store_exactly_or_reject_without_creating() {
+    let i128_max = i128::MAX as u128;
+    // Selector-tuple strategy (this file's `soroban_sdk::vec` import shadows
+    // the `vec!` macro `prop_oneof!` expands to): band 0 is the below-minimum
+    // range, band 1 the accepted small range, band 2 the exact boundary
+    // values, and band 3 the above-maximum (non-representable) range.
+    let boundaries = [
+        0u128,
+        MIN_FACE_VALUE - 1,
+        MIN_FACE_VALUE,
+        MAX_FACE_VALUE,
+        MAX_FACE_VALUE + 1,
+        i128_max,
+        i128_max + 1,
+        u128::MAX,
+    ];
+    let face_values = (0u8..4, any::<u128>()).prop_map(move |(band, raw)| match band {
+        0 => raw % MIN_FACE_VALUE,
+        1 => MIN_FACE_VALUE + raw % (1_000_000_000_000_001u128 - MIN_FACE_VALUE),
+        2 => boundaries[(raw % boundaries.len() as u128) as usize],
+        _ => MAX_FACE_VALUE + 1 + raw % (u128::MAX - MAX_FACE_VALUE),
+    });
+    let mut runner = TestRunner::new(ProptestConfig::with_cases(10));
+    runner
+        .run(&face_values, |face_value| {
+            let (env, client, issuer, buyer, _, usdc) = setup();
+            let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+            let counts_before = client.get_counts();
+
+            let result = client.try_create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
+            if face_value < MIN_FACE_VALUE {
+                prop_assert_eq!(
+                    result.err().and_then(|e| e.ok()),
+                    Some(soroban_sdk::Error::from(InvoiceError::InvalidFaceValue))
+                );
+                prop_assert_eq!(client.get_counts(), counts_before);
+            } else if face_value > MAX_FACE_VALUE {
+                prop_assert_eq!(
+                    result.err().and_then(|e| e.ok()),
+                    Some(soroban_sdk::Error::from(InvoiceError::InvalidAmount))
+                );
+                prop_assert_eq!(client.get_counts(), counts_before);
+            } else {
+                // Accepted band: every value here is also `<= i128::MAX`
+                // (`MAX_FACE_VALUE` is far below it), so the exact amount is
+                // representable for the downstream `as i128` token calls.
+                prop_assert!(face_value <= i128_max);
+                prop_assert!(matches!(result, Ok(Ok(_))));
+                let invoice_id = result.unwrap().unwrap();
+                let inv = client.get(&invoice_id);
+                prop_assert_eq!(inv.face_value, face_value);
+                prop_assert_eq!(inv.remaining_balance, face_value);
+                prop_assert_eq!(inv.funded_amount, 0);
+                prop_assert_eq!(inv.status, InvoiceStatus::Created);
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
 #[test]
 fn prop_invoice_id_is_deterministic_for_same_inputs() {
     // Same issuer, buyer, face_value, due_date, asset at the same ledger
