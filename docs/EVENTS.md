@@ -156,6 +156,22 @@ Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence h
 
 ---
 
+### `settlement_reference_set`
+
+Emitted when the buyer attaches or replaces a 32-byte external settlement reference hash (issue #1268) — a privacy-preserving link to a bank or ERP reconciliation record. Rejected once the invoice is `Repaid`, `Defaulted`, `Expired` or `Cancelled`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"settlement_reference_set"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Buyer |
+| **Data** | `BytesN<32>` | Settlement reference hash |
+
+**Emitted by:** `set_settlement_reference()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `both_confirmed`
 
 Emitted when both issuer and buyer have confirmed delivery (invoice advances to Confirmed).
@@ -1311,6 +1327,51 @@ Emitted when an address is revoked (issuer or buyer).
 | **Data** | `()` | None |
 
 **Emitted by:** `revoke()` in `contracts/registry/src/lib.rs:498`
+
+---
+
+### `profile_suspended`
+
+Emitted when the admin or verifier places a temporary compliance hold on a profile (#1261). While suspended, `is_verified` returns `false` and `get_verification_status` returns `Suspended`; role, metadata and `registered_at` are preserved.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"profile_suspended"` |
+| `topic[1]` | `Address` | Suspended profile |
+| **Data** | `Address` | Operator (admin or verifier) |
+
+**Emitted by:** `suspend()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `profile_resumed`
+
+Emitted when the admin or verifier lifts a compliance hold, restoring the previous verification decision (#1261).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"profile_resumed"` |
+| `topic[1]` | `Address` | Resumed profile |
+| **Data** | `Address` | Operator (admin or verifier) |
+
+**Emitted by:** `resume()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `verification_policy`
+
+Emitted with each policy-versioned verification decision (#1262). `get_verification_policy_version` returns the latest recorded version, or `LEGACY_POLICY_VERSION` (`0`) for decisions made before policy versions existed or via plain `verify_profile`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verification_policy"` |
+| `topic[1]` | `Address` | Profile |
+| **Data** | `(bool, u32)` | `(verified, policy_version)` |
+
+**Emitted by:** `verify_profile_with_policy()` in `contracts/registry/src/lib.rs`
 
 ---
 

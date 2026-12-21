@@ -12523,3 +12523,184 @@ fn test_repayment_receipt_not_emitted_on_failed_repay_and_no_balance_or_storage_
     assert_eq!(unchanged.remaining_balance, inv.face_value);
     assert_eq!(unchanged.repaid_at, None);
 }
+
+// ============== ISSUE #1270: buyer revoked between listing and funding ==============
+
+#[test]
+fn test_mark_funded_rejects_buyer_revoked_after_listing_without_mutation() {
+    let (env, client, issuer, buyer, registry, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+
+    // Buyer is revoked after listing but before funding.
+    registry.revoke(&buyer);
+    let before = client.get(&invoice_id);
+    let revision_before = client.get_status_revision(&invoice_id);
+
+    let res = client.try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(res, Err(Ok(InvoiceError::BuyerNotVerified.into())));
+
+    let after = client.get(&invoice_id);
+    assert_eq!(after.status, InvoiceStatus::Listed);
+    assert_eq!(after.funded_amount, before.funded_amount);
+    assert_eq!(after.funded_at, None);
+    assert_eq!(after.funding_pool, None);
+    assert_eq!(client.get_status_revision(&invoice_id), revision_before);
+    assert!(client.has_status_membership(&InvoiceStatus::Listed, &invoice_id));
+    assert!(!client.has_status_membership(&InvoiceStatus::Funded, &invoice_id));
+}
+
+#[test]
+fn test_mark_funded_succeeds_when_buyer_still_verified() {
+    let (env, client, issuer, buyer, _registry, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+    assert!(client.mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT));
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Funded);
+}
+
+// ============== ISSUE #1268: external settlement reference hash ==============
+
+#[test]
+fn test_settlement_reference_set_replace_and_emit() {
+    let (env, client, issuer, buyer, _registry, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    assert_eq!(client.get_settlement_reference(&invoice_id), None);
+
+    let first = BytesN::from_array(&env, &[7u8; 32]);
+    assert!(client.set_settlement_reference(&invoice_id, &first));
+    let events = env.events().all();
+    let last = events.last().unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&env, &last.1.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "settlement_reference_set")
+    );
+    assert_eq!(client.get_settlement_reference(&invoice_id), Some(first));
+
+    // Still open: the buyer may replace it during the lifecycle.
+    attest(&env, &client, &invoice_id);
+    client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS);
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+    client.mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
+    let second = BytesN::from_array(&env, &[9u8; 32]);
+    client.set_settlement_reference(&invoice_id, &second);
+    assert_eq!(client.get_settlement_reference(&invoice_id), Some(second));
+}
+
+#[test]
+fn test_settlement_reference_rejects_zero_hash_without_mutation() {
+    let (env, client, issuer, buyer, _registry, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+    assert_eq!(
+        client.try_set_settlement_reference(&invoice_id, &zero),
+        Err(Ok(InvoiceError::InvalidSettlementReference.into()))
+    );
+    assert_eq!(client.get_settlement_reference(&invoice_id), None);
+}
+
+#[test]
+fn test_settlement_reference_frozen_after_terminal_status() {
+    let (env, client, issuer, buyer, _registry, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    let first = BytesN::from_array(&env, &[1u8; 32]);
+    client.set_settlement_reference(&invoice_id, &first);
+    client.cancel(&invoice_id);
+
+    let second = BytesN::from_array(&env, &[2u8; 32]);
+    assert_eq!(
+        client.try_set_settlement_reference(&invoice_id, &second),
+        Err(Ok(InvoiceError::InvalidStatusTransition.into()))
+    );
+    assert_eq!(client.get_settlement_reference(&invoice_id), Some(first));
+}
+
+#[test]
+fn test_settlement_reference_requires_buyer_auth() {
+    let env = Env::default();
+    let registry_id = env.register(MockRegistry, ());
+    let registry = MockRegistryClient::new(&env, &registry_id);
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    env.mock_all_auths();
+    registry.register_issuer(&issuer);
+    registry.register_buyer(&buyer);
+    let admin = Address::generate(&env);
+    let contract_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
+    let client = InvoiceContractClient::new(&env, &contract_id);
+    let usdc = env.register(MockToken, ());
+    client.add_supported_asset(&usdc);
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    // Only the issuer signs: the buyer-auth check must reject the call.
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &issuer,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "set_settlement_reference",
+            args: (invoice_id.clone(), BytesN::from_array(&env, &[5u8; 32])).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    let res =
+        client.try_set_settlement_reference(&invoice_id, &BytesN::from_array(&env, &[5u8; 32]));
+    assert!(res.is_err());
+    env.mock_all_auths();
+    assert_eq!(client.get_settlement_reference(&invoice_id), None);
+}

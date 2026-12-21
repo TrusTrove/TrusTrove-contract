@@ -47,4 +47,7 @@ pub enum RegistryError {
     /// a `Pending` or `Verified` profile fails with this error instead of
     /// silently approving a never-verified profile or no-op succeeding.
     InvalidStateTransition = 17,
+    /// `verify_profile_with_policy` was given `LEGACY_POLICY_VERSION` (0),
+    /// which is reserved for decisions made without a policy version (#1262).
+    InvalidPolicyVersion = 18,
 }

@@ -401,3 +401,24 @@ pub fn repayment_receipt(
         (amount_paid, refund_to_buyer, net_pool_receipt, ledger_time),
     );
 }
+
+/// Emitted when the buyer attaches or replaces the external settlement
+/// reference hash of an invoice (issue #1268).
+///
+/// Topics: `("settlement_reference_set", invoice_id, buyer)`; data:
+/// `reference_hash`.
+pub fn settlement_reference_set(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    buyer: &Address,
+    reference_hash: &BytesN<32>,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "settlement_reference_set"),
+            invoice_id.clone(),
+            buyer.clone(),
+        ),
+        reference_hash.clone(),
+    );
+}

@@ -1814,6 +1814,9 @@ impl InvoiceContract {
     /// * `InvoiceError::UnsupportedAsset` if the asset does not match the invoice funding asset.
     /// * `InvoiceError::InvalidAmount` if `funded_amount` is zero or exceeds
     ///   the invoice's `face_value` (issue #554).
+    /// * `InvoiceError::BuyerNotVerified` if the buyer is no longer verified
+    ///   in the registry (e.g. revoked after listing, issue #1270). Checked
+    ///   before any state change.
     ///
     /// # Returns
     /// * `bool` - `true` when funding is recorded.
@@ -1859,6 +1862,21 @@ impl InvoiceContract {
         if asset_address != invoice.funding_asset {
             panic_with_error!(&env, InvoiceError::UnsupportedAsset);
         }
+        // Issue #1270: the buyer may have been revoked (or suspended) in the
+        // registry between listing and funding. Re-check before any invoice,
+        // escrow or pool state changes so financing never proceeds against
+        // an unverified buyer.
+        let registry_id: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::RegistryContract)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+        require_verified(
+            &env,
+            &registry_id,
+            &invoice.buyer,
+            InvoiceError::BuyerNotVerified,
+        );
 
         invoice.status = InvoiceStatus::Funded;
         invoice.funded_amount = funded_amount;
@@ -2291,6 +2309,77 @@ impl InvoiceContract {
         env.storage()
             .persistent()
             .get(&DataKey::DeliveryEvidence(invoice_id))
+    }
+
+    /// Attaches (or replaces) a 32-byte external settlement reference hash to
+    /// an invoice (issue #1268).
+    ///
+    /// The hash is a privacy-preserving link to an off-chain bank or ERP
+    /// reconciliation record (for example a SHA-256 digest of a payment
+    /// reference); no raw reference data is stored on chain. The buyer may
+    /// set it at any point before final settlement — before or during
+    /// repayment — and may replace it while the invoice is still open. Once
+    /// the invoice reaches a terminal status (`Repaid`, `Defaulted`,
+    /// `Expired` or `Cancelled`) the reference is frozen.
+    ///
+    /// Emits `settlement_reference_set(invoice_id, buyer, reference_hash)`.
+    ///
+    /// # Auth
+    /// Requires authorization from the invoice's buyer.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    /// * `InvoiceError::InvalidStatusTransition` if the invoice is already in
+    ///   a terminal status.
+    /// * `InvoiceError::InvalidSettlementReference` if `reference_hash` is
+    ///   all zeroes.
+    ///
+    /// # Example
+    /// ```ignore
+    /// client.set_settlement_reference(&invoice_id, &reference_hash);
+    /// ```
+    pub fn set_settlement_reference(
+        env: Env,
+        invoice_id: BytesN<32>,
+        reference_hash: BytesN<32>,
+    ) -> bool {
+        require_not_paused(&env);
+        let invoice = Self::get_invoice(&env, invoice_id.clone());
+        invoice.buyer.require_auth();
+        if matches!(
+            invoice.status,
+            InvoiceStatus::Repaid
+                | InvoiceStatus::Defaulted
+                | InvoiceStatus::Expired
+                | InvoiceStatus::Cancelled
+        ) {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+        if reference_hash == BytesN::from_array(&env, &[0u8; 32]) {
+            panic_with_error!(&env, InvoiceError::InvalidSettlementReference);
+        }
+        let key = DataKey::SettlementReference(invoice_id.clone());
+        env.storage().persistent().set(&key, &reference_hash);
+        bump_persistent(&env, &key);
+        Self::extend_instance_ttl(&env);
+        events::settlement_reference_set(&env, &invoice_id, &invoice.buyer, &reference_hash);
+        true
+    }
+
+    /// Returns the external settlement reference hash attached by the buyer
+    /// via [`Self::set_settlement_reference`], or `None` if none was set
+    /// (issue #1268).
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    pub fn get_settlement_reference(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
+        Self::get_invoice(&env, invoice_id.clone());
+        let key = DataKey::SettlementReference(invoice_id);
+        let value: Option<BytesN<32>> = env.storage().persistent().get(&key);
+        if value.is_some() {
+            bump_persistent(&env, &key);
+        }
+        value
     }
 
     /// Repays an invoice in partial installments or in full.

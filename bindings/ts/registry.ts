@@ -34,6 +34,7 @@ export enum RegistryError {
   InvalidAdminTransfer = 15,
   UnknownMetadataKey = 16,
   InvalidStateTransition = 17,
+  InvalidPolicyVersion = 18,
 }
 
 export type MetadataKeyPolicy =
@@ -47,6 +48,7 @@ export type Role =
 export type VerificationStatus =
   | { tag: "Pending"; values?: void }
   | { tag: "Revoked"; values?: void }
+  | { tag: "Suspended"; values?: void }
   | { tag: "Unregistered"; values?: void }
   | { tag: "Verified"; values?: void };
 
@@ -83,6 +85,7 @@ export interface RegistryClient {
   get_revocation_reason_hash(args: { address: Address }): Promise<Option<BytesN<32>>>;
   get_role(args: { address: Address }): Promise<Role>;
   get_verification_changed_at(args: { address: Address }): Promise<Option<u64>>;
+  get_verification_policy_version(args: { address: Address }): Promise<u32>;
   get_verification_status(args: { address: Address }): Promise<VerificationStatus>;
   get_verified_since(args: { address: Address }): Promise<Option<u64>>;
   get_verifier(): Promise<Option<Address>>;
@@ -98,11 +101,13 @@ export interface RegistryClient {
   remove_guardian(): Promise<void>;
   remove_metadata_key(args: { address: Address; metadata_key: string }): Promise<boolean>;
   remove_verifier(): Promise<void>;
+  resume(args: { caller: Address; address: Address }): Promise<boolean>;
   revoke(args: { address: Address }): Promise<boolean>;
   revoke_with_reason(args: { address: Address; reason_hash: BytesN<32> }): Promise<boolean>;
   set_guardian(args: { guardian: Address }): Promise<void>;
   set_metadata_key_policy(args: { policy: MetadataKeyPolicy }): Promise<void>;
   set_verifier(args: { verifier: Address }): Promise<void>;
+  suspend(args: { caller: Address; address: Address }): Promise<boolean>;
   transfer_admin(args: { new_admin: Address }): Promise<void>;
   transfer_ownership(args: { new_admin: Address }): Promise<void>;
   unfreeze_admin(): Promise<void>;
@@ -111,6 +116,7 @@ export interface RegistryClient {
   update_profile(args: { address: Address; metadata: Map<string, string> }): Promise<boolean>;
   upgrade(args: { new_wasm_hash: BytesN<32> }): Promise<void>;
   verify_profile(args: { caller: Address; address: Address; verify: boolean }): Promise<boolean>;
+  verify_profile_with_policy(args: { caller: Address; address: Address; verify: boolean; policy_version: u32 }): Promise<boolean>;
 }
 
-export const REGISTRY_METHODS = ["__constructor", "accept_admin", "batch_get_metadata_key", "batch_register_buyers", "batch_register_issuers", "cancel_admin_transfer", "freeze_admin", "get_admin", "get_allowed_metadata_keys", "get_guardian", "get_metadata_key_count", "get_metadata_key_policy", "get_pending_admin_transfer", "get_profile", "get_profile_count", "get_profile_metadata_hash", "get_profile_version", "get_registered_at", "get_revocation_reason_hash", "get_role", "get_verification_changed_at", "get_verification_status", "get_verified_since", "get_verifier", "has_profile", "is_admin_frozen", "is_verified", "list_profiles", "pause", "propose_admin", "register_buyer", "register_issuer", "reinstate", "remove_guardian", "remove_metadata_key", "remove_verifier", "revoke", "revoke_with_reason", "set_guardian", "set_metadata_key_policy", "set_verifier", "transfer_admin", "transfer_ownership", "unfreeze_admin", "unpause", "update_metadata", "update_profile", "upgrade", "verify_profile"] as const;
+export const REGISTRY_METHODS = ["__constructor", "accept_admin", "batch_get_metadata_key", "batch_register_buyers", "batch_register_issuers", "cancel_admin_transfer", "freeze_admin", "get_admin", "get_allowed_metadata_keys", "get_guardian", "get_metadata_key_count", "get_metadata_key_policy", "get_pending_admin_transfer", "get_profile", "get_profile_count", "get_profile_metadata_hash", "get_profile_version", "get_registered_at", "get_revocation_reason_hash", "get_role", "get_verification_changed_at", "get_verification_policy_version", "get_verification_status", "get_verified_since", "get_verifier", "has_profile", "is_admin_frozen", "is_verified", "list_profiles", "pause", "propose_admin", "register_buyer", "register_issuer", "reinstate", "remove_guardian", "remove_metadata_key", "remove_verifier", "resume", "revoke", "revoke_with_reason", "set_guardian", "set_metadata_key_policy", "set_verifier", "suspend", "transfer_admin", "transfer_ownership", "unfreeze_admin", "unpause", "update_metadata", "update_profile", "upgrade", "verify_profile", "verify_profile_with_policy"] as const;
