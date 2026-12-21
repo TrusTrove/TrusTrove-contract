@@ -600,6 +600,7 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
 | `MinFundPrincipal` | `u128` | Admin-settable minimum discounted principal, in `FundingAsset` base units, that `fund_invoice` and `batch_fund_invoice` will advance; `0` means no floor (issue #1293) | not set (reads as `0`) |
 | `MaxLossThresholdBps` | `Option<u32>` | Optional maximum realised-loss threshold in basis points (loss / cumulative funded volume) that gates new funding; `None` disables the check (issue #1289) | `initialize() = None` |
+| `LastAccountingUpdateLedger` | `u32` | Ledger sequence of the last successful deposit, withdrawal, funding, repayment, or default; older instances read `0` | written by those successful operations |
 
 ### Persistent Storage
 
@@ -614,6 +615,15 @@ The `History` vector entries are never removed — they form an append-only log 
 Each counter is created on its first successful operation and reads as `0`
 before that. They are persistent rather than instance keys so adding them does
 not grow the instance entry that every pool call reads.
+
+#### Per-Invoice Funding Pause
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `InvoiceFundingPaused(BytesN<32>)` | `bool` | Present when the admin has paused new funding for the invoice; removing the key unpauses it |
+
+The key is persistent and appended to `DataKey` so existing deployed storage
+discriminants remain decodable. An absent key means funding is allowed.
 
 #### LP Position Keys
 

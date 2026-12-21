@@ -1134,6 +1134,54 @@ fn test_withdraw_returns_correct_usdc() {
 }
 
 #[test]
+fn test_withdraw_to_sends_to_explicit_recipient_and_emits_event() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let recipient = Address::generate(&te.env);
+    let returned = te.pool.withdraw_to(&te.lp, &recipient, &5_000_000_000);
+
+    assert_eq!(returned, 5_000_000_000);
+    let events = te.env.events().all();
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "lp_withdrawn_to")
+    );
+    assert_eq!(
+        <(Address, u128, u128)>::try_from_val(&te.env, &data).unwrap(),
+        (recipient.clone(), returned, 5_000_000_000)
+    );
+    assert_eq!(
+        MockTokenClient::new(&te.env, &te.usdc_id).balance(&recipient),
+        5_000_000_000
+    );
+    assert_eq!(te.pool.get_lp_position(&te.lp).shares, 5_000_000_000);
+}
+
+#[test]
+fn test_withdraw_to_rejects_pool_and_escrow_recipients_without_mutation() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let before = te.pool.get_stats();
+    let lp_before = te.pool.get_lp_position(&te.lp);
+
+    assert!(te
+        .pool
+        .try_withdraw_to(&te.lp, &te.pool_id, &5_000_000_000)
+        .is_err());
+    assert!(te
+        .pool
+        .try_withdraw_to(&te.lp, &te.escrow_id, &5_000_000_000)
+        .is_err());
+
+    let after = te.pool.get_stats();
+    let lp_after = te.pool.get_lp_position(&te.lp);
+    assert_eq!(after.total_shares, before.total_shares);
+    assert_eq!(after.total_deposits, before.total_deposits);
+    assert_eq!(lp_after.shares, lp_before.shares);
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #5)")]
 fn test_withdraw_fails_if_insufficient_liquidity() {
     let te = setup();
@@ -1472,6 +1520,63 @@ fn test_fund_invoice_succeeds_for_normal_amount() {
     let stats = te.pool.get_stats();
     assert_eq!(stats.total_funded, DEFAULT_FUNDED_AMOUNT);
     assert_eq!(stats.active_invoice_count, 1);
+}
+
+#[test]
+fn test_per_invoice_funding_pause_blocks_only_new_funding_and_emits_events() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let funded_id = create_and_list(&te, &te.usdc_id);
+    assert!(te.pool.fund_invoice(&funded_id));
+
+    let paused_id = create_and_list(&te, &te.usdc_id);
+    te.pool.set_invoice_funding_paused(&paused_id, &true);
+
+    let events = te.env.events().all();
+    let (_, topics, _) = events.get(events.len() - 1).unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "invoice_funding_paused")
+    );
+    assert!(te.pool.is_invoice_funding_paused(&paused_id));
+
+    let stats_before = te.pool.get_stats();
+    assert!(te.pool.try_fund_invoice(&paused_id).is_err());
+    let stats_after = te.pool.get_stats();
+    assert_eq!(stats_after.total_funded, stats_before.total_funded);
+    assert_eq!(stats_after.total_shares, stats_before.total_shares);
+
+    // Deposits and withdrawals remain available while one invoice is paused.
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    te.pool.withdraw(&te.lp, &5_000_000_000);
+
+    // Settlement of an already funded invoice is unaffected by the pause.
+    te.pool.set_invoice_funding_paused(&funded_id, &true);
+    te.invoice.repay(&funded_id);
+    assert_eq!(te.pool.get_stats().total_funded, 0);
+
+    te.pool.set_invoice_funding_paused(&paused_id, &false);
+    let events = te.env.events().all();
+    let (_, topics, _) = events.get(events.len() - 1).unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "invoice_funding_unpaused")
+    );
+    assert!(!te.pool.is_invoice_funding_paused(&paused_id));
+    assert!(te.pool.fund_invoice(&paused_id));
+}
+
+#[test]
+fn test_per_invoice_funding_pause_requires_admin_and_does_not_mutate_storage() {
+    let te = setup();
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.env.set_auths(&[]);
+
+    assert!(te
+        .pool
+        .try_set_invoice_funding_paused(&invoice_id, &true)
+        .is_err());
+    assert!(!te.pool.is_invoice_funding_paused(&invoice_id));
 }
 
 #[test]
@@ -6466,6 +6571,29 @@ fn test_withdraw_dust_rejection_preserves_state() {
     assert_eq!(after.total_deposits, before.total_deposits);
 }
 
+#[test]
+fn test_last_accounting_update_tracks_success_and_rejected_calls_do_not_change_it() {
+    let te = setup();
+    te.env
+        .ledger()
+        .set_sequence_number(te.env.ledger().sequence() + 10);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let deposit_ledger = te.env.ledger().sequence();
+    assert_eq!(te.pool.get_last_accounting_update(), deposit_ledger);
+
+    te.env.ledger().set_sequence_number(deposit_ledger + 1);
+    te.pool.withdraw(&te.lp, &5_000_000_000);
+    assert_eq!(
+        te.pool.get_last_accounting_update(),
+        te.env.ledger().sequence()
+    );
+
+    let last_success = te.pool.get_last_accounting_update();
+    te.env.ledger().set_sequence_number(last_success + 1);
+    assert!(te.pool.try_withdraw(&te.lp, &0).is_err());
+    assert_eq!(te.pool.get_last_accounting_update(), last_success);
+}
+
 //  CHECKED SUBTRACTION TESTS (issue #594)
 // handle_default: TotalFunded subtraction must not panic on valid data and must
 // correctly reduce TotalFunded while booking the issuer-paid principal as an
@@ -9310,6 +9438,11 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// stamp it into the history entry, so `release_to_issuer` on the funding
 /// payout path costs more than the #1296 ceilings. The flow measures
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
+///
+/// Re-pinned for the per-invoice funding pause and last-accounting-update
+/// ledger: `fund_one` adds one persistent pause-key lookup and the successful
+/// path writes the instance ledger sequence. The flow now measures
+/// cpu = 2,041,989 / mem = 456,584; the ceilings below retain headroom.
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9323,11 +9456,11 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 1_990_000,
+        cpu < 2_050_000,
         "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 450_000,
+        mem < 460_000,
         "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
     );
 }

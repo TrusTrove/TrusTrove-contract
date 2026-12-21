@@ -373,6 +373,7 @@ deposit(lp, usdc_amount) → shares
 preview_withdraw(shares) → usdc_amount
 preview_withdraw_breakdown(lp, shares) → WithdrawalPreview  ← principal/yield split (#1185)
 withdraw(lp, shares) → usdc_amount
+withdraw_to(lp, recipient, shares) → usdc_amount
 fund_invoice(invoice_id) → bool         ← re-verifies issuer & buyer against registry_contract
 batch_fund_invoice(invoice_ids) → Vec<invoice_id>  ← permissionless, max 50 entries
 receive_repayment(invoice_id, amount) → bool  ← invoice_contract only
@@ -387,6 +388,9 @@ set_max_time_to_maturity(max_seconds) → bool  ← admin only, 0 = unrestricted
 get_max_time_to_maturity() → u64
 get_stats() → PoolStats
 get_pool_config() → PoolConfig          ← references + funding policy in one read (#1188)
+get_last_accounting_update() → u32      ← ledger of last accounting write
+set_invoice_funding_paused(invoice_id, paused) → bool
+is_invoice_funding_paused(invoice_id) → bool
 get_max_fundable_amount() → u128        ← available principal under liquidity and utilization caps
 get_funding_eligibility(invoice_id) → FundingEligibility  ← invoice state and funding rejection reasons
 get_lp_position(address) → LPPosition
@@ -627,6 +631,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `preview_withdraw` | `preview_withdraw(shares: u128) -> u128` |
 | Pool | `preview_withdraw_breakdown` | `preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview` |
 | Pool | `withdraw` | `withdraw(lp: Address, shares: u128) -> u128` |
+| Pool | `withdraw_to` | `withdraw_to(lp: Address, recipient: Address, shares: u128) -> u128` |
 | Pool | `transfer` | `transfer(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `transfer_shares` | `transfer_shares(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `approve` | `approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) -> ()` |
@@ -648,6 +653,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_lifetime_deposited_volume` | `get_lifetime_deposited_volume() -> u128` |
 | Pool | `get_lifetime_withdrawn_volume` | `get_lifetime_withdrawn_volume() -> u128` |
 | Pool | `get_lifetime_repaid_volume` | `get_lifetime_repaid_volume() -> u128` |
+| Pool | `get_last_accounting_update` | `get_last_accounting_update() -> u32` |
 | Pool | `get_lp_position` | `get_lp_position(lp: Address) -> LPPosition` |
 | Pool | `get_utilization_rate` | `get_utilization_rate() -> u32` |
 | Pool | `get_max_fundable_amount` | `get_max_fundable_amount() -> u128` |
@@ -655,6 +661,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_suggested_discount_bps` | `get_suggested_discount_bps() -> u32` |
 | Pool | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> Option<u128>` |
 | Pool | `set_max_utilization` | `set_max_utilization(admin: Address, new_cap_bps: u32) -> bool` |
+| Pool | `set_invoice_funding_paused` | `set_invoice_funding_paused(invoice_id: BytesN<32>, paused: bool) -> bool` |
+| Pool | `is_invoice_funding_paused` | `is_invoice_funding_paused(invoice_id: BytesN<32>) -> bool` |
 | Pool | `set_protocol_fee` | `set_protocol_fee(fee_bps: u32, treasury: Address) -> bool` |
 | Pool | `get_protocol_fee_bps` | `get_protocol_fee_bps() -> u32` |
 | Pool | `get_treasury` | `get_treasury() -> Address` |
@@ -678,7 +686,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 256 public entry points across five deployable contracts.**
+**Total: 260 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
