@@ -317,6 +317,13 @@ different yield amount to a particular withdrawal. Total USDC returned and
 pool share ownership are unaffected, but the LP's cumulative `yield_earned`
 report can differ based on the chosen lot-accounting policy.
 
+Share transfers (`transfer`, `transfer_shares`, `transfer_from`) move a
+pro-rata share of the sender's principal with the shares:
+`moved = basis * amount / from_shares`, rounded down. The rounding remainder
+stays with the sender, so total principal across LPs is conserved. The
+recipient's later withdrawals therefore report principal and yield from the
+transferred basis. `LPDepositCount` is not moved by transfers.
+
 For example, an LP deposits 1,000 USDC, the pool gains 2%, then the LP deposits
 another 1,000 USDC. Withdrawing 500 shares returns about 510 USDC. FIFO would
 attribute 500 USDC principal and 10 USDC yield, while aggregate-basis

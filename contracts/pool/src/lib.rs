@@ -1316,6 +1316,13 @@ impl PoolContract {
     /// Shared share-movement path for `transfer` and `transfer_from`: debits
     /// `from`'s `LPShares` balance and credits `to`'s.
     ///
+    /// A pro-rata share of `from`'s principal basis (`LPInitialDeposit`) moves
+    /// with the shares: `moved = basis * amount / from_shares`, rounded down.
+    /// The rounding remainder stays with the sender, so the total basis across
+    /// LPs is conserved and the sender never gives away more principal than it
+    /// has. Without this, the recipient would withdraw with a zero basis and
+    /// report its whole redemption as yield.
+    ///
     /// The grant bookkeeping and the two `require_auth` sites stay with the
     /// public entry points; this helper owns only balance checks and writes, so
     /// both paths enforce the same `NoShares`/`InsufficientBalance` rules.
@@ -1336,6 +1343,18 @@ impl PoolContract {
             return;
         }
 
+        // Principal basis that follows the shares (rounds down).
+        let from_init_dep_key = DataKey::LPInitialDeposit(from.clone());
+        let from_init_dep: u128 = env
+            .storage()
+            .persistent()
+            .get(&from_init_dep_key)
+            .unwrap_or(0);
+        let moved_init_dep = from_init_dep
+            .checked_mul(amount)
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow))
+            / from_shares;
+
         // Decrement from sender
         let remaining_shares = from_shares - amount;
         if remaining_shares > 0 {
@@ -1349,6 +1368,18 @@ impl PoolContract {
             env.storage().persistent().remove(&from_shares_key);
         }
 
+        let remaining_init_dep = from_init_dep - moved_init_dep;
+        if remaining_init_dep > 0 {
+            env.storage()
+                .persistent()
+                .set(&from_init_dep_key, &remaining_init_dep);
+            env.storage()
+                .persistent()
+                .extend_ttl(&from_init_dep_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        } else if from_init_dep > 0 {
+            env.storage().persistent().remove(&from_init_dep_key);
+        }
+
         // Increment to recipient
         let to_shares_key = DataKey::LPShares(to.clone());
         let to_shares: u128 = env.storage().persistent().get(&to_shares_key).unwrap_or(0);
@@ -1358,6 +1389,21 @@ impl PoolContract {
         env.storage()
             .persistent()
             .extend_ttl(&to_shares_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        if moved_init_dep > 0 {
+            let to_init_dep_key = DataKey::LPInitialDeposit(to.clone());
+            let to_init_dep: u128 = env
+                .storage()
+                .persistent()
+                .get(&to_init_dep_key)
+                .unwrap_or(0);
+            env.storage()
+                .persistent()
+                .set(&to_init_dep_key, &(to_init_dep + moved_init_dep));
+            env.storage()
+                .persistent()
+                .extend_ttl(&to_init_dep_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
     }
 
     /// Reads an allowance grant, returning `None` when it was never set or has
