@@ -613,7 +613,6 @@ The `History` vector entries are never removed — they form an append-only log 
 | `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` increments it and withdrawals never reduce it (issue #1172) |
 | `LifetimeWithdrawnVolume` | `u128` | Lifetime gross `FundingAsset` base units returned by LP withdrawals; failed calls and internal funding transfers do not increment it (issue #1173) |
 | `LifetimeRepaidVolume` | `u128` | Lifetime gross `FundingAsset` base units received from successful buyer repayments, including early repayments and before any refund (issue #1174) |
-
 | `LifetimeRefundVolume` | `u128` | Lifetime funding-asset units successfully refunded to buyers; ordinary repayments do not increment it (issue #1176) |
 
 Each counter is created on its first successful operation and reads as `0`
