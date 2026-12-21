@@ -519,6 +519,22 @@
         "(Symbol::new(env,\"invoice_funded\"),invoice_id.clone()),funded_amount,"
       ]
     },
+    "invoice_funding_paused": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_funding_paused\"),invoice_id.clone(),),(),"
+      ]
+    },
+    "invoice_funding_unpaused": {
+      "params": [
+        "invoice_id:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_funding_unpaused\"),invoice_id.clone(),),(),"
+      ]
+    },
     "lp_deposited": {
       "params": [
         "lp:&Address",
@@ -548,6 +564,17 @@
       ],
       "publish": [
         "(Symbol::new(env,\"lp_withdrawn\"),lp.clone()),(usdc_amount,shares_burned),"
+      ]
+    },
+    "lp_withdrawn_to": {
+      "params": [
+        "lp:&Address",
+        "recipient:&Address",
+        "usdc_amount:u128",
+        "shares_burned:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_withdrawn_to\"),lp.clone()),(recipient.clone(),usdc_amount,shares_burned),"
       ]
     },
     "max_invoice_exposure_updated": {
