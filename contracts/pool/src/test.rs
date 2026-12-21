@@ -11968,9 +11968,20 @@ fn reserve_stops_new_funding_but_allows_deposits_and_repayment() {
     te.pool.set_min_retained_liquidity(&(reserve + 1));
     te.pool.deposit(&te.lp, &100_000_000_000);
     let id = create_and_list(&te, &te.usdc_id);
+    let eligibility = te.pool.get_funding_eligibility(&id);
+    assert!(!eligibility.is_eligible);
+    assert_eq!(eligibility.available_liquidity, DEFAULT_FUNDED_AMOUNT - 1);
+    assert_eq!(eligibility.max_fundable_amount, DEFAULT_FUNDED_AMOUNT - 1);
+    assert_eq!(te.pool.get_max_fundable_amount(), DEFAULT_FUNDED_AMOUNT - 1);
+    assert_eq!(
+        eligibility.rejection_reasons.get(0).unwrap(),
+        FundingRejectionReason::InsufficientLiquidity
+    );
     assert!(te.pool.try_fund_invoice(&id).is_err());
     assert_eq!(te.pool.get_lifetime_funded_volume(), 0);
     te.pool.set_min_retained_liquidity(&reserve);
+    assert_eq!(te.pool.get_max_fundable_amount(), DEFAULT_FUNDED_AMOUNT);
+    assert!(te.pool.get_funding_eligibility(&id).is_eligible);
     assert!(te.pool.fund_invoice(&id));
     te.pool.set_min_retained_liquidity(&200_000_000_000);
     assert!(te.pool.receive_repayment(&id, &DEFAULT_FACE_VALUE));

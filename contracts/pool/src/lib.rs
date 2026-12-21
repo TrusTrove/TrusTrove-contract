@@ -2698,8 +2698,8 @@ impl PoolContract {
 
     /// Returns the largest additional principal this pool can fund now.
     ///
-    /// The result is limited by both available liquidity and the configured
-    /// utilization cap. Utilization uses the same integer-truncated basis-point
+    /// The result is limited by available liquidity after the retained reserve
+    /// and the configured utilization cap. Utilization uses the same integer-truncated basis-point
     /// calculation as `fund_invoice`; therefore the returned amount is the
     /// largest amount whose post-funding utilization does not exceed the cap.
     /// An empty pool returns `0`.
@@ -2761,7 +2761,8 @@ impl PoolContract {
         );
         let utilization_rate_bps =
             Self::utilization_bps_or_panic(&env, totals.funded, totals.deposits);
-        let available_liquidity = totals.deposits - totals.funded;
+        let available_liquidity = (totals.deposits - totals.funded)
+            .saturating_sub(Self::get_min_retained_liquidity(env.clone()));
         let paused = is_paused(&env);
         let max_fundable_amount = if paused { 0 } else { max_fundable_amount };
 
@@ -3651,7 +3652,8 @@ impl PoolContract {
             panic_with_error!(env, PoolError::Overflow);
         }
         Self::utilization_bps_or_panic(env, total_funded, total_deposits);
-        let available = total_deposits - total_funded;
+        let reserve = Self::get_min_retained_liquidity(env.clone());
+        let available = (total_deposits - total_funded).saturating_sub(reserve);
         available.min(Self::max_fundable_at_utilization(
             total_deposits,
             total_funded,
