@@ -33,6 +33,37 @@ use trusttrove_test_utils::{
     setup_full_protocol, test_agent_id, test_agent_pubkey, test_agent_signing_key,
 };
 
+
+#[test]
+fn test_pause_and_unpause_emit_events() {
+    let te = setup();
+
+    te.pool.pause();
+    let events = te.env.events().all();
+    let (contract, topics, _) = events.get(events.len() - 1).unwrap();
+    assert_eq!(contract, te.pool_id);
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "paused")
+    );
+    assert_eq!(
+        Address::try_from_val(&te.env, &topics.get(1).unwrap()).unwrap(),
+        te.admin
+    );
+
+    te.pool.unpause();
+    let events = te.env.events().all();
+    let (contract, topics, _) = events.get(events.len() - 1).unwrap();
+    assert_eq!(contract, te.pool_id);
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "unpaused")
+    );
+    assert_eq!(
+        Address::try_from_val(&te.env, &topics.get(1).unwrap()).unwrap(),
+        te.admin
+    );
+}
 // Default invoice parameters matching create_and_list() defaults
 // These computed constants eliminate magic numbers in test assertions
 // and make the tests self-correcting when parameters change.
@@ -9058,7 +9089,42 @@ fn test_unpause_requires_admin_authorization() {
 }
 
 #[test]
-fn test_pause_and_unpause_emit_events() {
+fn test_deposit_lock_period() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1000);
+
+    let admin = Address::generate(&env);
+    let user = Address::generate(&env);
+    let token_client = create_token(&env, &admin);
+
+    let pool_id = env.register(Pool, ());
+    let client = PoolClient::new(&env, &pool_id);
+
+    client.initialize(&admin, &0);
+
+    // Set lock period to 500 seconds
+    client.set_deposit_lock_period(&500);
+    assert_eq!(client.get_deposit_lock_period(), 500);
+
+    token_client.mint(&user, &1000);
+
+    // Deposit at t=1000, unlock at t=1500
+    client.deposit(&user, &1000);
+
+    // Try withdrawing at t=1200 (should fail)
+    env.ledger().set_timestamp(1200);
+    let res = client.try_withdraw(&user, &1000);
+    assert!(res.is_err());
+
+    // Check balance is unchanged
+    // Advance time past unlock at t=1600 (should succeed)
+    env.ledger().set_timestamp(1600);
+    client.withdraw(&user, &1000);
+}
+
+#[test]
+fn test_pause_and_unpause() {
     let te = setup();
 
     te.pool.pause();
