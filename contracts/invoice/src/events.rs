@@ -33,6 +33,20 @@ pub fn invoice_listed(env: &Env, invoice_id: &BytesN<32>, discount_bps: u32) {
     );
 }
 
+/// Versioned snapshot of the terms accepted at listing (issue #1278), so
+/// indexers need no follow-up read. Topics are
+/// `(invoice_listing_terms, invoice_id)` and the data is the
+/// [`InvoiceListingTerms`](crate::InvoiceListingTerms) struct.
+pub fn invoice_listing_terms(env: &Env, terms: &crate::InvoiceListingTerms) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_listing_terms"),
+            terms.invoice_id.clone(),
+        ),
+        terms.clone(),
+    );
+}
+
 /// Emitted after the buyer acknowledges an invoice before financing listing.
 pub fn buyer_listing_acknowledged(env: &Env, invoice_id: &BytesN<32>, buyer: &Address) {
     env.events().publish(

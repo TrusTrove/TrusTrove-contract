@@ -176,6 +176,23 @@ fn settlement_summary_from_invoice(env: &Env, invoice: &Invoice) -> SettlementSu
     }
 }
 
+/// Terms snapshot of a freshly listed invoice (issue #1278). Built from the
+/// record that was just saved, so the event cannot drift from storage.
+fn listing_terms(invoice: &Invoice) -> InvoiceListingTerms {
+    InvoiceListingTerms {
+        version: LISTING_TERMS_VERSION,
+        invoice_id: invoice.id.clone(),
+        face_value: invoice.face_value,
+        funding_asset: invoice.funding_asset.clone(),
+        buyer: invoice.buyer.clone(),
+        issuer: invoice.issuer.clone(),
+        due_date: invoice.due_date,
+        discount_bps: invoice.discount_bps,
+        // Both listing paths set `listed_at` immediately before this call.
+        listed_at: invoice.listed_at.unwrap_or_default(),
+    }
+}
+
 fn listing_expiry_preview(env: &Env, invoice: &Invoice) -> ListingExpiryPreview {
     let expiry_window = env
         .storage()
@@ -1551,6 +1568,8 @@ impl InvoiceContract {
             InvoiceStatus::Created,
             InvoiceStatus::Listed,
         );
+        // Before `invoice_listed`, which stays the last event of a listing.
+        events::invoice_listing_terms(&env, &listing_terms(&invoice));
         events::invoice_listed(&env, &invoice_id, discount_bps);
         true
     }
@@ -1706,6 +1725,7 @@ impl InvoiceContract {
             InvoiceStatus::Created,
             InvoiceStatus::Listed,
         );
+        events::invoice_listing_terms(env, &listing_terms(&invoice));
         events::invoice_listed(env, invoice_id, discount_bps);
         true
     }

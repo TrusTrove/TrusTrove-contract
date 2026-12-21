@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`set_buyer_invoice_cap`, `BuyerInvoiceCapReached`, #40). Only new invoices
   are rejected; existing ones can still be funded and repaid. New views
   `get_buyer_invoice_cap` and `get_buyer_active_invoice_count` (#1277)
+- `invoice`: listing now also publishes `invoice_listing_terms`, a versioned
+  snapshot (`InvoiceListingTerms`, version `1`) of the invoice ID, face value,
+  asset, buyer, issuer, due date, discount and listing time. `invoice_listed`
+  is unchanged (#1278)
 - `pool`: `deposit_for(payer, lp, usdc_amount) -> u128` lets one address fund a
   deposit for another. Only `payer` authorizes; `payer`'s tokens are taken and
   the shares, principal and deposit count are credited to `lp`. Emits the new

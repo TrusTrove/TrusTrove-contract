@@ -297,6 +297,31 @@ Emitted when the admin sets the per-buyer cap on nonterminal invoices (issue #12
 
 ---
 
+### `invoice_listing_terms`
+
+A versioned snapshot of the terms accepted at listing (issue #1278), so
+indexers need no follow-up read. Published once per listed invoice, by both
+`list_for_financing()` and `batch_list_for_financing()`, before
+`invoice_listed`. Failed listings publish nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_listing_terms"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `InvoiceListingTerms` | Struct (map keyed by field name) |
+
+Data fields: `version: u32` (currently `1`), `invoice_id: BytesN<32>`,
+`face_value: u128`, `funding_asset: Address`, `buyer: Address`,
+`issuer: Address`, `due_date: u64`, `discount_bps: u32`, `listed_at: u64`.
+
+`due_date` is the value at listing; a later `extend_due_date()` is reported by
+`due_date_extended`.
+
+**Emitted by:** `list_for_financing()` and `batch_list_for_financing()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `max_listing_risk_score_set`
 
 Emitted when the admin updates the maximum permitted attestation risk score for `list_for_financing()` (issue #1265).

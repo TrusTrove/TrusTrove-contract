@@ -423,6 +423,38 @@ pub struct FinancingTerms {
     pub status: InvoiceStatus,
 }
 
+/// Schema version of the [`InvoiceListingTerms`] event payload.
+pub const LISTING_TERMS_VERSION: u32 = 1;
+
+/// The terms accepted when an invoice was listed for financing, published as
+/// the data of the `invoice_listing_terms` event (issue #1278).
+///
+/// A snapshot: later changes to the invoice (for example `extend_due_date`)
+/// do not alter an event already published. Any change to this shape must bump
+/// [`LISTING_TERMS_VERSION`].
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct InvoiceListingTerms {
+    /// Payload schema version, [`LISTING_TERMS_VERSION`].
+    pub version: u32,
+    /// Same as [`Invoice::id`].
+    pub invoice_id: BytesN<32>,
+    /// Same as [`Invoice::face_value`].
+    pub face_value: u128,
+    /// Same as [`Invoice::funding_asset`].
+    pub funding_asset: Address,
+    /// Same as [`Invoice::buyer`].
+    pub buyer: Address,
+    /// Same as [`Invoice::issuer`].
+    pub issuer: Address,
+    /// Same as [`Invoice::due_date`] at the time of listing.
+    pub due_date: u64,
+    /// Same as [`Invoice::discount_bps`].
+    pub discount_bps: u32,
+    /// Ledger timestamp of the listing, same as [`Invoice::listed_at`].
+    pub listed_at: u64,
+}
+
 /// Settlement summary for reconciling invoice economics.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]

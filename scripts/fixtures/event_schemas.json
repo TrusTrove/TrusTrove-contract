@@ -354,6 +354,14 @@
         "(Symbol::new(env,\"invoice_listed\"),invoice_id.clone()),discount_bps,"
       ]
     },
+    "invoice_listing_terms": {
+      "params": [
+        "terms:&crate::InvoiceListingTerms"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_listing_terms\"),terms.invoice_id.clone(),),terms.clone(),"
+      ]
+    },
     "invoice_repaid": {
       "params": [
         "invoice_id:&BytesN<32>",

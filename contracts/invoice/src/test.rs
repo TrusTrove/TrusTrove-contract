@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+extern crate std;
+
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use soroban_sdk::vec;
@@ -12745,4 +12747,81 @@ fn test_set_buyer_invoice_cap_requires_admin_authorization() {
     env.mock_auths(&[]);
     assert!(client.try_set_buyer_invoice_cap(&1).is_err());
     assert_eq!(client.get_buyer_invoice_cap(), 0);
+}
+
+// ============== ISSUE #1278: LISTING TERMS SNAPSHOT ==============
+
+/// Decodes every `invoice_listing_terms` event of the last invocation.
+fn listing_terms_events(
+    env: &Env,
+    contract: &Address,
+) -> std::vec::Vec<crate::InvoiceListingTerms> {
+    let mut found = std::vec::Vec::new();
+    for (emitter, topics, data) in env.events().all().iter() {
+        if &emitter != contract {
+            continue;
+        }
+        let name = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
+        if name == Symbol::new(env, "invoice_listing_terms") {
+            found.push(crate::InvoiceListingTerms::try_from_val(env, &data).unwrap());
+        }
+    }
+    found
+}
+
+#[test]
+fn test_listing_terms_event_matches_stored_invoice() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    env.ledger().set_timestamp(1_700_000_000);
+    let id = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    attest(&env, &client, &id);
+
+    client.list_for_financing(&id, &DEFAULT_DISCOUNT_BPS);
+    let published = listing_terms_events(&env, &client.address);
+    let stored = client.get(&id);
+
+    assert_eq!(
+        published,
+        std::vec![crate::InvoiceListingTerms {
+            version: 1,
+            invoice_id: id,
+            face_value: stored.face_value,
+            funding_asset: stored.funding_asset,
+            buyer: stored.buyer,
+            issuer: stored.issuer,
+            due_date: stored.due_date,
+            discount_bps: stored.discount_bps,
+            listed_at: stored.listed_at.unwrap(),
+        }]
+    );
+}
+
+#[test]
+fn test_batch_listing_publishes_terms_only_for_listed_entries() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let listed = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    attest(&env, &client, &listed);
+    let unattested = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+
+    client.batch_list_for_financing(&soroban_sdk::vec![
+        &env,
+        (listed.clone(), DEFAULT_DISCOUNT_BPS),
+        (unattested, DEFAULT_DISCOUNT_BPS)
+    ]);
+
+    let published = listing_terms_events(&env, &client.address);
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].invoice_id, listed);
+}
+
+#[test]
+fn test_rejected_listing_publishes_no_terms() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let id = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    attest(&env, &client, &id);
+
+    assert!(client.try_list_for_financing(&id, &0).is_err());
+
+    assert!(listing_terms_events(&env, &client.address).is_empty());
+    assert_eq!(client.get(&id).status, InvoiceStatus::Created);
 }
