@@ -5274,7 +5274,7 @@ fn test_suspend_unauthorized_caller_does_not_mutate() {
 
     let stranger = Address::generate(&env);
     let res = client.try_suspend(&stranger, &issuer);
-    assert_eq!(res, Err(Ok(RegistryError::Unauthorized)));
+    assert_eq!(res, Err(Ok(RegistryError::Unauthorized.into())));
     assert_eq!(
         client.get_profile(&issuer).packed_flags,
         before.packed_flags
@@ -5293,14 +5293,14 @@ fn test_suspend_invalid_transitions_rejected() {
     // Resume on a non-suspended profile.
     assert_eq!(
         client.try_resume(&admin, &issuer),
-        Err(Ok(RegistryError::InvalidStateTransition))
+        Err(Ok(RegistryError::InvalidStateTransition.into()))
     );
     // Double suspend.
     client.suspend(&admin, &issuer);
     let flags = client.get_profile(&issuer).packed_flags;
     assert_eq!(
         client.try_suspend(&admin, &issuer),
-        Err(Ok(RegistryError::InvalidStateTransition))
+        Err(Ok(RegistryError::InvalidStateTransition.into()))
     );
     assert_eq!(client.get_profile(&issuer).packed_flags, flags);
 
@@ -5312,13 +5312,13 @@ fn test_suspend_invalid_transitions_rejected() {
     );
     assert_eq!(
         client.try_suspend(&admin, &issuer),
-        Err(Ok(RegistryError::InvalidStateTransition))
+        Err(Ok(RegistryError::InvalidStateTransition.into()))
     );
     // Unregistered address.
     let unknown = Address::generate(&env);
     assert_eq!(
         client.try_suspend(&admin, &unknown),
-        Err(Ok(RegistryError::NotFound))
+        Err(Ok(RegistryError::NotFound.into()))
     );
 }
 
@@ -5355,7 +5355,7 @@ fn test_verification_policy_version_rejects_zero_without_mutation() {
     let flags = client.get_profile(&issuer).packed_flags;
     assert_eq!(
         client.try_verify_profile_with_policy(&admin, &issuer, &true, &0),
-        Err(Ok(RegistryError::InvalidPolicyVersion))
+        Err(Ok(RegistryError::InvalidPolicyVersion.into()))
     );
     assert_eq!(client.get_profile(&issuer).packed_flags, flags);
     assert!(!client.is_verified(&issuer));
@@ -5370,13 +5370,13 @@ fn test_verification_policy_version_unauthorized_does_not_mutate() {
     let stranger = Address::generate(&env);
     assert_eq!(
         client.try_verify_profile_with_policy(&stranger, &issuer, &true, &2),
-        Err(Ok(RegistryError::Unauthorized))
+        Err(Ok(RegistryError::Unauthorized.into()))
     );
     assert!(!client.is_verified(&issuer));
     assert_eq!(client.get_verification_policy_version(&issuer), 0);
     let unknown = Address::generate(&env);
     assert_eq!(
         client.try_get_verification_policy_version(&unknown),
-        Err(Ok(RegistryError::NotFound))
+        Err(Ok(RegistryError::NotFound.into()))
     );
 }

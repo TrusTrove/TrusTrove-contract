@@ -12550,7 +12550,7 @@ fn test_mark_funded_rejects_buyer_revoked_after_listing_without_mutation() {
     let revision_before = client.get_status_revision(&invoice_id);
 
     let res = client.try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
-    assert_eq!(res, Err(Ok(InvoiceError::BuyerNotVerified)));
+    assert_eq!(res, Err(Ok(InvoiceError::BuyerNotVerified.into())));
 
     let after = client.get(&invoice_id);
     assert_eq!(after.status, InvoiceStatus::Listed);
@@ -12634,7 +12634,7 @@ fn test_settlement_reference_rejects_zero_hash_without_mutation() {
     let zero = BytesN::from_array(&env, &[0u8; 32]);
     assert_eq!(
         client.try_set_settlement_reference(&invoice_id, &zero),
-        Err(Ok(InvoiceError::InvalidSettlementReference))
+        Err(Ok(InvoiceError::InvalidSettlementReference.into()))
     );
     assert_eq!(client.get_settlement_reference(&invoice_id), None);
 }
@@ -12658,7 +12658,7 @@ fn test_settlement_reference_frozen_after_terminal_status() {
     let second = BytesN::from_array(&env, &[2u8; 32]);
     assert_eq!(
         client.try_set_settlement_reference(&invoice_id, &second),
-        Err(Ok(InvoiceError::InvalidStatusTransition))
+        Err(Ok(InvoiceError::InvalidStatusTransition.into()))
     );
     assert_eq!(client.get_settlement_reference(&invoice_id), Some(first));
 }
