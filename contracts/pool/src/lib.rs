@@ -242,9 +242,6 @@ impl PoolContract {
         env.storage().instance().set(&DataKey::TotalFunded, &0u128);
         env.storage()
             .instance()
-            .set(&DataKey::CumulativeFunded, &0u128);
-        env.storage()
-            .instance()
             .set(&DataKey::TotalYieldDistributed, &0u128);
         env.storage()
             .instance()
