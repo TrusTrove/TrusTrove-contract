@@ -588,6 +588,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_min_lock_amount` | `get_min_lock_amount() -> u128` |
 | Escrow | `get_last_release_recipient` | `get_last_release_recipient(invoice_id: BytesN<32>) -> Option<Address>` |
 | Escrow | `get_custody_coverage` | `get_custody_coverage(invoice_id: BytesN<32>) -> CustodyCoverage` |
+| Escrow | `get_release_to_issuer_preview` | `get_release_to_issuer_preview(invoice_id: BytesN<32>, recipient: Address) -> ReleaseToIssuerPreview` |
 | Escrow | `release_after_timeout` | `release_after_timeout(invoice_id: BytesN<32>) -> bool` |
 | Escrow | `pause` | `pause() -> ()` |
 | Escrow | `unpause` | `unpause() -> ()` |
@@ -610,6 +611,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `__constructor` | `__constructor(admin: Address, invoice_contract: Address, escrow_contract: Address, funding_asset: Address, registry_contract: Address, treasury: Address, min_initial_deposit: u128, share_name: String, share_symbol: String, share_decimals: u32) -> ()` |
 | Pool | `get_funding_asset` | `get_funding_asset() -> Address` |
 | Pool | `get_usdc_asset` | `get_usdc_asset() -> Address` |
+| Pool | `get_funding_asset_decimals` | `get_funding_asset_decimals() -> u32` |
 | Pool | `decimals` | `decimals() -> u32` |
 | Pool | `name` | `name() -> String` |
 | Pool | `symbol` | `symbol() -> String` |
@@ -654,12 +656,15 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_funding_eligibility` | `get_funding_eligibility(invoice_id: BytesN<32>) -> FundingEligibility` |
 | Pool | `get_suggested_discount_bps` | `get_suggested_discount_bps() -> u32` |
 | Pool | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> Option<u128>` |
+| Pool | `get_funding_timestamp` | `get_funding_timestamp(invoice_id: BytesN<32>) -> Option<u64>` |
 | Pool | `set_max_utilization` | `set_max_utilization(admin: Address, new_cap_bps: u32) -> bool` |
 | Pool | `set_protocol_fee` | `set_protocol_fee(fee_bps: u32, treasury: Address) -> bool` |
 | Pool | `get_protocol_fee_bps` | `get_protocol_fee_bps() -> u32` |
 | Pool | `get_treasury` | `get_treasury() -> Address` |
 | Pool | `set_max_time_to_maturity` | `set_max_time_to_maturity(max_seconds: u64) -> bool` |
 | Pool | `get_max_time_to_maturity` | `get_max_time_to_maturity() -> u64` |
+| Pool | `set_min_time_to_maturity` | `set_min_time_to_maturity(min_seconds: u64) -> bool` |
+| Pool | `get_min_time_to_maturity` | `get_min_time_to_maturity() -> u64` |
 | Pool | `set_max_invoice_exposure` | `set_max_invoice_exposure(max_bps: u32) -> bool` |
 | Pool | `get_max_invoice_exposure_bps` | `get_max_invoice_exposure_bps() -> u32` |
 | Pool | `set_max_loss_threshold` | `set_max_loss_threshold(threshold_bps: Option<u32>) -> bool` |
@@ -678,7 +683,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 256 public entry points across five deployable contracts.**
+**Total: 261 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

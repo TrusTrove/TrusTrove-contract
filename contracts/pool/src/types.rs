@@ -197,6 +197,16 @@ pub enum DataKey {
     /// new funding is allowed (issue #1289). Unset means disabled. Appended
     /// after `MinFundPrincipal` to keep existing discriminants stable.
     MaxLossThresholdBps,
+    /// Admin-configured minimum remaining time to maturity, in seconds, that
+    /// an invoice must have when `fund_invoice` funds it (issue #1183).
+    /// `0` (the default when never set) means unrestricted. Appended after
+    /// `MaxLossThresholdBps` to keep existing discriminants stable.
+    MinTimeToMaturity,
+    /// Ledger timestamp at which this pool advanced funds to an invoice
+    /// (issue #1186). Written together with `FundedInvoice` and removed when
+    /// the active funding record is settled or defaulted. Appended after
+    /// `MinTimeToMaturity` to keep existing discriminants stable.
+    FundedInvoiceAt(BytesN<32>),
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,

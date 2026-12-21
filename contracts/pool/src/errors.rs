@@ -83,4 +83,14 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
+    /// The invoice's remaining time to maturity (`due_date - now`) is shorter
+    /// than the admin-configured minimum (`DataKey::MinTimeToMaturity`, set
+    /// via `set_min_time_to_maturity`). Only checked when an invoice is newly
+    /// funded, and never while the minimum is at its default of `0`
+    /// (unrestricted) (issue #1183).
+    MaturityTooSoon = 35,
+    /// `get_funding_asset_decimals` could not obtain a usable `decimals()`
+    /// answer from the configured funding asset: the token call failed or
+    /// returned a value above `MAX_FUNDING_ASSET_DECIMALS` (issue #1187).
+    InvalidAssetDecimals = 36,
 }

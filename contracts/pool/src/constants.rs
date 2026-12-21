@@ -73,3 +73,14 @@ pub const DEFAULT_SHARE_DECIMALS: u32 = 7;
 /// `1_000_000_000_000_000_000` therefore represents exactly 1.0, and a price
 /// of `1_050_000_000_000_000_000` represents 1.05.
 pub const SHARE_PRICE_SCALE: u128 = 1_000_000_000_000_000_000;
+
+/// Largest funding-asset `decimals()` value that
+/// `get_funding_asset_decimals` accepts (issue #1187).
+///
+/// A token contract is untrusted configuration, so a response above this
+/// bound is treated as malformed rather than reported to consumers, who would
+/// otherwise format amounts with a precision no fixed-width integer can hold.
+/// 38 is the largest decimal precision an `i128` can represent
+/// (`i128::MAX` has 39 digits), and comfortably covers every real SEP-41
+/// asset.
+pub const MAX_FUNDING_ASSET_DECIMALS: u32 = 38;

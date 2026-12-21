@@ -21,8 +21,8 @@ use soroban_sdk::{
 use crate::types::LegacyEscrowEvent;
 use crate::{
     CustodyCoverage, DataKey, EscrowAction, EscrowContract, EscrowContractClient, EscrowEvent,
-    EscrowRecord, ReleaseAuthorization, DEFAULT_TIMEOUT_WINDOW_SECONDS, MAX_TIMEOUT_WINDOW_SECONDS,
-    TTL_EXTEND_TO, TTL_THRESHOLD,
+    EscrowRecord, ReleaseAuthorization, ReleaseToIssuerPreview, DEFAULT_TIMEOUT_WINDOW_SECONDS,
+    MAX_TIMEOUT_WINDOW_SECONDS, TTL_EXTEND_TO, TTL_THRESHOLD,
 };
 
 #[contract]
@@ -2182,6 +2182,114 @@ fn test_get_locked_returns_zero_for_unknown_id() {
     // Generate a random unknown invoice ID
     let unknown_id = generate_invoice_id(&env, 999);
     assert_eq!(client.get_locked(&unknown_id), 0);
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1192: RELEASE-TO-ISSUER PREVIEW
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_release_to_issuer_preview_reports_locked_amount_and_valid_recipient() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 200);
+    let amount = 5_000_000u128;
+    client.lock(&invoice_id, &amount, &issuer);
+
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+    assert_eq!(
+        preview,
+        ReleaseToIssuerPreview {
+            locked_amount: amount,
+            recipient_valid: true,
+        }
+    );
+}
+
+#[test]
+fn test_release_to_issuer_preview_rejects_wrong_issuer() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 201);
+    client.lock(&invoice_id, &1_000_000u128, &issuer);
+    let other = Address::generate(&env);
+
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &other);
+    assert_eq!(preview.locked_amount, 1_000_000);
+    assert!(!preview.recipient_valid);
+
+    // The preview agrees with the write path: the same recipient is rejected.
+    assert_eq!(
+        client.try_release_to_issuer(&invoice_id, &other),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            crate::EscrowError::InvalidRecipient as u32
+        )))
+    );
+}
+
+#[test]
+fn test_release_to_issuer_preview_rejects_reserved_recipients() {
+    let (env, client, _admin, pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 202);
+    client.lock(&invoice_id, &1_000_000u128, &issuer);
+
+    for reserved in [client.address.clone(), pool, usdc_id] {
+        let preview = client.get_release_to_issuer_preview(&invoice_id, &reserved);
+        assert_eq!(preview.locked_amount, 1_000_000);
+        assert!(!preview.recipient_valid);
+    }
+
+    // The pinned invoice contract is reserved too, once the admin sets it.
+    let invoice_contract = env.register(MockCaller, ());
+    client.set_invoice_contract(&invoice_contract);
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &invoice_contract);
+    assert!(!preview.recipient_valid);
+}
+
+#[test]
+fn test_release_to_issuer_preview_without_lock_returns_zero() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let unknown = generate_invoice_id(&env, 203);
+
+    let preview = client.get_release_to_issuer_preview(&unknown, &issuer);
+    assert_eq!(
+        preview,
+        ReleaseToIssuerPreview {
+            locked_amount: 0,
+            recipient_valid: true,
+        }
+    );
+}
+
+/// The view never authorizes or transfers: balances and the lock record are
+/// unchanged, and it still works when the contract is paused.
+#[test]
+fn test_release_to_issuer_preview_is_pure_and_works_while_paused() {
+    let (env, client, _admin, _pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 204);
+    let amount = 2_000_000u128;
+    client.lock(&invoice_id, &amount, &issuer);
+    let escrow_before = get_balance(&env, &usdc_id, &client.address);
+    let issuer_before = get_balance(&env, &usdc_id, &issuer);
+
+    client.pause();
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+
+    assert_eq!(preview.locked_amount, amount);
+    assert!(preview.recipient_valid);
+    assert_eq!(client.get_locked(&invoice_id), amount);
+    assert_eq!(get_balance(&env, &usdc_id, &client.address), escrow_before);
+    assert_eq!(get_balance(&env, &usdc_id, &issuer), issuer_before);
+}
+
+#[test]
+fn test_release_to_issuer_preview_zero_after_release() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 205);
+    client.lock(&invoice_id, &1_000_000u128, &issuer);
+    client.release_to_issuer(&invoice_id, &issuer);
+
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+    assert_eq!(preview.locked_amount, 0);
+    assert!(preview.recipient_valid);
 }
 
 #[test]
