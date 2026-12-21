@@ -310,6 +310,7 @@ let status = if !profile_exists {
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
 | `MaxDueDateExtension` | `u64` | Maximum cumulative due-date extension window in seconds for `extend_due_date()` (default `7_776_000` = 90 days, capped at 365 days, issue #1266) | `set_max_due_date_extension()` |
+| `IssuerInvoiceCap` | `u32` | Maximum nonterminal invoices per issuer; absent or `0` means unlimited (issue #1276) | `set_issuer_invoice_cap()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -327,6 +328,8 @@ let status = if !profile_exists {
 | `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
 | `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
 | `OriginalDueDate(BytesN<32>)` | `u64` | Original pre-extension `due_date` recorded once on an invoice's first `extend_due_date()` call so cumulative extensions remain bounded against `MaxDueDateExtension` without altering `Invoice` serialization (#1266) | First `extend_due_date()` |
+| `IssuerActiveCount(Address)` | `u32` | Nonterminal invoices counted against an issuer; removed when it returns to `0` (#1276) | `create()`, terminal transitions |
+| `ActiveSlot(BytesN<32>)` | `Address` | Issuer whose count this invoice occupies; removed on `Repaid`, `Defaulted`, `Expired` or `Cancelled`. Absent for invoices created before counting existed, which therefore never release capacity (#1276) | `create()` |
 
 Status revision, acknowledgement, memo, original due-date, and confirmation
 metadata are stored separately from `Invoice`, so adding them does not alter

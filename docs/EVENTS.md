@@ -269,6 +269,20 @@ Emitted when the admin updates the maximum cumulative due-date extension window 
 
 ---
 
+### `issuer_invoice_cap_set`
+
+Emitted when the admin sets the per-issuer cap on nonterminal invoices (issue #1276).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"issuer_invoice_cap_set"` |
+| **Data** | `u32` | New cap; `0` means unlimited |
+
+**Emitted by:** `set_issuer_invoice_cap()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `max_listing_risk_score_set`
 
 Emitted when the admin updates the maximum permitted attestation risk score for `list_for_financing()` (issue #1265).

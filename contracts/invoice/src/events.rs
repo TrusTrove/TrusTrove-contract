@@ -401,3 +401,10 @@ pub fn repayment_receipt(
         (amount_paid, refund_to_buyer, net_pool_receipt, ledger_time),
     );
 }
+
+/// Emitted when the admin sets the per-issuer cap on nonterminal invoices
+/// (issue #1276). `0` means unlimited.
+pub fn issuer_invoice_cap_set(env: &Env, cap: u32) {
+    env.events()
+        .publish((Symbol::new(env, "issuer_invoice_cap_set"),), cap);
+}

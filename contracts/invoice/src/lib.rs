@@ -1142,6 +1142,13 @@ impl InvoiceContract {
             panic_with_error!(env, InvoiceError::InvalidDueDate);
         }
 
+        // Issue #1276: checked before anything is written for this invoice.
+        let issuer_count_key = DataKey::IssuerActiveCount(issuer.clone());
+        let issuer_cap = Self::get_issuer_invoice_cap(env.clone());
+        if issuer_cap != 0 && read_active_count(env, &issuer_count_key) >= issuer_cap {
+            panic_with_error!(env, InvoiceError::IssuerInvoiceCapReached);
+        }
+
         let counter: u64 = env
             .storage()
             .instance()
@@ -1224,6 +1231,7 @@ impl InvoiceContract {
         self::extend_buyer_index(env, &buyer, &invoice_id);
         self::extend_status_index(env, InvoiceStatus::Created, &invoice_id);
         increment_status_count(env, InvoiceStatus::Created);
+        occupy_active_slot(env, &invoice_id, &issuer);
         Self::extend_instance_ttl(env);
 
         events::invoice_created(
@@ -1235,6 +1243,55 @@ impl InvoiceContract {
             &funding_asset,
         );
         invoice_id
+    }
+
+    /// Sets the maximum number of nonterminal invoices one issuer may hold.
+    ///
+    /// Nonterminal means `Created`, `Listed`, `Funded`, `Active` or
+    /// `Confirmed`. Reaching `Repaid`, `Defaulted`, `Expired` or `Cancelled`
+    /// releases the slot. The cap only rejects new invoices: lowering it below
+    /// an issuer's current count leaves existing invoices fully usable.
+    /// Invoices created before this counting was deployed are not counted.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `cap` - Maximum per issuer; `0` (the default) means unlimited.
+    ///
+    /// # Auth
+    /// Requires authorization from the stored admin address.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotInitialized` if no admin is stored.
+    pub fn set_issuer_invoice_cap(env: Env, cap: u32) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::IssuerInvoiceCap, &cap);
+        Self::extend_instance_ttl(&env);
+        events::issuer_invoice_cap_set(&env, cap);
+    }
+
+    /// Returns the per-issuer cap on nonterminal invoices; `0` means
+    /// unlimited. No authorization is required.
+    pub fn get_issuer_invoice_cap(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::IssuerInvoiceCap)
+            .unwrap_or(0)
+    }
+
+    /// Returns how many nonterminal invoices are currently counted against
+    /// `issuer`. No authorization is required.
+    pub fn get_issuer_active_invoice_count(env: Env, issuer: Address) -> u32 {
+        let key = DataKey::IssuerActiveCount(issuer);
+        bump_persistent(&env, &key);
+        read_active_count(&env, &key)
     }
 
     /// Creates several invoices in one call, applying `create`'s validation to
@@ -4983,6 +5040,11 @@ fn move_status_index(env: &Env, invoice_id: &BytesN<32>, from: InvoiceStatus, to
 
     decrement_status_count(env, from);
     increment_status_count(env, to);
+    // Issue #1276: every terminal transition passes through here, after the
+    // replay guard above, so a slot is released exactly once.
+    if to.is_terminal() {
+        release_active_slot(env, invoice_id);
+    }
     // Also clears the `from` membership marker; a legacy invoice without a
     // marker is a silent no-op, matching the pre-marker behavior.
     remove_from_status_index(env, from, invoice_id);
@@ -5194,6 +5256,49 @@ fn read_status_count(env: &Env, status: InvoiceStatus) -> u64 {
 ///
 /// # Panics
 /// * [`InvoiceError::InvalidPageSize`] if `page_size > MAX_PAGE_SIZE`.
+fn read_active_count(env: &Env, key: &DataKey) -> u32 {
+    env.storage().persistent().get(key).unwrap_or(0)
+}
+
+fn write_active_count(env: &Env, key: &DataKey, count: u32) {
+    if count == 0 {
+        env.storage().persistent().remove(key);
+        return;
+    }
+    env.storage().persistent().set(key, &count);
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn occupy_active_slot(env: &Env, invoice_id: &BytesN<32>, issuer: &Address) {
+    let count_key = DataKey::IssuerActiveCount(issuer.clone());
+    let next = read_active_count(env, &count_key)
+        .checked_add(1)
+        .unwrap_or_else(|| panic_with_error!(env, InvoiceError::MathOverflow));
+    write_active_count(env, &count_key, next);
+
+    let slot_key = DataKey::ActiveSlot(invoice_id.clone());
+    env.storage().persistent().set(&slot_key, issuer);
+    env.storage()
+        .persistent()
+        .extend_ttl(&slot_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+/// Gives back the capacity an invoice occupied. A no-op for invoices created
+/// before counting existed, which have no slot entry.
+fn release_active_slot(env: &Env, invoice_id: &BytesN<32>) {
+    let slot_key = DataKey::ActiveSlot(invoice_id.clone());
+    let Some(issuer) = env.storage().persistent().get::<_, Address>(&slot_key) else {
+        return;
+    };
+    env.storage().persistent().remove(&slot_key);
+
+    let count_key = DataKey::IssuerActiveCount(issuer);
+    let next = read_active_count(env, &count_key).saturating_sub(1);
+    write_active_count(env, &count_key, next);
+}
+
 fn page_range(env: &Env, count: u32, page: u32, page_size: u32) -> (u32, u32) {
     if page_size > MAX_PAGE_SIZE {
         panic_with_error!(env, InvoiceError::InvalidPageSize);

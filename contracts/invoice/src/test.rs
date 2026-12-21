@@ -12523,3 +12523,152 @@ fn test_repayment_receipt_not_emitted_on_failed_repay_and_no_balance_or_storage_
     assert_eq!(unchanged.remaining_balance, inv.face_value);
     assert_eq!(unchanged.repaid_at, None);
 }
+
+// ============== ISSUE #1276: PER-ISSUER ACTIVE INVOICE CAP ==============
+
+fn try_create_invoice(
+    env: &Env,
+    client: &InvoiceContractClient,
+    issuer: &Address,
+    buyer: &Address,
+    usdc: &Address,
+) -> bool {
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    matches!(
+        client.try_create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc, &None),
+        Ok(Ok(_))
+    )
+}
+
+fn create_invoice(
+    env: &Env,
+    client: &InvoiceContractClient,
+    issuer: &Address,
+    buyer: &Address,
+    usdc: &Address,
+) -> BytesN<32> {
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, usdc, &None)
+}
+
+#[test]
+fn test_issuer_cap_defaults_to_unlimited_and_still_counts() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    assert_eq!(client.get_issuer_invoice_cap(), 0);
+    for _ in 0..3 {
+        create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    }
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 3);
+}
+
+#[test]
+fn test_issuer_cap_rejects_without_mutating_and_cancel_releases() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    client.set_issuer_invoice_cap(&1);
+    let first = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    let counts = client.get_counts();
+
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    assert_eq!(
+        client.try_create(
+            &issuer,
+            &buyer,
+            &DEFAULT_FACE_VALUE,
+            &due_date,
+            &usdc,
+            &None
+        ),
+        Err(Ok(InvoiceError::IssuerInvoiceCapReached.into()))
+    );
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 1);
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 1);
+    assert_eq!(client.get_counts(), counts);
+
+    assert!(client.cancel(&first));
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 0);
+    assert!(try_create_invoice(&env, &client, &issuer, &buyer, &usdc));
+}
+
+#[test]
+fn test_issuer_cap_is_atomic_for_batch_create() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    client.set_issuer_invoice_cap(&1);
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let entry = (buyer.clone(), DEFAULT_FACE_VALUE, due_date, usdc.clone());
+
+    assert!(client
+        .try_batch_create(&issuer, &soroban_sdk::vec![&env, entry.clone(), entry])
+        .is_err());
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 0);
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 0);
+}
+
+#[test]
+fn test_issuer_cap_slot_is_released_by_expiry() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    client.set_expiry_window(&1);
+    let id = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    attest(&env, &client, &id);
+    client.list_for_financing(&id, &DEFAULT_DISCOUNT_BPS);
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 1);
+
+    env.ledger().set_timestamp(env.ledger().timestamp() + 1);
+    assert!(client.expire_listing(&id, &issuer));
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 0);
+}
+
+#[test]
+fn test_issuer_cap_slot_is_released_by_repayment_only_when_complete() {
+    let (env, client, buyer, id, _, _) = setup_confirmed_invoice();
+    let invoice = client.get(&id);
+    mint_tokens(
+        &env,
+        &invoice.funding_asset,
+        &buyer,
+        DEFAULT_FACE_VALUE as i128,
+    );
+
+    client.repay_partial(&id, &1);
+    assert_eq!(client.get_issuer_active_invoice_count(&invoice.issuer), 1);
+
+    assert!(client.repay(&id));
+    assert_eq!(client.get_issuer_active_invoice_count(&invoice.issuer), 0);
+}
+
+#[test]
+fn test_issuer_cap_slot_is_released_once_by_default() {
+    let (env, client, _, id, _, _) = setup_confirmed_invoice();
+    let invoice = client.get(&id);
+    env.ledger()
+        .set_timestamp(invoice.due_date + DEFAULT_GRACE_SECONDS + 1);
+
+    assert!(client.trigger_default(&id));
+    assert_eq!(client.get_issuer_active_invoice_count(&invoice.issuer), 0);
+    // The idempotent replay must not release a second time.
+    assert!(client.mark_defaulted(&id));
+    assert_eq!(client.get_issuer_active_invoice_count(&invoice.issuer), 0);
+}
+
+#[test]
+fn test_invoice_created_before_counting_releases_no_capacity() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let legacy = create_invoice(&env, &client, &issuer, &buyer, &usdc);
+    // Recreate the storage an upgraded deployment has for an older invoice.
+    env.as_contract(&client.address, || {
+        let store = env.storage().persistent();
+        store.remove(&crate::DataKey::ActiveSlot(legacy.clone()));
+        store.remove(&crate::DataKey::IssuerActiveCount(issuer.clone()));
+    });
+    create_invoice(&env, &client, &issuer, &buyer, &usdc);
+
+    assert!(client.cancel(&legacy));
+    assert_eq!(client.get_issuer_active_invoice_count(&issuer), 1);
+}
+
+#[test]
+fn test_set_issuer_invoice_cap_requires_admin_authorization() {
+    let (env, client, _, _, _, _) = setup();
+    env.mock_auths(&[]);
+    assert!(client.try_set_issuer_invoice_cap(&1).is_err());
+    assert_eq!(client.get_issuer_invoice_cap(), 0);
+}

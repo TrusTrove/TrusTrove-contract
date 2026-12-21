@@ -374,6 +374,14 @@
         "(Symbol::new(env,\"invoice_status_changed\"),invoice_id.clone(),),(from,to,revision),"
       ]
     },
+    "issuer_invoice_cap_set": {
+      "params": [
+        "cap:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"issuer_invoice_cap_set\"),),cap"
+      ]
+    },
     "max_due_date_extension_set": {
       "params": [
         "max_extension:u64"

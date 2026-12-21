@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `invoice`: an optional cap on nonterminal invoices per issuer, set with
+  `set_issuer_invoice_cap` (`0`, the default, means unlimited) and checked by
+  `create`, `create_with_memo` and `batch_create` (`IssuerInvoiceCapReached`,
+  #39). `Repaid`, `Defaulted`, `Expired` and `Cancelled` release capacity.
+  Invoices created before this change are not counted. New views
+  `get_issuer_invoice_cap` and `get_issuer_active_invoice_count` (#1276)
 - `pool`: `deposit_for(payer, lp, usdc_amount) -> u128` lets one address fund a
   deposit for another. Only `payer` authorizes; `payer`'s tokens are taken and
   the shares, principal and deposit count are credited to `lp`. Emits the new

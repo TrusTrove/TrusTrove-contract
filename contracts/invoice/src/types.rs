@@ -167,6 +167,17 @@ pub enum DataKey {
     /// existing serialized `Invoice` records keep decoding unchanged while
     /// cumulative extensions remain bounded against the original due date.
     OriginalDueDate(BytesN<32>),
+    /// Admin-configured maximum number of nonterminal invoices one issuer may
+    /// hold (issue #1276). Instance storage; absent or `0` means unlimited.
+    IssuerInvoiceCap,
+    /// Number of nonterminal invoices currently counted against an issuer
+    /// (issue #1276). Persistent `u32`; absent means `0`.
+    IssuerActiveCount(Address),
+    /// Present while an invoice is counted as active, holding the address(es)
+    /// whose counts it occupies (issue #1276). Written by `create`, removed
+    /// on the terminal transition. Invoices created before counting existed
+    /// have no entry, so finishing them releases nothing.
+    ActiveSlot(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
@@ -284,6 +295,17 @@ pub struct Agent {
 }
 
 impl InvoiceStatus {
+    /// Whether no further lifecycle transition can leave this status.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            InvoiceStatus::Repaid
+                | InvoiceStatus::Defaulted
+                | InvoiceStatus::Expired
+                | InvoiceStatus::Cancelled
+        )
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             InvoiceStatus::Created => "Created",
