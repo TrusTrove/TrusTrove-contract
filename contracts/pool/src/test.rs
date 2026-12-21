@@ -9310,6 +9310,14 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// stamp it into the history entry, so `release_to_issuer` on the funding
 /// payout path costs more than the #1296 ceilings. The flow measures
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
+///
+/// Re-pinned by #1276 / #1277: `create` now writes an `ActiveSlot` entry and
+/// two active-invoice counters. `fund_invoice` itself touches none of them,
+/// but host storage accounting grows with the number of ledger entries, so
+/// every later call in the same ledger costs a little more. Measured with the
+/// counting writes disabled the flow is cpu = 1,979,575 / mem = 444,211, and
+/// with them cpu = 2,022,331 / mem = 456,859. The ceilings below pin the latter
+/// with headroom.
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9323,11 +9331,11 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 1_990_000,
+        cpu < 2_070_000,
         "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 450_000,
+        mem < 475_000,
         "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
     );
 }
