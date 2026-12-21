@@ -387,16 +387,6 @@
                         "key": {
                           "vec": [
                             {
-                              "symbol": "MaxLossThresholdBps"
-                            }
-                          ]
-                        },
-                        "val": "void"
-                      },
-                      {
-                        "key": {
-                          "vec": [
-                            {
                               "symbol": "MaxUtilizationBps"
                             }
                           ]

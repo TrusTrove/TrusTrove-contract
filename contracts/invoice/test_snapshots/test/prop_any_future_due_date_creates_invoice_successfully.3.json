@@ -69,12 +69,11 @@
                   "u128": "1000000000"
                 },
                 {
-                  "u64": "5207773"
+                  "u64": "21523191"
                 },
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
-                },
-                "void"
+                }
               ]
             }
           },
@@ -101,9 +100,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "Role"
-                },
-                {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
                 }
               ]
@@ -120,107 +116,6 @@
                 "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
                 "key": {
                   "vec": [
-                    {
-                      "symbol": "Role"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "vec": [
-                    {
-                      "symbol": "Issuer"
-                    }
-                  ]
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-            "key": {
-              "vec": [
-                {
-                  "symbol": "Role"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "Role"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "vec": [
-                    {
-                      "symbol": "Buyer"
-                    }
-                  ]
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-            "key": {
-              "vec": [
-                {
-                  "symbol": "Verified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "Verified"
-                    },
                     {
                       "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
                     }
@@ -244,9 +139,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "Verified"
-                },
-                {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 }
               ]
@@ -263,9 +155,6 @@
                 "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
                 "key": {
                   "vec": [
-                    {
-                      "symbol": "Verified"
-                    },
                     {
                       "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                     }
@@ -500,7 +389,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                  "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                 }
               }
             },
@@ -522,7 +411,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "u64": "7712417111925811130"
+                  "u64": "13403671462726518062"
                 }
               ]
             },
@@ -545,7 +434,7 @@
                       "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                     },
                     {
-                      "u64": "7712417111925811130"
+                      "u64": "13403671462726518062"
                     }
                   ]
                 },
@@ -601,7 +490,7 @@
                       "u64": "0"
                     },
                     {
-                      "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                      "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                     }
                   ]
                 }
@@ -622,7 +511,7 @@
                   "symbol": "Invoice"
                 },
                 {
-                  "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                  "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                 }
               ]
             },
@@ -642,7 +531,7 @@
                       "symbol": "Invoice"
                     },
                     {
-                      "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                      "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                     }
                   ]
                 },
@@ -686,7 +575,7 @@
                         "symbol": "due_date"
                       },
                       "val": {
-                        "u64": "5207773"
+                        "u64": "21523191"
                       }
                     },
                     {
@@ -730,7 +619,7 @@
                         "symbol": "id"
                       },
                       "val": {
-                        "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                        "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                       }
                     },
                     {
@@ -891,7 +780,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                  "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                 }
               }
             },
@@ -913,7 +802,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
                 },
                 {
-                  "u64": "7712417111925811130"
+                  "u64": "13403671462726518062"
                 }
               ]
             },
@@ -936,7 +825,7 @@
                       "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
                     },
                     {
-                      "u64": "7712417111925811130"
+                      "u64": "13403671462726518062"
                     }
                   ]
                 },
@@ -1083,7 +972,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "bytes": "6b0802804bfb67ba1badc7fca7ad9f1e6d7c77862c3a9d6876cff74e7a266a3d"
+                  "bytes": "ba03682dfddac52e134b5573ef51cff44c9719975ca65239dada06be261055ee"
                 }
               }
             },
@@ -1109,7 +998,7 @@
                   ]
                 },
                 {
-                  "u64": "7712417111925811130"
+                  "u64": "13403671462726518062"
                 }
               ]
             },
@@ -1136,7 +1025,7 @@
                       ]
                     },
                     {
-                      "u64": "7712417111925811130"
+                      "u64": "13403671462726518062"
                     }
                   ]
                 },

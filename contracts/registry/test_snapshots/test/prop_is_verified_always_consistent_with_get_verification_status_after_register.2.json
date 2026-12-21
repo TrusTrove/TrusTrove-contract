@@ -37,7 +37,40 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "B___K_vl"
+                      },
+                      "val": {
+                        "string": "R8_v_FH"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "Js_Q_G7"
+                      },
+                      "val": {
+                        "string": "xluo"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "S__6_z"
+                      },
+                      "val": {
+                        "string": "Mu__P__06Cif9"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "_PB_3"
+                      },
+                      "val": {
+                        "string": "hN56Pp"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -134,7 +167,40 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "B___K_vl"
+                            },
+                            "val": {
+                              "string": "R8_v_FH"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "Js_Q_G7"
+                            },
+                            "val": {
+                              "string": "xluo"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "S__6_z"
+                            },
+                            "val": {
+                              "string": "Mu__P__06Cif9"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "_PB_3"
+                            },
+                            "val": {
+                              "string": "hN56Pp"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
