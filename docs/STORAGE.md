@@ -85,11 +85,23 @@ All contracts follow a consistent TTL extension pattern:
   stored profile. Profiles registered before #1128 have no entry and report
   `0` until their first change.
 
+#### Verification Expiry and Verifier Permits (#1260, #1259)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `VerificationValidUntil(Address)` | `u64` | Ledger timestamp from which `is_verified` returns `false`; absent means no expiry |
+| `VerifierPermit(Address)` | `u64` | Ledger timestamp from which the holder's temporary verify permit is unusable; absent means no permit |
+
+- Both are separate persistent keys, so existing `Profile` entries decode
+  unchanged and existing verifications do not expire.
+- Both bounds are exclusive: the verification or permit is valid while the
+  ledger timestamp is below the stored value.
+
 #### Profile Enumeration Index
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order |
+| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order until a withdrawal reorders it |
 | `ProfileCount(Role)` | `u32` | Number of populated `ProfileIndex` slots for that role |
 
 Both keys are written by **every** registration path (`register_issuer`,
@@ -276,9 +288,11 @@ let status = if !profile_exists {
   above it, so a single call can never walk the whole index. Pages are
   contiguous and non-overlapping: page `n` is
   `list_profiles(role, n * limit, limit)`.
-- The index is append-only. The registry has no deregistration path —
-  `revoke` only flips the profile's verification flags — so a slot is never
-  rewritten or freed, and revoked profiles stay enumerated.
+- `withdraw_registration(address, index)` (#1263) is the only path that frees
+  a slot, and only for `Pending` profiles. It moves the role's last address
+  into slot `index` and decrements `ProfileCount(role)`, so the index stays
+  contiguous. `revoke` only flips the profile's verification flags, so revoked
+  profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
 - `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
@@ -605,6 +619,9 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
 | `MinFundPrincipal` | `u128` | Admin-settable minimum discounted principal, in `FundingAsset` base units, that `fund_invoice` and `batch_fund_invoice` will advance; `0` means no floor (issue #1293) | not set (reads as `0`) |
 | `MaxLossThresholdBps` | `Option<u32>` | Optional maximum realised-loss threshold in basis points (loss / cumulative funded volume) that gates new funding; `None` disables the check (issue #1289) | `initialize() = None` |
+| `CumulativeFunded` | `u128` | Lifetime funded principal; repayment and default do not reduce it (issue #1175) | `initialize() = 0` |
+| `MinRetainedLiquidity` | `u128` | Admin-set minimum liquidity remaining after new funding; zero disables the floor (issue #1177) | not set (reads as `0`) |
+| `LpDepositCap` | `u128` | Admin-set maximum LP position value plus an incoming deposit; zero means unlimited (issue #1178) | not set (reads as `0`) |
 
 ### Persistent Storage
 
@@ -615,10 +632,18 @@ The `History` vector entries are never removed — they form an append-only log 
 | `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` and `deposit_for` increment it and withdrawals never reduce it (issue #1172) |
 | `LifetimeWithdrawnVolume` | `u128` | Lifetime gross `FundingAsset` base units returned by LP withdrawals; failed calls and internal funding transfers do not increment it (issue #1173) |
 | `LifetimeRepaidVolume` | `u128` | Lifetime gross `FundingAsset` base units received from successful buyer repayments, including early repayments and before any refund (issue #1174) |
+| `LifetimeRefundVolume` | `u128` | Lifetime funding-asset units successfully refunded to buyers; ordinary repayments do not increment it (issue #1176) |
 
 Each counter is created on its first successful operation and reads as `0`
 before that. They are persistent rather than instance keys so adding them does
 not grow the instance entry that every pool call reads.
+
+The fixed storage-budget workload includes early repayments with refunds. The
+refund counter deliberately introduces one persistent contract-data entry when
+first used. The measured workload grows from 201 to 202 ledger entries and
+35,224 to 35,340 serialized bytes (contract data: 200 to 201 entries,
+54,664 to 54,864 bytes). The baseline fixture records these measured values,
+without changing the workload or its exact comparison.
 
 #### LP Position Keys
 
