@@ -448,6 +448,10 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
+| Registry | `verify_profile_with_policy` | `verify_profile_with_policy(caller: Address, address: Address, verify: bool, policy_version: u32) -> bool` |
+| Registry | `get_verification_policy_version` | `get_verification_policy_version(address: Address) -> u32` |
+| Registry | `suspend` | `suspend(caller: Address, address: Address) -> bool` |
+| Registry | `resume` | `resume(caller: Address, address: Address) -> bool` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Registry | `transfer_admin` | `transfer_admin(new_admin: Address) -> ()` |
 | Registry | `set_verifier` | `set_verifier(verifier: Address) -> ()` |
@@ -509,6 +513,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
 | Invoice | `get_delivery_evidence` | `get_delivery_evidence(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `set_settlement_reference` | `set_settlement_reference(invoice_id: BytesN<32>, reference_hash: BytesN<32>) -> bool` |
+| Invoice | `get_settlement_reference` | `get_settlement_reference(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `repay_partial` | `repay_partial(invoice_id: BytesN<32>, amount: u128) -> bool` |
 | Invoice | `repay` | `repay(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `repay_early` | `repay_early(invoice_id: BytesN<32>) -> bool` |
@@ -674,7 +680,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 252 public entry points across five deployable contracts.**
+**Total: 258 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
