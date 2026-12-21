@@ -308,6 +308,8 @@ let status = if !profile_exists {
 | `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
+| `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
+| `MaxDueDateExtension` | `u64` | Maximum cumulative due-date extension window in seconds for `extend_due_date()` (default `7_776_000` = 90 days, capped at 365 days, issue #1266) | `set_max_due_date_extension()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -324,13 +326,20 @@ let status = if !profile_exists {
 | `BuyerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the buyer's delivery confirmation; read with `get_buyer_confirmed_at` (#1136) | First buyer `confirm_delivery()` |
 | `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
 | `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
+| `OriginalDueDate(BytesN<32>)` | `u64` | Original pre-extension `due_date` recorded once on an invoice's first `extend_due_date()` call so cumulative extensions remain bounded against `MaxDueDateExtension` without altering `Invoice` serialization (#1266) | First `extend_due_date()` |
 
-Status revision, acknowledgement, memo and confirmation metadata are stored
-separately from `Invoice`, so adding them does not alter the serialized invoice
-layout or prevent older invoice records from decoding. New keys are appended to
-`DataKey` so existing discriminants stay stable. The acknowledgement gate is
-disabled by default; disabling it permits all otherwise-valid created invoices
-to be listed, including invoices created before the setting was introduced.
+Status revision, acknowledgement, memo, original due-date, and confirmation
+metadata are stored separately from `Invoice`, so adding them does not alter
+the serialized invoice layout or prevent older invoice records from decoding.
+New keys are appended to `DataKey` so existing discriminants stay stable.
+`create()` validates both `is_verified(addr)` and `get_role(addr)` against the
+registry (`Role::Issuer` for `issuer`, `Role::Buyer` for `buyer`), rejecting
+mismatched or swapped roles with `InvalidPartyRole` (#1264). The
+acknowledgement gate is disabled by default; disabling it permits all
+otherwise-valid created invoices to be listed, including invoices created
+before the setting was introduced. The listing risk score cap defaults to
+`10_000` bps when unset, preserving existing listing behavior until tightened
+by the admin (#1265).
 
 #### Supported Asset Allow-List
 

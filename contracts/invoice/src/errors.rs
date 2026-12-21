@@ -53,7 +53,8 @@ pub enum InvoiceError {
     /// before `list_for_financing` ran (issue #823). Staleness check on
     /// the ledger timestamp, strict `>` semantics.
     AttestationExpired = 30,
-    /// An attestation payload contains a risk score above 10,000 basis points.
+    /// An attestation payload or `set_max_listing_risk_score` contains a risk
+    /// score above 10,000 basis points.
     InvalidRiskScore = 31,
     /// The signature recovery byte is outside Soroban's supported range.
     InvalidRecoveryId = 32,
@@ -63,4 +64,14 @@ pub enum InvoiceError {
     InvalidEvidenceHash = 34,
     /// The evidence hash for this invoice has already been recorded.
     EvidenceAlreadyRecorded = 35,
+    /// A party's registered role in the registry does not match its role on
+    /// the invoice: `issuer` must be registered as `Role::Issuer` and `buyer`
+    /// must be registered as `Role::Buyer` (issue #1264).
+    InvalidPartyRole = 36,
+    /// The invoice's attestation risk score exceeds the admin-configured
+    /// maximum permitted score for `list_for_financing` (issue #1265).
+    RiskScoreTooHigh = 37,
+    /// `extend_due_date` requested a due date beyond the maximum allowed
+    /// extension from the invoice's original due date (issue #1266).
+    DueDateExtensionExceeded = 38,
 }

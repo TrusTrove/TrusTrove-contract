@@ -154,6 +154,19 @@ pub enum DataKey {
     /// with `get_memo_hash`. Absent when the issuer passed `None` or the
     /// all-zero hash, so old invoice records without an entry decode unchanged.
     IssuerMemoHash(BytesN<32>),
+    /// Admin-configurable maximum permitted attestation risk score (in basis
+    /// points, `0..=10_000`) for `list_for_financing` (issue #1265). Stored in
+    /// instance storage; absent defaults to `10_000`.
+    MaxListingRiskScore,
+    /// Admin-configurable maximum cumulative due-date extension window in
+    /// seconds for `extend_due_date` (issue #1266). Stored in instance
+    /// storage; absent defaults to `DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS`.
+    MaxDueDateExtension,
+    /// Original pre-extension due date recorded on an invoice's first
+    /// `extend_due_date` call (issue #1266). Stored beside `Invoice` so
+    /// existing serialized `Invoice` records keep decoding unchanged while
+    /// cumulative extensions remain bounded against the original due date.
+    OriginalDueDate(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
@@ -243,6 +256,16 @@ pub struct AttestationPayload {
     /// `env.ledger().timestamp() > valid_until`. Equality
     /// (`timestamp == valid_until`) is still valid.
     pub valid_until: u64,
+}
+
+/// Local mirror of the `Role` enum exposed by the registry contract's
+/// `get_role` view (issue #1264). Variant names must stay in sync with
+/// `trusttrove_registry::Role` so cross-contract decoding matches identically.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegistryRole {
+    Issuer,
+    Buyer,
 }
 
 /// Local mirror of the `Agent` record exposed by the agent-registry
