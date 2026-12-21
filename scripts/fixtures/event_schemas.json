@@ -447,6 +447,16 @@
         "(Symbol::new(env,\"repayment_receipt\"),invoice_id.clone(),funding_asset.clone(),),(amount_paid,refund_to_buyer,net_pool_receipt,ledger_time),"
       ]
     },
+    "settlement_reference_set": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "buyer:&Address",
+        "reference_hash:&BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"settlement_reference_set\"),invoice_id.clone(),buyer.clone(),),reference_hash.clone(),"
+      ]
+    },
     "supported_asset_added": {
       "params": [
         "asset:&Address"
@@ -882,6 +892,24 @@
         "(Symbol::new(env,\"paused\"),admin.clone()),()"
       ]
     },
+    "profile_resumed": {
+      "params": [
+        "address:&Address",
+        "operator:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"profile_resumed\"),address.clone()),operator.clone(),"
+      ]
+    },
+    "profile_suspended": {
+      "params": [
+        "address:&Address",
+        "operator:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"profile_suspended\"),address.clone()),operator.clone(),"
+      ]
+    },
     "profile_updated": {
       "params": [
         "address:&Address"
@@ -931,6 +959,16 @@
       ],
       "publish": [
         "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
+      ]
+    },
+    "verification_policy": {
+      "params": [
+        "address:&Address",
+        "verified:bool",
+        "policy_version:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verification_policy\"),address.clone()),(verified,policy_version),"
       ]
     },
     "verifier_removed": {
