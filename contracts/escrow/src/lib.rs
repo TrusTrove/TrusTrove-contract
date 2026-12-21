@@ -1002,6 +1002,105 @@ impl EscrowContract {
         }
     }
 
+    /// Previews a proposed `release_to_issuer` call without authorizing or
+    /// transferring anything (issue #1192).
+    ///
+    /// Reports the amount currently locked for the invoice and whether
+    /// `recipient` passes the structural checks `release_to_issuer` applies
+    /// before it moves funds:
+    /// * the recipient must not be this escrow contract, the configured pool,
+    ///   the pinned invoice contract (when one is set) or the token asset;
+    /// * when an active lock exists, the recipient must equal the issuer
+    ///   recorded on that lock.
+    ///
+    /// A missing lock reports `locked_amount = 0`; `recipient_valid` then
+    /// reflects only the reserved-address checks, so callers must also require
+    /// a non-zero `locked_amount` before expecting a release to succeed. This
+    /// mirrors [`Self::get_custody_coverage`]: it is a preflight view and never
+    /// replaces authorization, which every write still enforces.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice whose lock is previewed.
+    /// * `recipient` - The proposed issuer recipient.
+    ///
+    /// # Auth
+    /// None. This is a read-only view, callable while the contract is paused.
+    ///
+    /// # Storage
+    /// Read-only: no transfer, no storage write and no TTL extension. It also
+    /// makes no cross-contract calls.
+    ///
+    /// # Panics
+    /// Does not panic, including when the contract has no configured pool or
+    /// asset: an unset reference simply cannot match `recipient`.
+    ///
+    /// # Returns
+    /// * `ReleaseToIssuerPreview` - The locked amount and recipient check.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+    /// if preview.locked_amount > 0 && preview.recipient_valid {
+    ///     // the pool can submit the release
+    /// }
+    /// ```
+    pub fn get_release_to_issuer_preview(
+        env: Env,
+        invoice_id: BytesN<32>,
+        recipient: Address,
+    ) -> ReleaseToIssuerPreview {
+        let this = env.current_contract_address();
+        let mut recipient_valid = recipient != this;
+
+        if recipient_valid {
+            if let Some(pool) = env
+                .storage()
+                .instance()
+                .get::<_, Address>(&DataKey::PoolContract)
+            {
+                recipient_valid = recipient != pool;
+            }
+        }
+        if recipient_valid {
+            if let Some(usdc) = env
+                .storage()
+                .instance()
+                .get::<_, Address>(&DataKey::UsdcAsset)
+            {
+                recipient_valid = recipient != usdc;
+            }
+        }
+        if recipient_valid {
+            if let Some(invoice_contract) = env
+                .storage()
+                .instance()
+                .get::<_, Address>(&DataKey::InvoiceContract)
+            {
+                recipient_valid = recipient != invoice_contract;
+            }
+        }
+
+        let record = env
+            .storage()
+            .persistent()
+            .get::<_, EscrowRecord>(&DataKey::Locked(invoice_id));
+        let (locked_amount, recorded_issuer) = match record {
+            Some(record) => (record.amount, Some(record.issuer)),
+            None => (0, None),
+        };
+        if recipient_valid {
+            if let Some(recorded_issuer) = recorded_issuer {
+                recipient_valid = recipient == recorded_issuer;
+            }
+        }
+
+        ReleaseToIssuerPreview {
+            locked_amount,
+            recipient_valid,
+        }
+    }
+
     /// Permissionlessly returns a stale lock to the pool once
     /// `now >= locked_at + timeout_window`.
     ///
