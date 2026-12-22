@@ -1,4 +1,8 @@
 #![no_std]
+// `create_with_po_hash` takes 8 contract arguments (issue #1142); the
+// `#[contractimpl]` expansion re-emits the signature as generated code that
+// ignores a fn-level allow, so the suppression lives at the crate root.
+#![allow(clippy::too_many_arguments)]
 
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, token,
@@ -1222,16 +1226,15 @@ impl InvoiceContract {
         let invoice_id: BytesN<32> = env.crypto().sha256(&hash_input).into();
 
         let invoice = Invoice {
-            po_hash: po_hash.clone(),
             id: invoice_id.clone(),
-            issuer,
-            buyer,
+            issuer: issuer.clone(),
+            buyer: buyer.clone(),
             face_value,
-            discount_bps,
+            discount_bps: 0,
             funded_amount: 0,
             due_date,
             status: InvoiceStatus::Created,
-            created_at,
+            created_at: now,
             listed_at: None,
             funded_at: None,
             shipped_at: None,
@@ -1261,11 +1264,11 @@ impl InvoiceContract {
             }
         }
 
-        if let Some(po) = po_hash {
+        if let Some(po) = &po_hash {
             let is_zero = po.to_array().iter().all(|byte| *byte == 0);
             if !is_zero {
                 let po_key = DataKey::PurchaseOrderHash(invoice_id.clone());
-                env.storage().persistent().set(&po_key, &po);
+                env.storage().persistent().set(&po_key, po);
                 env.storage()
                     .persistent()
                     .extend_ttl(&po_key, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -1286,15 +1289,27 @@ impl InvoiceContract {
         increment_status_count(env, InvoiceStatus::Created);
         Self::extend_instance_ttl(env);
 
-        events::invoice_created_with_po_hash(
-            &env,
-            &invoice_id,
-            &issuer,
-            &buyer,
-            face_value,
-            &funding_asset,
-            &po_hash,
-        );
+        match &po_hash {
+            // The original event shape is kept for invoices created without a
+            // purchase-order hash, so existing indexers decode it unchanged.
+            None => events::invoice_created(
+                env,
+                &invoice_id,
+                &invoice.issuer,
+                &invoice.buyer,
+                face_value,
+                &funding_asset,
+            ),
+            Some(_) => events::invoice_created_with_po_hash(
+                env,
+                &invoice_id,
+                &invoice.issuer,
+                &invoice.buyer,
+                face_value,
+                &funding_asset,
+                &po_hash,
+            ),
+        }
         invoice_id
     }
 
@@ -2182,6 +2197,19 @@ impl InvoiceContract {
         env.storage()
             .persistent()
             .get(&DataKey::IssuerMemoHash(invoice_id))
+    }
+
+    /// Returns the purchase-order hash recorded when the invoice was created
+    /// with [`Self::create_with_po_hash`], or `None` when none was supplied
+    /// (issue #1142).
+    ///
+    /// # Errors
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    pub fn get_purchase_order_hash(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
+        Self::get_invoice(&env, invoice_id.clone());
+        env.storage()
+            .persistent()
+            .get(&DataKey::PurchaseOrderHash(invoice_id))
     }
 
     /// Alias for [`Self::get_memo_hash`] (issue #1141).

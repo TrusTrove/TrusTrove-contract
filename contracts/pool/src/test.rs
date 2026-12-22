@@ -33,37 +33,6 @@ use trusttrove_test_utils::{
     setup_full_protocol, test_agent_id, test_agent_pubkey, test_agent_signing_key,
 };
 
-
-#[test]
-fn test_pause_and_unpause_emit_events() {
-    let te = setup();
-
-    te.pool.pause();
-    let events = te.env.events().all();
-    let (contract, topics, _) = events.get(events.len() - 1).unwrap();
-    assert_eq!(contract, te.pool_id);
-    assert_eq!(
-        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
-        Symbol::new(&te.env, "paused")
-    );
-    assert_eq!(
-        Address::try_from_val(&te.env, &topics.get(1).unwrap()).unwrap(),
-        te.admin
-    );
-
-    te.pool.unpause();
-    let events = te.env.events().all();
-    let (contract, topics, _) = events.get(events.len() - 1).unwrap();
-    assert_eq!(contract, te.pool_id);
-    assert_eq!(
-        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
-        Symbol::new(&te.env, "unpaused")
-    );
-    assert_eq!(
-        Address::try_from_val(&te.env, &topics.get(1).unwrap()).unwrap(),
-        te.admin
-    );
-}
 // Default invoice parameters matching create_and_list() defaults
 // These computed constants eliminate magic numbers in test assertions
 // and make the tests self-correcting when parameters change.
@@ -1166,6 +1135,96 @@ fn test_withdraw_returns_correct_usdc() {
     te.pool.deposit(&te.lp, &10_000_000_000);
     let usdc = te.pool.withdraw(&te.lp, &5_000_000_000);
     assert_eq!(usdc, 5_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_defaults_to_zero_and_allows_immediate_withdraw() {
+    let te = setup();
+    assert_eq!(te.pool.get_deposit_lock_period(), 0);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(te.pool.withdraw(&te.lp, &10_000_000_000), 10_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_blocks_withdraw_until_period_elapses() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    assert_eq!(te.pool.get_deposit_lock_period(), 500);
+
+    te.pool.deposit(&te.lp, &10_000_000_000);
+
+    te.env.ledger().set_timestamp(1_200);
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &10_000_000_000),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+
+    te.env.ledger().set_timestamp(1_500);
+    assert_eq!(te.pool.withdraw(&te.lp, &10_000_000_000), 10_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_restarts_from_the_latest_deposit() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    te.pool.deposit(&te.lp, &5_000_000_000);
+
+    te.env.ledger().set_timestamp(1_400);
+    te.pool.deposit(&te.lp, &5_000_000_000);
+
+    // The first deposit alone would be unlocked at 1_500, but the second
+    // pushes the LP's unlock time to 1_900.
+    te.env.ledger().set_timestamp(1_600);
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &1_000_000_000),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+    te.env.ledger().set_timestamp(1_900);
+    assert_eq!(te.pool.withdraw(&te.lp, &1_000_000_000), 1_000_000_000);
+}
+
+#[test]
+fn test_withdraw_with_min_amount_succeeds_when_proceeds_meet_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let out = te
+        .pool
+        .withdraw_with_min_amount(&te.lp, &5_000_000_000, &5_000_000_000);
+    assert_eq!(out, 5_000_000_000);
+}
+
+#[test]
+fn test_withdraw_with_min_amount_reverts_when_proceeds_are_below_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(
+        te.pool
+            .try_withdraw_with_min_amount(&te.lp, &5_000_000_000, &5_000_000_001),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::MinimumProceedsNotMet as u32
+        )))
+    );
+}
+
+#[test]
+fn test_withdraw_with_min_amount_still_honours_the_deposit_lock() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(
+        te.pool
+            .try_withdraw_with_min_amount(&te.lp, &1_000_000_000, &1),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
 }
 
 #[test]
@@ -9187,42 +9246,7 @@ fn test_unpause_requires_admin_authorization() {
 }
 
 #[test]
-fn test_deposit_lock_period() {
-    let env = Env::default();
-    env.mock_all_auths();
-    env.ledger().set_timestamp(1000);
-
-    let admin = Address::generate(&env);
-    let user = Address::generate(&env);
-    let token_client = create_token(&env, &admin);
-
-    let pool_id = env.register(Pool, ());
-    let client = PoolClient::new(&env, &pool_id);
-
-    client.initialize(&admin, &0);
-
-    // Set lock period to 500 seconds
-    client.set_deposit_lock_period(&500);
-    assert_eq!(client.get_deposit_lock_period(), 500);
-
-    token_client.mint(&user, &1000);
-
-    // Deposit at t=1000, unlock at t=1500
-    client.deposit(&user, &1000);
-
-    // Try withdrawing at t=1200 (should fail)
-    env.ledger().set_timestamp(1200);
-    let res = client.try_withdraw(&user, &1000);
-    assert!(res.is_err());
-
-    // Check balance is unchanged
-    // Advance time past unlock at t=1600 (should succeed)
-    env.ledger().set_timestamp(1600);
-    client.withdraw(&user, &1000);
-}
-
-#[test]
-fn test_pause_and_unpause() {
+fn test_pause_and_unpause_emit_events() {
     let te = setup();
 
     te.pool.pause();

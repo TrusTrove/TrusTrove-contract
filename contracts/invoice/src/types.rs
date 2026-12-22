@@ -25,9 +25,6 @@ pub enum InvoiceStatus {
 #[contracttype]
 #[derive(Clone, Debug)]
 pub struct Invoice {
-    /// Optional 32-byte purchase-order hash associated with the invoice.
-    pub po_hash: Option<BytesN<32>>,
-    /// Unique 32-byte identifier for this invoice. Used as the primary key
     /// Unique 32-byte identifier for this invoice. Used as the primary key
     /// in persistent storage (see [`DataKey::Invoice`]).
     pub id: BytesN<32>,

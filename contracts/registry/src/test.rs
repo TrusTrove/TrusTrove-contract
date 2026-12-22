@@ -18,23 +18,6 @@ use soroban_sdk::{
     vec, Address, BytesN, Env, IntoVal, String, Symbol, TryFromVal, TryIntoVal, Val, Vec,
 };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[test]
 fn test_batch_get_profile_roles() {
     let (env, _admin, client) = setup();
@@ -46,7 +29,13 @@ fn test_batch_get_profile_roles() {
     client.register_buyer(&buyer, &map![&env]);
 
     // Successful path and duplicate case
-    let addresses = vec![&env, issuer.clone(), unknown.clone(), buyer.clone(), issuer.clone()];
+    let addresses = vec![
+        &env,
+        issuer.clone(),
+        unknown.clone(),
+        buyer.clone(),
+        issuer.clone(),
+    ];
     let roles = client.batch_get_profile_roles(&addresses);
 
     assert_eq!(roles.len(), 4);
@@ -81,7 +70,7 @@ fn test_batch_get_profile_roles_exceeded() {
 #[should_panic]
 fn test_batch_get_profile_roles_uninitialized() {
     let env = Env::default();
-    let contract_id = env.register(RegistryContract, &());
+    let contract_id = env.register(RegistryContract, ());
     let client = RegistryContractClient::new(&env, &contract_id);
     let addrs = vec![&env, Address::generate(&env)];
     client.batch_get_profile_roles(&addrs);
@@ -97,7 +86,13 @@ fn test_batch_get_profile_role() {
     client.register_buyer(&buyer, &map![&env]);
 
     // Successful path and duplicate case
-    let addresses = vec![&env, issuer.clone(), unknown.clone(), buyer.clone(), issuer.clone()];
+    let addresses = vec![
+        &env,
+        issuer.clone(),
+        unknown.clone(),
+        buyer.clone(),
+        issuer.clone(),
+    ];
     let roles = client.batch_get_profile_roles(&addresses);
 
     assert_eq!(roles.len(), 4);
@@ -132,7 +127,7 @@ fn test_batch_get_profile_role_exceeded() {
 #[should_panic]
 fn test_batch_get_profile_role_uninitialized() {
     let env = Env::default();
-    let contract_id = env.register(RegistryContract, &());
+    let contract_id = env.register(RegistryContract, ());
     let client = RegistryContractClient::new(&env, &contract_id);
     let addrs = vec![&env, Address::generate(&env)];
     client.batch_get_profile_roles(&addrs);

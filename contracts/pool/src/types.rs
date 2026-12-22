@@ -197,7 +197,7 @@ pub enum DataKey {
     /// new funding is allowed (issue #1289). Unset means disabled. Appended
     /// after `MinFundPrincipal` to keep existing discriminants stable.
     MaxLossThresholdBps,
-LifetimeRefundVolume,
+    LifetimeRefundVolume,
     MinRetainedLiquidity,
     LpDepositCap,
     /// Admin-configured per-LP deposit lock period in seconds (issue #1283).

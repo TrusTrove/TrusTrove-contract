@@ -1280,11 +1280,14 @@ impl RegistryContract {
         }
     }
 
-/// Returns roles for multiple accounts (#1123).
+    /// Returns roles for multiple accounts (#1123).
     ///
     /// Returns bounded address/role pairs, with an explicit missing-profile result,
     /// and enforces an input size limit (at most `MAX_BATCH_SIZE` addresses).
-    pub fn batch_get_profile_roles(env: Env, addresses: Vec<Address>) -> Vec<(Address, Option<Role>)> {
+    pub fn batch_get_profile_roles(
+        env: Env,
+        addresses: Vec<Address>,
+    ) -> Vec<(Address, Option<Role>)> {
         Self::require_initialized(&env);
         if addresses.len() > MAX_BATCH_SIZE {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);

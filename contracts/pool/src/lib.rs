@@ -300,25 +300,6 @@ impl PoolContract {
         );
     }
 
-    /// Returns the funding asset used by the pool.
-    ///
-    /// # Arguments
-    /// * `env` - The Soroban environment.
-    ///
-    /// # Auth
-    /// No authorization is required.
-    ///
-    /// # Panics
-    /// * `PoolError::NotInitialized` if the contract has not been initialized
-    ///   (missing `FundingAsset`).
-    ///
-    /// # Returns
-    /// * `Address` - The funding asset address.
-    ///
-    /// # Example
-    /// ```ignore
-    /// let asset = client.get_funding_asset();
-    /// ```
     /// Sets the admin-configurable per-LP deposit lock period in seconds (issue #1283).
     /// Defaults to 0 (no lock).
     ///
@@ -343,6 +324,25 @@ impl PoolContract {
             .unwrap_or(0)
     }
 
+    /// Returns the funding asset used by the pool.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Panics
+    /// * `PoolError::NotInitialized` if the contract has not been initialized
+    ///   (missing `FundingAsset`).
+    ///
+    /// # Returns
+    /// * `Address` - The funding asset address.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let asset = client.get_funding_asset();
+    /// ```
     pub fn get_funding_asset(env: Env) -> Address {
         Self::funding_asset(&env)
     }
