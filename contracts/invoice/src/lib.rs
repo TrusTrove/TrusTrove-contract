@@ -176,6 +176,18 @@ fn settlement_summary_from_invoice(env: &Env, invoice: &Invoice) -> SettlementSu
     }
 }
 
+fn require_valid_attestation(env: &Env, invoice_id: &BytesN<32>) -> Attestation {
+    let attestation: Attestation = env
+        .storage()
+        .persistent()
+        .get(&DataKey::Attestation(invoice_id.clone()))
+        .unwrap_or_else(|| panic_with_error!(env, InvoiceError::VerificationRequired));
+    if env.ledger().timestamp() > attestation.valid_until {
+        panic_with_error!(env, InvoiceError::AttestationExpired);
+    }
+    attestation
+}
+
 fn listing_expiry_preview(env: &Env, invoice: &Invoice) -> ListingExpiryPreview {
     let expiry_window = env
         .storage()
@@ -1383,17 +1395,7 @@ impl InvoiceContract {
             .persistent()
             .get(&inv_key)
             .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
-        // A missing attestation means verification is required; a present
-        // but expired one must not unlock listing (issue #823). One read
-        // covers both checks.
-        let attestation: Attestation = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Attestation(invoice_id.clone()))
-            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::VerificationRequired));
-        if env.ledger().timestamp() > attestation.valid_until {
-            panic_with_error!(&env, InvoiceError::AttestationExpired);
-        }
+        let attestation = require_valid_attestation(&env, &invoice_id);
         invoice.issuer.require_auth();
         if invoice.status != InvoiceStatus::Created {
             panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
@@ -1815,6 +1817,9 @@ impl InvoiceContract {
     ///   address that can self-authorize could hijack an invoice's
     ///   `funding_pool` (issue #553).
     /// * `InvoiceError::InvalidStatusTransition` if invoice status is not `Listed`.
+    /// * `InvoiceError::ListingExpired` at or after the listing deadline.
+    /// * `InvoiceError::VerificationRequired` if the attestation is missing.
+    /// * `InvoiceError::AttestationExpired` after its inclusive valid-until timestamp.
     /// * `InvoiceError::UnsupportedAsset` if the asset does not match the invoice funding asset.
     /// * `InvoiceError::InvalidAmount` if `funded_amount` is zero or exceeds
     ///   the invoice's `face_value` (issue #554).
@@ -1863,6 +1868,11 @@ impl InvoiceContract {
         if asset_address != invoice.funding_asset {
             panic_with_error!(&env, InvoiceError::UnsupportedAsset);
         }
+
+        if listing_expiry_preview(&env, &invoice).is_expired {
+            panic_with_error!(&env, InvoiceError::ListingExpired);
+        }
+        require_valid_attestation(&env, &invoice_id);
 
         invoice.status = InvoiceStatus::Funded;
         invoice.funded_amount = funded_amount;
