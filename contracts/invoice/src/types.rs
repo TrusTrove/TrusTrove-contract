@@ -25,6 +25,9 @@ pub enum InvoiceStatus {
 #[contracttype]
 #[derive(Clone, Debug)]
 pub struct Invoice {
+    /// Optional 32-byte purchase-order hash associated with the invoice.
+    pub po_hash: Option<BytesN<32>>,
+    /// Unique 32-byte identifier for this invoice. Used as the primary key
     /// Unique 32-byte identifier for this invoice. Used as the primary key
     /// in persistent storage (see [`DataKey::Invoice`]).
     pub id: BytesN<32>,
@@ -167,6 +170,11 @@ pub enum DataKey {
     /// existing serialized `Invoice` records keep decoding unchanged while
     /// cumulative extensions remain bounded against the original due date.
     OriginalDueDate(BytesN<32>),
+    /// Optional 32-byte purchase-order hash supplied at creation (issue #1142).
+    /// The inner `BytesN<32>` is the invoice ID. Value type: `BytesN<32>`, read
+    /// with `get_purchase_order_hash`. Absent when the buyer/issuer passed `None`
+    /// or the all-zero hash, so old invoice records without an entry decode unchanged.
+    PurchaseOrderHash(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
