@@ -209,6 +209,14 @@
         "(Symbol::new(env,\"buyer_ack_set\"),),required"
       ]
     },
+    "buyer_invoice_cap_set": {
+      "params": [
+        "cap:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"buyer_invoice_cap_set\"),),cap"
+      ]
+    },
     "buyer_listing_acknowledged": {
       "params": [
         "invoice_id:&BytesN<32>",
@@ -346,6 +354,14 @@
         "(Symbol::new(env,\"invoice_listed\"),invoice_id.clone()),discount_bps,"
       ]
     },
+    "invoice_listing_terms": {
+      "params": [
+        "terms:&crate::InvoiceListingTerms"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_listing_terms\"),terms.invoice_id.clone(),),terms.clone(),"
+      ]
+    },
     "invoice_repaid": {
       "params": [
         "invoice_id:&BytesN<32>",
@@ -372,6 +388,14 @@
       ],
       "publish": [
         "(Symbol::new(env,\"invoice_status_changed\"),invoice_id.clone(),),(from,to,revision),"
+      ]
+    },
+    "issuer_invoice_cap_set": {
+      "params": [
+        "cap:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"issuer_invoice_cap_set\"),),cap"
       ]
     },
     "max_due_date_extension_set": {
@@ -527,6 +551,17 @@
       ],
       "publish": [
         "(Symbol::new(env,\"lp_deposited\"),lp.clone()),(usdc_amount,shares_issued),"
+      ]
+    },
+    "lp_deposited_for": {
+      "params": [
+        "payer:&Address",
+        "lp:&Address",
+        "usdc_amount:u128",
+        "shares_issued:u128"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"lp_deposited_for\"),payer.clone(),lp.clone(),),(usdc_amount,shares_issued),"
       ]
     },
     "lp_position_checkpoint": {

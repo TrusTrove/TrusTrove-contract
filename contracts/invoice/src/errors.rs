@@ -74,4 +74,10 @@ pub enum InvoiceError {
     /// `extend_due_date` requested a due date beyond the maximum allowed
     /// extension from the invoice's original due date (issue #1266).
     DueDateExtensionExceeded = 38,
+    /// The issuer already holds as many nonterminal invoices as
+    /// `set_issuer_invoice_cap` allows (issue #1276).
+    IssuerInvoiceCapReached = 39,
+    /// The buyer already holds as many nonterminal invoices as
+    /// `set_buyer_invoice_cap` allows (issue #1277).
+    BuyerInvoiceCapReached = 40,
 }

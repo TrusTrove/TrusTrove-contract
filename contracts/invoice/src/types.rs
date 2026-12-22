@@ -167,6 +167,23 @@ pub enum DataKey {
     /// existing serialized `Invoice` records keep decoding unchanged while
     /// cumulative extensions remain bounded against the original due date.
     OriginalDueDate(BytesN<32>),
+    /// Admin-configured maximum number of nonterminal invoices one issuer may
+    /// hold (issue #1276). Instance storage; absent or `0` means unlimited.
+    IssuerInvoiceCap,
+    /// Number of nonterminal invoices currently counted against an issuer
+    /// (issue #1276). Persistent `u32`; absent means `0`.
+    IssuerActiveCount(Address),
+    /// Present while an invoice is counted as active, holding the
+    /// `(issuer, buyer)` whose counts it occupies (issues #1276, #1277). Written by `create`, removed
+    /// on the terminal transition. Invoices created before counting existed
+    /// have no entry, so finishing them releases nothing.
+    ActiveSlot(BytesN<32>),
+    /// Admin-configured maximum number of nonterminal invoices one buyer may
+    /// hold (issue #1277). Instance storage; absent or `0` means unlimited.
+    BuyerInvoiceCap,
+    /// Number of nonterminal invoices currently counted against a buyer
+    /// (issue #1277). Persistent `u32`; absent means `0`.
+    BuyerActiveCount(Address),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
@@ -284,6 +301,17 @@ pub struct Agent {
 }
 
 impl InvoiceStatus {
+    /// Whether no further lifecycle transition can leave this status.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            InvoiceStatus::Repaid
+                | InvoiceStatus::Defaulted
+                | InvoiceStatus::Expired
+                | InvoiceStatus::Cancelled
+        )
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             InvoiceStatus::Created => "Created",
@@ -393,6 +421,38 @@ pub struct FinancingTerms {
     pub buyer: Address,
     /// Current lifecycle status, same as [`Invoice::status`].
     pub status: InvoiceStatus,
+}
+
+/// Schema version of the [`InvoiceListingTerms`] event payload.
+pub const LISTING_TERMS_VERSION: u32 = 1;
+
+/// The terms accepted when an invoice was listed for financing, published as
+/// the data of the `invoice_listing_terms` event (issue #1278).
+///
+/// A snapshot: later changes to the invoice (for example `extend_due_date`)
+/// do not alter an event already published. Any change to this shape must bump
+/// [`LISTING_TERMS_VERSION`].
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct InvoiceListingTerms {
+    /// Payload schema version, [`LISTING_TERMS_VERSION`].
+    pub version: u32,
+    /// Same as [`Invoice::id`].
+    pub invoice_id: BytesN<32>,
+    /// Same as [`Invoice::face_value`].
+    pub face_value: u128,
+    /// Same as [`Invoice::funding_asset`].
+    pub funding_asset: Address,
+    /// Same as [`Invoice::buyer`].
+    pub buyer: Address,
+    /// Same as [`Invoice::issuer`].
+    pub issuer: Address,
+    /// Same as [`Invoice::due_date`] at the time of listing.
+    pub due_date: u64,
+    /// Same as [`Invoice::discount_bps`].
+    pub discount_bps: u32,
+    /// Ledger timestamp of the listing, same as [`Invoice::listed_at`].
+    pub listed_at: u64,
 }
 
 /// Settlement summary for reconciling invoice economics.

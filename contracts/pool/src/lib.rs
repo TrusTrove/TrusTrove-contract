@@ -681,6 +681,59 @@ impl PoolContract {
         require_not_paused(&env);
         Self::require_initialized(&env);
         lp.require_auth();
+        Self::deposit_inner(&env, &lp, &lp, usdc_amount, false)
+    }
+
+    /// Deposits USDC supplied by `payer` and issues the pool shares to `lp`,
+    /// so a treasury or organization wallet can fund a separate LP address
+    /// without transferring shares afterwards (#1281).
+    ///
+    /// The tokens are pulled from `payer`; the shares, the tracked principal
+    /// and the deposit count are all credited to `lp`. `payer` receives no
+    /// claim on the position: only `lp` can withdraw or transfer it.
+    /// Pricing, rounding and the initial-deposit minimum are exactly those of
+    /// [`Self::deposit`].
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `payer` - The address whose tokens fund the deposit.
+    /// * `lp` - The beneficiary that receives the pool shares.
+    /// * `usdc_amount` - The amount of USDC to deposit.
+    ///
+    /// # Auth
+    /// Requires authorization from `payer` only (via `payer.require_auth()`).
+    /// `lp` does not sign: it can only gain shares from this call, but it
+    /// cannot refuse them.
+    ///
+    /// # Panics
+    /// The same conditions as [`Self::deposit`]. The per-LP deposit cap is
+    /// checked against `lp`'s position, not `payer`'s.
+    ///
+    /// # Returns
+    /// * `u128` - The number of shares issued to `lp`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let shares = client.deposit_for(&treasury, &lp, 10_000_000);
+    /// ```
+    pub fn deposit_for(env: Env, payer: Address, lp: Address, usdc_amount: u128) -> u128 {
+        require_not_paused(&env);
+        Self::require_initialized(&env);
+        payer.require_auth();
+        Self::deposit_inner(&env, &payer, &lp, usdc_amount, true)
+    }
+
+    /// Auth-free body shared by [`Self::deposit`] and [`Self::deposit_for`].
+    /// The caller owns the pause check and `payer.require_auth()`.
+    fn deposit_inner(
+        env: &Env,
+        payer: &Address,
+        lp: &Address,
+        usdc_amount: u128,
+        on_behalf: bool,
+    ) -> u128 {
+        let env = env.clone();
+        let lp = lp.clone();
         let shares_to_issue = Self::shares_for_deposit(&env, usdc_amount);
         let cap = Self::get_lp_deposit_cap(env.clone());
         if cap != 0 {
@@ -696,7 +749,11 @@ impl PoolContract {
 
         let usdc_id = Self::funding_asset(&env);
         let usdc = token::Client::new(&env, &usdc_id);
-        usdc.transfer(&lp, env.current_contract_address(), &(usdc_amount as i128));
+        usdc.transfer(
+            payer,
+            env.current_contract_address(),
+            &(usdc_amount as i128),
+        );
 
         let resulting_shares = Self::_mint(&env, &lp, shares_to_issue);
         let new_total_deposits = total_deposits + usdc_amount;
@@ -744,6 +801,12 @@ impl PoolContract {
             resulting_principal,
             env.ledger().timestamp(),
         );
+        // Delegated deposits additionally name the payer. `lp_deposited` is
+        // still emitted for the beneficiary so existing share indexers see
+        // the mint.
+        if on_behalf {
+            events::lp_deposited_for(&env, payer, &lp, usdc_amount, shares_to_issue);
+        }
         events::lp_deposited(&env, &lp, usdc_amount, shares_to_issue);
         // #865: deposit is the most frequent LP write path; like every other
         // state-changing entrypoint it must refresh the instance TTL (the

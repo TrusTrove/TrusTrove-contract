@@ -33,6 +33,20 @@ pub fn invoice_listed(env: &Env, invoice_id: &BytesN<32>, discount_bps: u32) {
     );
 }
 
+/// Versioned snapshot of the terms accepted at listing (issue #1278), so
+/// indexers need no follow-up read. Topics are
+/// `(invoice_listing_terms, invoice_id)` and the data is the
+/// [`InvoiceListingTerms`](crate::InvoiceListingTerms) struct.
+pub fn invoice_listing_terms(env: &Env, terms: &crate::InvoiceListingTerms) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_listing_terms"),
+            terms.invoice_id.clone(),
+        ),
+        terms.clone(),
+    );
+}
+
 /// Emitted after the buyer acknowledges an invoice before financing listing.
 pub fn buyer_listing_acknowledged(env: &Env, invoice_id: &BytesN<32>, buyer: &Address) {
     env.events().publish(
@@ -400,4 +414,18 @@ pub fn repayment_receipt(
         ),
         (amount_paid, refund_to_buyer, net_pool_receipt, ledger_time),
     );
+}
+
+/// Emitted when the admin sets the per-issuer cap on nonterminal invoices
+/// (issue #1276). `0` means unlimited.
+pub fn issuer_invoice_cap_set(env: &Env, cap: u32) {
+    env.events()
+        .publish((Symbol::new(env, "issuer_invoice_cap_set"),), cap);
+}
+
+/// Emitted when the admin sets the per-buyer cap on nonterminal invoices
+/// (issue #1277). `0` means unlimited.
+pub fn buyer_invoice_cap_set(env: &Env, cap: u32) {
+    env.events()
+        .publish((Symbol::new(env, "buyer_invoice_cap_set"),), cap);
 }

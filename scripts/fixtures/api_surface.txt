@@ -65,7 +65,9 @@ get_attestation_age(invoice_id: BytesN<32>) -> Option<AttestationAge>
 get_attestation_evidence_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>
 get_buyer(invoice_id: BytesN<32>) -> Address
 get_buyer_acknowledgement() -> bool
+get_buyer_active_invoice_count(buyer: Address) -> u32
 get_buyer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>
+get_buyer_invoice_cap() -> u32
 get_buyer_invoice_ids(address: Address, page: u32, page_size: u32) -> Vec<BytesN<32>>
 get_buyer_listing_acknowledged(invoice_id: BytesN<32>) -> bool
 get_by_buyer(address: Address, page: u32, page_size: u32) -> Vec<Invoice>
@@ -92,7 +94,9 @@ get_invoice_count_by_buyer(address: Address) -> u32
 get_invoice_count_by_issuer(address: Address) -> u32
 get_invoice_ids_by_status(status: InvoiceStatus, cursor: Option<u32>, page_size: u32) -> InvoiceIdPage
 get_issuer(invoice_id: BytesN<32>) -> Address
+get_issuer_active_invoice_count(issuer: Address) -> u32
 get_issuer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>
+get_issuer_invoice_cap() -> u32
 get_issuer_invoice_ids(address: Address, page: u32, page_size: u32) -> Vec<BytesN<32>>
 get_issuer_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>
 get_lifecycle_timestamps(invoice_id: BytesN<32>) -> LifecycleTimestamps
@@ -128,9 +132,11 @@ repay_partial(invoice_id: BytesN<32>, amount: u128) -> bool
 set_agent_registry_contract(agent_registry_contract: Address) -> ()
 set_asset_metadata(asset: Address, code: Option<String>, decimals: Option<u32>) -> ()
 set_buyer_acknowledgement(required: bool) -> ()
+set_buyer_invoice_cap(cap: u32) -> ()
 set_default_grace_seconds(seconds: u64) -> ()
 set_escrow_contract(escrow_contract: Address) -> ()
 set_expiry_window(window: u64) -> ()
+set_issuer_invoice_cap(cap: u32) -> ()
 set_max_due_date_extension(max_extension: u64) -> ()
 set_max_invoice_lifetime(lifetime: u64) -> ()
 set_max_listing_risk_score(max_risk_score: u32) -> ()
@@ -151,6 +157,7 @@ balance(id: Address) -> i128
 batch_fund_invoice(invoice_ids: Vec<BytesN<32>>) -> Vec<BytesN<32>>
 decimals() -> u32
 deposit(lp: Address, usdc_amount: u128) -> u128
+deposit_for(payer: Address, lp: Address, usdc_amount: u128) -> u128
 fund_invoice(invoice_id: BytesN<32>) -> bool
 get_admin() -> Address
 get_asset_balance_reconciliation() -> AssetBalanceReconciliation
@@ -161,8 +168,11 @@ get_funding_asset() -> Address
 get_funding_eligibility(invoice_id: BytesN<32>) -> FundingEligibility
 get_invoice_contract() -> Address
 get_lifetime_deposited_volume() -> u128
+get_lifetime_funded_volume() -> u128
+get_lifetime_refund_volume() -> u128
 get_lifetime_repaid_volume() -> u128
 get_lifetime_withdrawn_volume() -> u128
+get_lp_deposit_cap() -> u128
 get_lp_position(lp: Address) -> LPPosition
 get_max_fundable_amount() -> u128
 get_max_invoice_exposure_bps() -> u32
@@ -170,6 +180,7 @@ get_max_loss_threshold() -> Option<u32>
 get_max_time_to_maturity() -> u64
 get_min_discount_bps() -> u32
 get_min_fund_principal() -> u128
+get_min_retained_liquidity() -> u128
 get_pool_config() -> PoolConfig
 get_pool_state_hash() -> BytesN<32>
 get_protocol_fee_bps() -> u32
@@ -190,12 +201,14 @@ preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview
 receive_repayment(invoice_id: BytesN<32>, amount: u128) -> bool
 receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128, buyer: Address) -> bool
 reconcile_donation() -> u128
+set_lp_deposit_cap(amount: u128) -> ()
 set_max_invoice_exposure(max_bps: u32) -> bool
 set_max_loss_threshold(threshold_bps: Option<u32>) -> bool
 set_max_time_to_maturity(max_seconds: u64) -> bool
 set_max_utilization(admin: Address, new_cap_bps: u32) -> bool
 set_min_discount(bps: u32) -> bool
 set_min_fund_principal(min_amount: u128) -> bool
+set_min_retained_liquidity(amount: u128) -> ()
 set_protocol_fee(fee_bps: u32, treasury: Address) -> bool
 symbol() -> String
 total_supply() -> i128
@@ -233,12 +246,15 @@ get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>
 get_role(address: Address) -> Role
 get_verification_changed_at(address: Address) -> Option<u64>
 get_verification_status(address: Address) -> VerificationStatus
+get_verification_valid_until(address: Address) -> Option<u64>
 get_verified_since(address: Address) -> Option<u64>
 get_verifier() -> Option<Address>
+get_verifier_permit(verifier: Address) -> Option<u64>
 has_profile(address: Address) -> bool
 is_admin_frozen() -> bool
 is_verified(address: Address) -> bool
 is_verified_for_role(address: Address, role: Role) -> bool
+issue_verifier_permit(verifier: Address, expires_at: u64) -> ()
 list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>
 pause() -> ()
 propose_admin(new_admin: Address, delay: u64) -> u64
@@ -248,7 +264,9 @@ reinstate(address: Address) -> bool
 remove_guardian() -> ()
 remove_metadata_key(address: Address, metadata_key: String) -> bool
 remove_verifier() -> ()
+renew_verification(address: Address, valid_until: Option<u64>) -> bool
 revoke(address: Address) -> bool
+revoke_verifier_permit(verifier: Address) -> ()
 revoke_with_reason(address: Address, reason_hash: BytesN<32>) -> bool
 set_guardian(guardian: Address) -> ()
 set_metadata_key_policy(policy: MetadataKeyPolicy) -> ()
@@ -261,3 +279,4 @@ update_metadata(address: Address, metadata: Map<String, String>) -> bool
 update_profile(address: Address, metadata: Map<String, String>) -> bool
 upgrade(new_wasm_hash: BytesN<32>) -> ()
 verify_profile(caller: Address, address: Address, verify: bool) -> bool
+withdraw_registration(address: Address, index: u32) -> bool

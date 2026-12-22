@@ -324,6 +324,8 @@ let status = if !profile_exists {
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
 | `MaxDueDateExtension` | `u64` | Maximum cumulative due-date extension window in seconds for `extend_due_date()` (default `7_776_000` = 90 days, capped at 365 days, issue #1266) | `set_max_due_date_extension()` |
+| `IssuerInvoiceCap` | `u32` | Maximum nonterminal invoices per issuer; absent or `0` means unlimited (issue #1276) | `set_issuer_invoice_cap()` |
+| `BuyerInvoiceCap` | `u32` | Maximum nonterminal invoices per buyer; absent or `0` means unlimited (issue #1277) | `set_buyer_invoice_cap()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -341,6 +343,9 @@ let status = if !profile_exists {
 | `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
 | `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
 | `OriginalDueDate(BytesN<32>)` | `u64` | Original pre-extension `due_date` recorded once on an invoice's first `extend_due_date()` call so cumulative extensions remain bounded against `MaxDueDateExtension` without altering `Invoice` serialization (#1266) | First `extend_due_date()` |
+| `IssuerActiveCount(Address)` | `u32` | Nonterminal invoices counted against an issuer; removed when it returns to `0` (#1276) | `create()`, terminal transitions |
+| `BuyerActiveCount(Address)` | `u32` | Nonterminal invoices counted against a buyer; removed when it returns to `0` (#1277) | `create()`, terminal transitions |
+| `ActiveSlot(BytesN<32>)` | `(Address, Address)` | `(issuer, buyer)` whose counts this invoice occupies; removed on `Repaid`, `Defaulted`, `Expired` or `Cancelled`. Absent for invoices created before counting existed, which therefore never release capacity (#1276, #1277) | `create()` |
 
 Status revision, acknowledgement, memo, original due-date, and confirmation
 metadata are stored separately from `Invoice`, so adding them does not alter
@@ -624,7 +629,7 @@ The `History` vector entries are never removed — they form an append-only log 
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` increments it and withdrawals never reduce it (issue #1172) |
+| `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` and `deposit_for` increment it and withdrawals never reduce it (issue #1172) |
 | `LifetimeWithdrawnVolume` | `u128` | Lifetime gross `FundingAsset` base units returned by LP withdrawals; failed calls and internal funding transfers do not increment it (issue #1173) |
 | `LifetimeRepaidVolume` | `u128` | Lifetime gross `FundingAsset` base units received from successful buyer repayments, including early repayments and before any refund (issue #1174) |
 | `LifetimeRefundVolume` | `u128` | Lifetime funding-asset units successfully refunded to buyers; ordinary repayments do not increment it (issue #1176) |
@@ -651,15 +656,18 @@ without changing the workload or its exact comparison.
 
 ##### LP principal, deposit count and realised yield lifecycles (#977)
 
+`deposit_for(payer, lp, amount)` (#1281) credits all of these to `lp`, the
+beneficiary. Nothing is recorded under `payer`, and no new storage key exists.
+
 The three keys above have deliberately different lifecycles. They are
-written by `deposit` and `withdraw` only — share transfers
+written by `deposit`, `deposit_for` and `withdraw` only — share transfers
 (`transfer` / `transfer_from` / `transfer_shares`) move `LPShares` alone and
 never adjust any of them, so a recipient of transferred shares keeps its own
 principal/count/yield records (all absent, hence `0`, for a first-time
 recipient). All amounts are in funding-asset base units (stroops for USDC).
 
 * **`LPInitialDeposit`** — the LP's tracked principal *for the current
-  cycle*: the sum of every `deposit` amount since the cycle started, minus
+  cycle*: the sum of every `deposit` / `deposit_for` amount since the cycle started, minus
   the principal portion attributed to each withdrawal in the cycle. It is a
   single aggregate, not per-deposit lots: a withdrawal of `shares` out of
   `lp_shares` attributes
@@ -668,7 +676,7 @@ recipient). All amounts are in funding-asset base units (stroops for USDC).
   FIFO/HIFO lot accounting when deposits were made at different share
   prices. The remainder (including any truncation remainder) stays in the
   key while shares remain.
-* **`LPDepositCount`** — the number of successful `deposit` calls in the
+* **`LPDepositCount`** — the number of successful `deposit` / `deposit_for` calls in the
   current cycle. It increments by one per deposit and resets on full
   withdrawal; it does not count withdrawals.
 * **`LPYieldEarned`** — cumulative *realised* yield over the LP's whole

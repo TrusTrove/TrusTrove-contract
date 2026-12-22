@@ -55,6 +55,8 @@ export enum InvoiceError {
   InvalidPartyRole = 36,
   RiskScoreTooHigh = 37,
   DueDateExtensionExceeded = 38,
+  IssuerInvoiceCapReached = 39,
+  BuyerInvoiceCapReached = 40,
 }
 
 export type DefaultEligibilityReason =
@@ -231,7 +233,9 @@ export interface InvoiceClient {
   get_attestation_evidence_hash(args: { invoice_id: BytesN<32> }): Promise<Option<BytesN<32>>>;
   get_buyer(args: { invoice_id: BytesN<32> }): Promise<Address>;
   get_buyer_acknowledgement(): Promise<boolean>;
+  get_buyer_active_invoice_count(args: { buyer: Address }): Promise<u32>;
   get_buyer_confirmed_at(args: { invoice_id: BytesN<32> }): Promise<Option<u64>>;
+  get_buyer_invoice_cap(): Promise<u32>;
   get_buyer_invoice_ids(args: { address: Address; page: u32; page_size: u32 }): Promise<Array<BytesN<32>>>;
   get_buyer_listing_acknowledged(args: { invoice_id: BytesN<32> }): Promise<boolean>;
   get_by_buyer(args: { address: Address; page: u32; page_size: u32 }): Promise<Array<Invoice>>;
@@ -258,7 +262,9 @@ export interface InvoiceClient {
   get_invoice_count_by_issuer(args: { address: Address }): Promise<u32>;
   get_invoice_ids_by_status(args: { status: InvoiceStatus; cursor: Option<u32>; page_size: u32 }): Promise<InvoiceIdPage>;
   get_issuer(args: { invoice_id: BytesN<32> }): Promise<Address>;
+  get_issuer_active_invoice_count(args: { issuer: Address }): Promise<u32>;
   get_issuer_confirmed_at(args: { invoice_id: BytesN<32> }): Promise<Option<u64>>;
+  get_issuer_invoice_cap(): Promise<u32>;
   get_issuer_invoice_ids(args: { address: Address; page: u32; page_size: u32 }): Promise<Array<BytesN<32>>>;
   get_issuer_memo_hash(args: { invoice_id: BytesN<32> }): Promise<Option<BytesN<32>>>;
   get_lifecycle_timestamps(args: { invoice_id: BytesN<32> }): Promise<LifecycleTimestamps>;
@@ -294,9 +300,11 @@ export interface InvoiceClient {
   set_agent_registry_contract(args: { agent_registry_contract: Address }): Promise<void>;
   set_asset_metadata(args: { asset: Address; code: Option<string>; decimals: Option<u32> }): Promise<void>;
   set_buyer_acknowledgement(args: { required: boolean }): Promise<void>;
+  set_buyer_invoice_cap(args: { cap: u32 }): Promise<void>;
   set_default_grace_seconds(args: { seconds: u64 }): Promise<void>;
   set_escrow_contract(args: { escrow_contract: Address }): Promise<void>;
   set_expiry_window(args: { window: u64 }): Promise<void>;
+  set_issuer_invoice_cap(args: { cap: u32 }): Promise<void>;
   set_max_due_date_extension(args: { max_extension: u64 }): Promise<void>;
   set_max_invoice_lifetime(args: { lifetime: u64 }): Promise<void>;
   set_max_listing_risk_score(args: { max_risk_score: u32 }): Promise<void>;
@@ -308,4 +316,4 @@ export interface InvoiceClient {
   upgrade(args: { new_wasm_hash: BytesN<32> }): Promise<void>;
 }
 
-export const INVOICE_METHODS = ["__constructor", "acknowledge_listing", "add_supported_asset", "batch_create", "batch_list_for_financing", "cancel", "confirm_delivery", "create", "create_with_memo", "expire_listing", "extend_due_date", "get", "get_admin", "get_agent_registry_contract", "get_amount_due", "get_asset_metadata", "get_attestation", "get_attestation_age", "get_attestation_evidence_hash", "get_buyer", "get_buyer_acknowledgement", "get_buyer_confirmed_at", "get_buyer_invoice_ids", "get_buyer_listing_acknowledged", "get_by_buyer", "get_by_issuer", "get_by_status", "get_counts", "get_created_at_range", "get_default_eligibility", "get_default_grace_seconds", "get_delivery_evidence", "get_discount_bps", "get_due_date", "get_escrow_contract", "get_expiry_window", "get_face_value", "get_financing_terms", "get_funded_amount", "get_funding_asset", "get_funding_context", "get_funding_eligibility", "get_funding_terms", "get_ids_by_created_at_range", "get_invoice_count_by_buyer", "get_invoice_count_by_issuer", "get_invoice_ids_by_status", "get_issuer", "get_issuer_confirmed_at", "get_issuer_invoice_ids", "get_issuer_memo_hash", "get_lifecycle_timestamps", "get_max_due_date_extension", "get_max_invoice_lifetime", "get_max_listing_risk_score", "get_memo_hash", "get_pool_contract", "get_registry_contract", "get_remaining_balance", "get_repaid_amount", "get_repayment_eligibility", "get_seconds_to_maturity", "get_settlement_summary", "get_status", "get_status_revision", "get_supported_asset_count", "get_supported_asset_ids", "get_supported_assets", "get_supported_assets_page", "has_status_membership", "is_supported_asset", "list_for_financing", "mark_defaulted", "mark_funded", "mark_shipped", "pause", "record_delivery_evidence", "remove_supported_asset", "repay", "repay_early", "repay_partial", "set_agent_registry_contract", "set_asset_metadata", "set_buyer_acknowledgement", "set_default_grace_seconds", "set_escrow_contract", "set_expiry_window", "set_max_due_date_extension", "set_max_invoice_lifetime", "set_max_listing_risk_score", "set_pool_contract", "submit_attestation", "transfer_ownership", "trigger_default", "unpause", "upgrade"] as const;
+export const INVOICE_METHODS = ["__constructor", "acknowledge_listing", "add_supported_asset", "batch_create", "batch_list_for_financing", "cancel", "confirm_delivery", "create", "create_with_memo", "expire_listing", "extend_due_date", "get", "get_admin", "get_agent_registry_contract", "get_amount_due", "get_asset_metadata", "get_attestation", "get_attestation_age", "get_attestation_evidence_hash", "get_buyer", "get_buyer_acknowledgement", "get_buyer_active_invoice_count", "get_buyer_confirmed_at", "get_buyer_invoice_cap", "get_buyer_invoice_ids", "get_buyer_listing_acknowledged", "get_by_buyer", "get_by_issuer", "get_by_status", "get_counts", "get_created_at_range", "get_default_eligibility", "get_default_grace_seconds", "get_delivery_evidence", "get_discount_bps", "get_due_date", "get_escrow_contract", "get_expiry_window", "get_face_value", "get_financing_terms", "get_funded_amount", "get_funding_asset", "get_funding_context", "get_funding_eligibility", "get_funding_terms", "get_ids_by_created_at_range", "get_invoice_count_by_buyer", "get_invoice_count_by_issuer", "get_invoice_ids_by_status", "get_issuer", "get_issuer_active_invoice_count", "get_issuer_confirmed_at", "get_issuer_invoice_cap", "get_issuer_invoice_ids", "get_issuer_memo_hash", "get_lifecycle_timestamps", "get_max_due_date_extension", "get_max_invoice_lifetime", "get_max_listing_risk_score", "get_memo_hash", "get_pool_contract", "get_registry_contract", "get_remaining_balance", "get_repaid_amount", "get_repayment_eligibility", "get_seconds_to_maturity", "get_settlement_summary", "get_status", "get_status_revision", "get_supported_asset_count", "get_supported_asset_ids", "get_supported_assets", "get_supported_assets_page", "has_status_membership", "is_supported_asset", "list_for_financing", "mark_defaulted", "mark_funded", "mark_shipped", "pause", "record_delivery_evidence", "remove_supported_asset", "repay", "repay_early", "repay_partial", "set_agent_registry_contract", "set_asset_metadata", "set_buyer_acknowledgement", "set_buyer_invoice_cap", "set_default_grace_seconds", "set_escrow_contract", "set_expiry_window", "set_issuer_invoice_cap", "set_max_due_date_extension", "set_max_invoice_lifetime", "set_max_listing_risk_score", "set_pool_contract", "submit_attestation", "transfer_ownership", "trigger_default", "unpause", "upgrade"] as const;

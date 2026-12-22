@@ -269,6 +269,59 @@ Emitted when the admin updates the maximum cumulative due-date extension window 
 
 ---
 
+### `issuer_invoice_cap_set`
+
+Emitted when the admin sets the per-issuer cap on nonterminal invoices (issue #1276).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"issuer_invoice_cap_set"` |
+| **Data** | `u32` | New cap; `0` means unlimited |
+
+**Emitted by:** `set_issuer_invoice_cap()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `buyer_invoice_cap_set`
+
+Emitted when the admin sets the per-buyer cap on nonterminal invoices (issue #1277).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"buyer_invoice_cap_set"` |
+| **Data** | `u32` | New cap; `0` means unlimited |
+
+**Emitted by:** `set_buyer_invoice_cap()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `invoice_listing_terms`
+
+A versioned snapshot of the terms accepted at listing (issue #1278), so
+indexers need no follow-up read. Published once per listed invoice, by both
+`list_for_financing()` and `batch_list_for_financing()`, before
+`invoice_listed`. Failed listings publish nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_listing_terms"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `InvoiceListingTerms` | Struct (map keyed by field name) |
+
+Data fields: `version: u32` (currently `1`), `invoice_id: BytesN<32>`,
+`face_value: u128`, `funding_asset: Address`, `buyer: Address`,
+`issuer: Address`, `due_date: u64`, `discount_bps: u32`, `listed_at: u64`.
+
+`due_date` is the value at listing; a later `extend_due_date()` is reported by
+`due_date_extended`.
+
+**Emitted by:** `list_for_financing()` and `batch_list_for_financing()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `max_listing_risk_score_set`
 
 Emitted when the admin updates the maximum permitted attestation risk score for `list_for_financing()` (issue #1265).
@@ -525,8 +578,31 @@ Emitted when an LP deposits USDC into the pool.
 | `topic[1]` | `Address` | LP address |
 | **Data** | `(u128, u128)` | `(usdc_amount, shares_issued)` in stroops |
 
-**Emitted by:** `deposit()` in `contracts/pool/src/lib.rs`  
+**Emitted by:** `deposit()` and `deposit_for()` in `contracts/pool/src/lib.rs`  
 **Source:** `contracts/pool/src/events.rs:36`
+
+For `deposit_for`, `topic[1]` is the beneficiary; the paying address is in
+`lp_deposited_for`.
+
+---
+
+### `lp_deposited_for`
+
+Emitted when one address funds a deposit on behalf of another LP (issue #1281).
+It is emitted immediately before the beneficiary's `lp_deposited` event, so
+indexers that only track share changes need no change. Indexers that attribute
+the source of funds must read this event.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"lp_deposited_for"` |
+| `topic[1]` | `Address` | Payer, whose tokens were taken |
+| `topic[2]` | `Address` | Beneficiary LP, which received the shares |
+| **Data** | `(u128, u128)` | `(usdc_amount, shares_issued)` in stroops |
+
+**Emitted by:** `deposit_for()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs`
 
 ---
 
@@ -565,7 +641,7 @@ pool event. Failed calls revert and emit nothing.
 - `principal`: LP tracked principal (`LPInitialDeposit`) after the operation.
 - `ledger_time`: Ledger timestamp of the successful operation.
 
-**Emitted by:** `deposit()` and `withdraw()` in `contracts/pool/src/lib.rs`  
+**Emitted by:** `deposit()`, `deposit_for()` and `withdraw()` in `contracts/pool/src/lib.rs`  
 **Source:** `contracts/pool/src/events.rs`
 
 ---
@@ -1726,7 +1802,7 @@ Note that some event names appear in multiple contracts. When indexing, filter b
 2. **Use topics for filtering** — `topic[0]` is always the event name (Symbol)
 3. **Data decoding** — payloads use Soroban SDK xdr encoding; decode based on the schemas above
 4. **Invoice lifecycle** — track `invoice_created` → `invoice_listed` → `invoice_funded` → `invoice_shipped` → `delivery_confirmed` (×2) → `both_confirmed` → `delivery_confirmation_summary` → `invoice_repaid` / `invoice_defaulted`
-5. **Pool events** — `lp_position_checkpoint`, `lp_deposited` / `lp_withdrawn` track LP positions; `donation_reconciled` records unsolicited-token donations; `repayment_received` tracks yield accrual and protocol fee cuts; `share_price_updated` tracks the 1e18 fixed-point LP share price before and after a yield-bearing repayment; `invoice_defaulted` tracks defaulted funded principal
+5. **Pool events** — `lp_position_checkpoint`, `lp_deposited` / `lp_withdrawn` track LP positions and `lp_deposited_for` names the payer of a delegated deposit; `donation_reconciled` records unsolicited-token donations; `repayment_received` tracks yield accrual and protocol fee cuts; `share_price_updated` tracks the 1e18 fixed-point LP share price before and after a yield-bearing repayment; `invoice_defaulted` tracks defaulted funded principal
 6. **Escrow events** — `funds_locked` → `released_to_issuer` OR `released_to_pool` / `default_resolved`
 7. **Batch events** — `batch_invoices_created` and `batch_invoices_listed` are summary events emitted after the per-invoice events of the same call. `pool::batch_fund_invoice` has no summary event; reconcile it from the individual `invoice_funded` events instead, which is also what tells you which entries a capacity stop skipped.
 

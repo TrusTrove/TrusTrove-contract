@@ -40,7 +40,27 @@ pub fn lp_deposited(env: &Env, lp: &Address, usdc_amount: u128, shares_issued: u
     );
 }
 
-/// Emitted by `deposit` and `withdraw` after a successful LP action, carrying
+/// Emitted by `deposit_for`, identifying both the `payer` whose tokens were
+/// taken and the `lp` that received the shares (#1281). Emitted alongside
+/// `lp_deposited`, not instead of it.
+pub fn lp_deposited_for(
+    env: &Env,
+    payer: &Address,
+    lp: &Address,
+    usdc_amount: u128,
+    shares_issued: u128,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "lp_deposited_for"),
+            payer.clone(),
+            lp.clone(),
+        ),
+        (usdc_amount, shares_issued),
+    );
+}
+
+/// Emitted by `deposit`, `deposit_for` and `withdraw` after a successful LP action, carrying
 /// the LP's post-operation share balance, tracked principal and ledger time so
 /// indexers have an authoritative position checkpoint (issue #1292). Failed
 /// calls revert and therefore emit nothing.

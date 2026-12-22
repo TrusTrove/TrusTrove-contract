@@ -9,6 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `invoice`: an optional cap on nonterminal invoices per issuer, set with
+  `set_issuer_invoice_cap` (`0`, the default, means unlimited) and checked by
+  `create`, `create_with_memo` and `batch_create` (`IssuerInvoiceCapReached`,
+  #39). `Repaid`, `Defaulted`, `Expired` and `Cancelled` release capacity.
+  Invoices created before this change are not counted. New views
+  `get_issuer_invoice_cap` and `get_issuer_active_invoice_count` (#1276)
+- `invoice`: the same optional cap per buyer, across all issuers
+  (`set_buyer_invoice_cap`, `BuyerInvoiceCapReached`, #40). Only new invoices
+  are rejected; existing ones can still be funded and repaid. New views
+  `get_buyer_invoice_cap` and `get_buyer_active_invoice_count` (#1277)
+- `invoice`: listing now also publishes `invoice_listing_terms`, a versioned
+  snapshot (`InvoiceListingTerms`, version `1`) of the invoice ID, face value,
+  asset, buyer, issuer, due date, discount and listing time. `invoice_listed`
+  is unchanged (#1278)
+- `pool`: `deposit_for(payer, lp, usdc_amount) -> u128` lets one address fund a
+  deposit for another. Only `payer` authorizes; `payer`'s tokens are taken and
+  the shares, principal and deposit count are credited to `lp`. Emits the new
+  `lp_deposited_for` event naming both, alongside `lp_deposited`. No storage
+  change (#1281)
 - `registry`: `withdraw_registration(address, index)` lets an owner remove
   their own `Pending` registration and register again. `index` is the
   address's position in `list_profiles`; the role's last address moves into
