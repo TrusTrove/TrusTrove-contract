@@ -481,7 +481,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_profile_version` | `get_profile_version(address: Address) -> u64` |
 | Registry | `get_admin` | `get_admin() -> Address` |
 | Invoice | `__constructor` | `__constructor(admin: Address, registry_contract: Address) -> ()` |
-| Invoice | `get_admin` | `get_admin() -> Option<Address>` |
+| Invoice | `get_admin` | `get_admin() -> Option<Address>` (retained for ABI and existing binding/deployment compatibility; `Some(admin)` after construction, `None` if absent, unlike the other contracts which return `Address` or abort with `NotInitialized`) |
 | Invoice | `upgrade` | `upgrade(new_wasm_hash: BytesN<32>) -> ()` |
 | Invoice | `get_registry_contract` | `get_registry_contract() -> Option<Address>` |
 | Invoice | `set_pool_contract` | `set_pool_contract(pool_contract: Address) -> ()` |
@@ -624,8 +624,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Pool | `pause` | `pause() -> ()` |
 | Pool | `unpause` | `unpause() -> ()` |
-| Pool | `get_fee_bps` | `get_fee_bps() -> u32` |
-| Pool | `get_treasury_address` | `get_treasury_address() -> Address` |
+| Pool | `get_fee_bps` | `get_fee_bps() -> u32` (compatibility alias for the live `get_protocol_fee_bps`) |
+| Pool | `get_treasury_address` | `get_treasury_address() -> Address` (deprecated compatibility alias; use `get_treasury`) |
 | Pool | `get_invoice_contract` | `get_invoice_contract() -> Address` |
 | Pool | `get_escrow_contract` | `get_escrow_contract() -> Address` |
 | Pool | `deposit` | `deposit(lp: Address, usdc_amount: u128) -> u128` |
