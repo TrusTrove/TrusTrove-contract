@@ -40,7 +40,7 @@ pub struct TKey(Address);
 
 struct FeeLifecycle {
     env: Env,
-    usdc_id: Address,
+    asset_id: Address,
     invoice: InvoiceContractClient<'static>,
     pool: PoolContractClient<'static>,
     escrow_id: Address,
@@ -52,6 +52,10 @@ struct FeeLifecycle {
 }
 
 fn setup_fee_lifecycle() -> FeeLifecycle {
+    setup_fee_lifecycle_for_asset("TrusTrove USDC Pool Shares", "TT-USDC")
+}
+
+fn setup_fee_lifecycle_for_asset(share_name: &str, share_symbol: &str) -> FeeLifecycle {
     let env = Env::default();
     env.mock_all_auths_allowing_non_root_auth();
 
@@ -60,10 +64,10 @@ fn setup_fee_lifecycle() -> FeeLifecycle {
     let buyer = Address::generate(&env);
     let lp = Address::generate(&env);
     let treasury = Address::generate(&env);
-    let usdc_id = env.register(MockToken, ());
+    let asset_id = env.register(MockToken, ());
     for address in [&lp, &buyer] {
         let key = TKey(address.clone());
-        env.as_contract(&usdc_id, || {
+        env.as_contract(&asset_id, || {
             env.storage()
                 .persistent()
                 .set(&key, &100_000_000_000_000i128);
@@ -82,10 +86,10 @@ fn setup_fee_lifecycle() -> FeeLifecycle {
     let invoice_id = env.register(InvoiceContract, (admin.clone(), registry_id.clone()));
     let escrow_id = env.register(
         EscrowContract,
-        (admin.clone(), pool_id.clone(), usdc_id.clone()),
+        (admin.clone(), pool_id.clone(), asset_id.clone()),
     );
     let invoice = InvoiceContractClient::new(&env, &invoice_id);
-    invoice.add_supported_asset(&usdc_id);
+    invoice.add_supported_asset(&asset_id);
     invoice.set_pool_contract(&pool_id);
     invoice.set_escrow_contract(&escrow_id);
 
@@ -107,12 +111,12 @@ fn setup_fee_lifecycle() -> FeeLifecycle {
             admin.clone(),
             invoice_id.clone(),
             escrow_id.clone(),
-            usdc_id.clone(),
+            asset_id.clone(),
             registry_id.clone(),
             admin.clone(),
             DEFAULT_MIN_INITIAL_DEPOSIT,
-            String::from_str(&env, "TrusTrove USDC Pool Shares"),
-            String::from_str(&env, "TT-USDC"),
+            String::from_str(&env, share_name),
+            String::from_str(&env, share_symbol),
             DEFAULT_SHARE_DECIMALS,
         ),
     );
@@ -120,7 +124,7 @@ fn setup_fee_lifecycle() -> FeeLifecycle {
 
     FeeLifecycle {
         env,
-        usdc_id,
+        asset_id,
         invoice,
         pool,
         escrow_id,
@@ -140,7 +144,7 @@ fn create_fee_lifecycle_invoice(lifecycle: &FeeLifecycle) -> (BytesN<32>, u64) {
         &lifecycle.buyer,
         &face_value,
         &due_date,
-        &lifecycle.usdc_id,
+        &lifecycle.asset_id,
         &None,
     );
     attest_invoice(&lifecycle.env, &lifecycle.invoice, &invoice_id);
@@ -168,7 +172,7 @@ struct FeeSettlementExpectation {
 }
 
 fn assert_fee_settlement(lifecycle: &FeeLifecycle, expected: FeeSettlementExpectation) {
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     let lp_before_withdrawal = token.balance(&lifecycle.lp);
     let returned = lifecycle.pool.withdraw(&lifecycle.lp, &expected.shares);
     assert_eq!(returned, expected.deposit + expected.lp_yield);
@@ -393,13 +397,19 @@ fn test_fee_bearing_early_repayment_with_lp_withdrawal() {
     let lifecycle = setup_fee_lifecycle();
     let deposit = 12_000_000_000u128;
     let shares = lifecycle.pool.deposit(&lifecycle.lp, &deposit);
+    assert_eq!(lifecycle.pool.get_fee_bps(), 0);
+    assert_eq!(lifecycle.pool.get_protocol_fee_bps(), 0);
     let fee_bps = 1000u32;
     lifecycle
         .pool
         .set_protocol_fee(&fee_bps, &lifecycle.treasury);
+    assert_eq!(lifecycle.pool.get_fee_bps(), fee_bps);
+    assert_eq!(lifecycle.pool.get_protocol_fee_bps(), fee_bps);
+    assert_eq!(lifecycle.pool.get_treasury_address(), lifecycle.treasury);
+    assert_eq!(lifecycle.pool.get_treasury(), lifecycle.treasury);
     let (invoice_id, _) = create_fee_lifecycle_invoice(&lifecycle);
 
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     let buyer_before = token.balance(&lifecycle.buyer);
     let treasury_before = token.balance(&lifecycle.treasury);
     let invoice = lifecycle.invoice.get(&invoice_id);
@@ -443,7 +453,7 @@ fn test_repay_early_at_funded_at_refunds_full_discount() {
         .set_protocol_fee(&fee_bps, &lifecycle.treasury);
     let (invoice_id, _) = create_fee_lifecycle_invoice(&lifecycle);
 
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     let buyer_before = token.balance(&lifecycle.buyer);
     let treasury_before = token.balance(&lifecycle.treasury);
     let invoice = lifecycle.invoice.get(&invoice_id);
@@ -492,7 +502,7 @@ fn test_repay_early_one_second_before_due_date_refunds_remainder_once() {
         .set_protocol_fee(&fee_bps, &lifecycle.treasury);
     let (invoice_id, _) = create_fee_lifecycle_invoice(&lifecycle);
 
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     let buyer_before = token.balance(&lifecycle.buyer);
     let treasury_before = token.balance(&lifecycle.treasury);
     let invoice = lifecycle.invoice.get(&invoice_id);
@@ -555,7 +565,7 @@ fn test_repay_conserves_face_value_before_at_and_after_maturity() {
                 .set_protocol_fee(&fee_bps, &lifecycle.treasury);
             let (invoice_id, _) = create_fee_lifecycle_invoice(&lifecycle);
 
-            let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+            let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
             let buyer_before = token.balance(&lifecycle.buyer);
             let treasury_before = token.balance(&lifecycle.treasury);
             let invoice = lifecycle.invoice.get(&invoice_id);
@@ -1186,7 +1196,7 @@ fn fund_one_invoice(lifecycle: &FeeLifecycle, face_value: u128, discount_bps: u3
         &lifecycle.buyer,
         &face_value,
         &due_date,
-        &lifecycle.usdc_id,
+        &lifecycle.asset_id,
         &None,
     );
     attest_invoice(&lifecycle.env, &lifecycle.invoice, &invoice_id);
@@ -1206,7 +1216,7 @@ fn test_fund_invoice_pays_issuer_at_funding_time() {
     let deposit = 12_000_000_000u128;
     lifecycle.pool.deposit(&lifecycle.lp, &deposit);
 
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     // face_value 10_000_000_000, discount 200 bps -> funded_amount 9_800_000_000
     let face_value = 10_000_000_000u128;
     let funded_amount = 9_800_000_000u128;
@@ -1254,7 +1264,7 @@ fn test_repay_after_issuer_payout_leaves_no_stranded_principal() {
     lifecycle.env.ledger().set_timestamp(due_date);
     assert!(lifecycle.invoice.repay(&invoice_id));
 
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     assert_eq!(
         lifecycle.invoice.get_status(&invoice_id),
         InvoiceStatus::Repaid as u32
@@ -1299,7 +1309,7 @@ fn test_default_after_issuer_payout_does_not_strand_principal() {
 
     assert!(lifecycle.pool.handle_default(&invoice_id));
 
-    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.usdc_id);
+    let token = MockTokenClient::new(&lifecycle.env, &lifecycle.asset_id);
     // The issuer keeps its advance; escrow holds nothing.
     assert_eq!(token.balance(&lifecycle.issuer), funded_amount as i128);
     assert_eq!(
@@ -1323,4 +1333,207 @@ fn test_default_after_issuer_payout_does_not_strand_principal() {
         after.total_deposits,
         "pool token balance must match deposit accounting (no insolvency)"
     );
+}
+
+// #1439: the contracts are asset-agnostic, so distinct token contract
+// addresses model XLM and USDC. Wire the invoice to XLM for this test:
+// simultaneous routing through a shared invoice is tracked in #1385/#1387.
+struct XlmLifecycle {
+    xlm: FeeLifecycle,
+    usdc_id: Address,
+    usdc_pool: PoolContractClient<'static>,
+    usdc_escrow_id: Address,
+}
+
+fn setup_xlm_lifecycle() -> XlmLifecycle {
+    let xlm = setup_fee_lifecycle_for_asset("TrusTrove XLM Pool Shares", "TT-XLM");
+    let env = &xlm.env;
+    let admin = xlm.invoice.get_admin().unwrap();
+    let registry_id = xlm.invoice.get_registry_contract().unwrap();
+    let usdc_id = env.register(MockToken, ());
+    for address in [&xlm.lp, &xlm.buyer] {
+        env.as_contract(&usdc_id, || {
+            env.storage()
+                .persistent()
+                .set(&TKey(address.clone()), &100_000_000_000_000i128);
+        });
+    }
+    let usdc_pool_id = Address::generate(env);
+    let usdc_escrow_id = env.register(
+        EscrowContract,
+        (admin.clone(), usdc_pool_id.clone(), usdc_id.clone()),
+    );
+    env.register_at(
+        &usdc_pool_id,
+        PoolContract,
+        (
+            admin.clone(),
+            xlm.invoice.address.clone(),
+            usdc_escrow_id.clone(),
+            usdc_id.clone(),
+            registry_id,
+            admin.clone(),
+            DEFAULT_MIN_INITIAL_DEPOSIT,
+            String::from_str(env, "TrusTrove USDC Pool Shares"),
+            String::from_str(env, "TT-USDC"),
+            DEFAULT_SHARE_DECIMALS,
+        ),
+    );
+    xlm.invoice.add_supported_asset(&usdc_id);
+    let usdc_pool = PoolContractClient::new(env, &usdc_pool_id);
+    usdc_pool.deposit(&xlm.lp, &12_000_000_000);
+
+    XlmLifecycle {
+        xlm,
+        usdc_id,
+        usdc_pool,
+        usdc_escrow_id,
+    }
+}
+
+fn usdc_balances(lifecycle: &XlmLifecycle) -> [i128; 7] {
+    let xlm = &lifecycle.xlm;
+    let token = MockTokenClient::new(&xlm.env, &lifecycle.usdc_id);
+    [
+        token.balance(&xlm.lp),
+        token.balance(&xlm.buyer),
+        token.balance(&xlm.issuer),
+        token.balance(&xlm.pool_id),
+        token.balance(&xlm.escrow_id),
+        token.balance(&lifecycle.usdc_pool.address),
+        token.balance(&lifecycle.usdc_escrow_id),
+    ]
+}
+
+fn assert_usdc_untouched(lifecycle: &XlmLifecycle, before: [i128; 7]) {
+    assert_eq!(usdc_balances(lifecycle), before);
+    let stats = lifecycle.usdc_pool.get_stats();
+    assert_eq!(stats.total_deposits, 12_000_000_000);
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.total_loss_realised, 0);
+    assert_eq!(stats.total_yield_distributed, 0);
+}
+
+#[test]
+fn test_xlm_funding_and_repayment_leave_usdc_untouched() {
+    let lifecycle = setup_xlm_lifecycle();
+    let xlm = &lifecycle.xlm;
+    let usdc_before = usdc_balances(&lifecycle);
+    let token = MockTokenClient::new(&xlm.env, &xlm.asset_id);
+    let deposit = 12_000_000_000u128;
+    let face_value = 10_000_000_000u128;
+    let principal = 9_800_000_000u128;
+    let yield_amount = face_value - principal;
+    let lp_before = token.balance(&xlm.lp);
+    let buyer_before = token.balance(&xlm.buyer);
+    let shares = xlm.pool.deposit(&xlm.lp, &deposit);
+    let due_date = xlm.env.ledger().timestamp() + 30 * 86400;
+    let invoice_id = xlm.invoice.create(
+        &xlm.issuer,
+        &xlm.buyer,
+        &face_value,
+        &due_date,
+        &xlm.asset_id,
+        &None,
+    );
+    assert_eq!(
+        xlm.invoice.get_status(&invoice_id),
+        InvoiceStatus::Created as u32
+    );
+    attest_invoice(&xlm.env, &xlm.invoice, &invoice_id);
+    xlm.invoice.list_for_financing(&invoice_id, &200);
+
+    assert!(lifecycle.usdc_pool.try_fund_invoice(&invoice_id).is_err());
+    assert_eq!(
+        xlm.invoice.get_status(&invoice_id),
+        InvoiceStatus::Listed as u32
+    );
+    assert_usdc_untouched(&lifecycle, usdc_before);
+
+    assert!(xlm.pool.fund_invoice(&invoice_id));
+    let funded = xlm.invoice.get(&invoice_id);
+    assert_eq!(funded.status, InvoiceStatus::Funded);
+    assert_eq!(funded.funding_asset, xlm.asset_id);
+    assert_eq!(funded.funding_pool, Some(xlm.pool_id.clone()));
+    assert_eq!(funded.funded_amount, principal);
+    assert_eq!(token.balance(&xlm.lp), lp_before - deposit as i128);
+    assert_eq!(token.balance(&xlm.issuer), principal as i128);
+    assert_eq!(token.balance(&xlm.pool_id), (deposit - principal) as i128);
+    assert_eq!(token.balance(&xlm.escrow_id), 0);
+    assert_usdc_untouched(&lifecycle, usdc_before);
+
+    xlm.invoice.mark_shipped(&invoice_id);
+    xlm.invoice.confirm_delivery(&invoice_id, &xlm.issuer);
+    xlm.invoice.confirm_delivery(&invoice_id, &xlm.buyer);
+    xlm.env.ledger().set_timestamp(due_date);
+    assert!(xlm.invoice.repay(&invoice_id));
+    assert_eq!(
+        xlm.invoice.get_status(&invoice_id),
+        InvoiceStatus::Repaid as u32
+    );
+    assert_eq!(token.balance(&xlm.buyer), buyer_before - face_value as i128);
+    assert_eq!(token.balance(&xlm.escrow_id), 0);
+    assert_eq!(
+        token.balance(&xlm.pool_id),
+        (deposit + yield_amount) as i128
+    );
+    assert_eq!(xlm.pool.get_stats().total_funded, 0);
+    assert_eq!(xlm.pool.get_stats().total_yield_distributed, yield_amount);
+    assert_eq!(xlm.pool.withdraw(&xlm.lp, &shares), deposit + yield_amount);
+    assert_eq!(token.balance(&xlm.lp), lp_before + yield_amount as i128);
+    assert_eq!(token.balance(&xlm.pool_id), 0);
+    assert_usdc_untouched(&lifecycle, usdc_before);
+}
+
+#[test]
+fn test_xlm_default_leaves_usdc_untouched() {
+    let lifecycle = setup_xlm_lifecycle();
+    let xlm = &lifecycle.xlm;
+    let usdc_before = usdc_balances(&lifecycle);
+    let token = MockTokenClient::new(&xlm.env, &xlm.asset_id);
+    let deposit = 12_000_000_000u128;
+    let principal = 9_800_000_000u128;
+    let buyer_before = token.balance(&xlm.buyer);
+    xlm.pool.deposit(&xlm.lp, &deposit);
+    let invoice_id = fund_one_invoice(xlm, 10_000_000_000, 200);
+    let due_date = xlm.invoice.get(&invoice_id).due_date;
+    xlm.env.ledger().set_timestamp(due_date + 60);
+
+    // Match the existing USDC default test: trigger_default has a
+    // separate reentrancy bug; exercise the pool/escrow default path directly.
+    assert!(xlm.pool.handle_default(&invoice_id));
+    assert_eq!(
+        xlm.invoice.get_status(&invoice_id),
+        InvoiceStatus::Defaulted as u32
+    );
+    assert_eq!(token.balance(&xlm.issuer), principal as i128);
+    assert_eq!(token.balance(&xlm.buyer), buyer_before);
+    assert_eq!(token.balance(&xlm.escrow_id), 0);
+    assert_eq!(token.balance(&xlm.pool_id), (deposit - principal) as i128);
+    let stats = xlm.pool.get_stats();
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.total_loss_realised, principal);
+    assert_eq!(stats.total_deposits, deposit - principal);
+    assert_usdc_untouched(&lifecycle, usdc_before);
+}
+
+#[test]
+#[ignore = "Requires per-asset pool and escrow routing: #1385 and #1387"]
+fn test_xlm_repayment_when_invoice_is_wired_to_usdc() {
+    let lifecycle = setup_xlm_lifecycle();
+    let xlm = &lifecycle.xlm;
+    let usdc_before = usdc_balances(&lifecycle);
+    // Simulate the deployment's USDC default wiring. Once per-asset
+    // registration lands, configure both pairs through the new routing API.
+    xlm.invoice.set_pool_contract(&lifecycle.usdc_pool.address);
+    xlm.invoice.set_escrow_contract(&lifecycle.usdc_escrow_id);
+    xlm.pool.deposit(&xlm.lp, &12_000_000_000);
+    let (invoice_id, due_date) = create_fee_lifecycle_invoice(xlm);
+    xlm.env.ledger().set_timestamp(due_date);
+    assert!(xlm.invoice.repay(&invoice_id));
+    assert_eq!(
+        xlm.invoice.get_status(&invoice_id),
+        InvoiceStatus::Repaid as u32
+    );
+    assert_usdc_untouched(&lifecycle, usdc_before);
 }

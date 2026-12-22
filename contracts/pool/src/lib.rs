@@ -554,7 +554,8 @@ impl PoolContract {
         Self::extend_instance_ttl(&env);
     }
 
-    /// Returns the protocol fee in basis points.
+    /// Returns the live protocol fee in basis points, as charged on settlement.
+    /// This is a compatibility alias for `get_protocol_fee_bps`.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -564,7 +565,7 @@ impl PoolContract {
     ///
     /// # Panics
     /// * `PoolError::NotInitialized` if the contract has not been initialized
-    ///   (missing `FeeBps`).
+    ///   (missing `Admin`).
     ///
     /// # Returns
     /// * `u32` - The protocol fee in basis points.
@@ -574,10 +575,14 @@ impl PoolContract {
     /// let fee_bps = client.get_fee_bps();
     /// ```
     pub fn get_fee_bps(env: Env) -> u32 {
-        Self::fee_bps(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized))
+        if Self::admin(&env).is_none() {
+            panic_with_error!(&env, PoolError::NotInitialized);
+        }
+        Self::get_protocol_fee_bps(env)
     }
 
-    /// Returns the treasury address for protocol fee distribution.
+    /// Deprecated compatibility alias for `get_treasury`.
+    /// Prefer `get_treasury` for new integrations.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -587,7 +592,7 @@ impl PoolContract {
     ///
     /// # Panics
     /// * `PoolError::NotInitialized` if the contract has not been initialized
-    ///   (missing `TreasuryAddress`).
+    ///   (neither a treasury nor an admin is stored).
     ///
     /// # Returns
     /// * `Address` - The treasury address.
@@ -597,8 +602,7 @@ impl PoolContract {
     /// let treasury = client.get_treasury_address();
     /// ```
     pub fn get_treasury_address(env: Env) -> Address {
-        Self::treasury_address(&env)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized))
+        Self::get_treasury(env)
     }
 
     /// Returns the invoice contract address configured for the pool.
@@ -3840,10 +3844,6 @@ impl PoolContract {
             .instance()
             .get(&DataKey::RegistryContract)
             .unwrap_or_else(|| panic_with_error!(env, PoolError::NotInitialized))
-    }
-
-    fn fee_bps(env: &Env) -> Option<u32> {
-        env.storage().instance().get(&DataKey::FeeBps)
     }
 
     fn treasury_address(env: &Env) -> Option<Address> {

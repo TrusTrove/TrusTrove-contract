@@ -262,6 +262,10 @@ impl InvoiceContract {
 
     /// Returns the stored admin address, or `None` if not initialized.
     ///
+    /// Unlike registry, escrow and pool, this view retains `Option<Address>`
+    /// for compatibility with the existing invoice ABI and client bindings.
+    /// A successfully constructed invoice contract returns `Some(admin)`.
+    ///
     /// # Arguments
     /// * `env` - The Soroban environment.
     ///
