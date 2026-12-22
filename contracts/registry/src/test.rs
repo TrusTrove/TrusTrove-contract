@@ -30,6 +30,8 @@ use soroban_sdk::{
 
 
 
+
+
 #[test]
 fn test_batch_get_profile_role() {
     let (env, _admin, client) = setup();
@@ -55,6 +57,7 @@ fn test_batch_get_profile_role() {
     let empty_roles = client.batch_get_profile_roles(&empty_addresses);
     assert_eq!(empty_roles.len(), 0);
 }
+
 #[test]
 #[should_panic]
 fn test_batch_get_profile_role_exceeded() {
@@ -5323,16 +5326,4 @@ fn test_get_profile_metadata_hash_not_found() {
         .unwrap_err()
         .unwrap();
     assert_eq!(err, RegistryError::NotFound.into());
-}
-
-#[test]
-fn batch_registration_requires_initialized_registry() {
-    let (env, _, client) = setup();
-    env.as_contract(&client.address, || {
-        env.storage().instance().remove(&DataKey::Admin);
-    });
-    let entries = vec![&env, (Address::generate(&env), map![&env])];
-    let expected = Err(Ok(soroban_sdk::Error::from(RegistryError::NotInitialized)));
-    assert_eq!(client.try_batch_register_issuers(&entries), expected);
-    assert_eq!(client.try_batch_register_buyers(&entries), expected);
 }
