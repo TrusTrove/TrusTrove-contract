@@ -36,6 +36,9 @@ pub const MAX_UTILIZATION_BPS: u32 = 10_000;
 /// Maximum per-invoice exposure limit accepted by `set_max_invoice_exposure`
 /// (100% of `TotalDeposits`, issue #1180). `0` disables the limit (unrestricted).
 pub const MAX_INVOICE_EXPOSURE_BPS: u32 = 10_000;
+/// Maximum per-issuer concentration limit accepted by `set_max_issuer_exposure`
+/// (100% of `TotalDeposits`, issue #1182). `0` disables the limit (unrestricted).
+pub const MAX_ISSUER_EXPOSURE_BPS: u32 = 10_000;
 
 /// Upper bound for the admin-settable minimum discount floor enforced by
 /// `set_min_discount` (`DataKey::MinDiscountBps`, issue #829). 5000 bps = 50%
@@ -670,6 +673,11 @@ impl PoolContract {
     /// * `Overflow` if `usdc_amount * total_shares` would overflow `u128`
     ///   while computing the proportional share price.
     ///
+    /// * `DepositCapExceeded` if the deposit would push `TotalDeposits` above
+    ///   the admin-configured pool-wide deposit cap (`DataKey::TotalDepositCap`,
+    ///   set via `set_total_deposit_cap`, issue #1179). Checked before any token
+    ///   transfer.
+    ///
     /// Successful deposits also increment the lifetime deposited-volume
     /// counter exposed by [`Self::get_lifetime_deposited_volume`]; withdrawals
     /// never reduce it (#1172).
@@ -695,6 +703,14 @@ impl PoolContract {
         }
         let totals = Self::totals(&env);
         let total_deposits = totals.deposits;
+        if let Some(total_cap) = Self::total_deposit_cap(&env) {
+            let new_total = total_deposits
+                .checked_add(usdc_amount)
+                .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow));
+            if new_total > total_cap {
+                panic_with_error!(&env, PoolError::DepositCapExceeded);
+            }
+        }
         let utilization_before =
             Self::utilization_bps_or_panic(&env, totals.funded, total_deposits);
 
@@ -1195,6 +1211,95 @@ impl PoolContract {
             panic_with_error!(&env, PoolError::InvalidExpiration);
         }
 
+        Self::set_allowance(&env, &from, &spender, amount, expiration_ledger);
+    }
+
+    /// Grants `spender` a time-bounded share allowance that stays live for
+    /// `live_for_ledgers` ledgers from the current ledger sequence (issue
+    /// #1285).
+    ///
+    /// This is the relative-duration counterpart to [`Self::approve`]: callers
+    /// supply how many ledgers the allowance should remain valid rather than an
+    /// absolute ledger sequence, avoiding stale off-chain sequence math. The
+    /// grant is live through `current_sequence + live_for_ledgers` inclusive
+    /// and cannot be spent by [`Self::transfer_from`] from the following ledger
+    /// onwards. Passing `amount = 0` revokes any existing grant and returns
+    /// `0`. Existing `ShareAllowance` storage is unchanged and stays decodable.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `from` - The share owner granting the allowance (must authorize).
+    /// * `spender` - The address permitted to move the shares.
+    /// * `amount` - The maximum number of shares `spender` may move.
+    /// * `live_for_ledgers` - Positive number of ledgers from now during which
+    ///   the grant remains live (ignored when `amount == 0`).
+    ///
+    /// # Auth
+    /// Requires authorization from `from` (via `from.require_auth()`).
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool is not initialized.
+    /// * `InvalidAmount` if `amount` is negative.
+    /// * `InvalidExpiration` if `amount > 0` and `live_for_ledgers == 0`.
+    /// * `Overflow` if `env.ledger().sequence() + live_for_ledgers` overflows
+    ///   `u32`.
+    ///
+    /// # Returns
+    /// * `u32` - The computed `expiration_ledger` stored for the grant, or `0`
+    ///   when revoking with `amount == 0`. Emits `allowance_approved`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Allow `staking` to move up to 5 shares for the next 100 ledgers.
+    /// let expires_at = client.approve_for_ledgers(&lp, &staking, &5, &100);
+    /// ```
+    pub fn approve_for_ledgers(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        live_for_ledgers: u32,
+    ) -> u32 {
+        require_not_paused(&env);
+        Self::require_initialized(&env);
+        from.require_auth();
+        if amount < 0 {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        let expiration_ledger = if amount == 0 {
+            0
+        } else {
+            if live_for_ledgers == 0 {
+                panic_with_error!(&env, PoolError::InvalidExpiration);
+            }
+            env.ledger()
+                .sequence()
+                .checked_add(live_for_ledgers)
+                .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow))
+        };
+
+        Self::set_allowance(&env, &from, &spender, amount, expiration_ledger);
+        expiration_ledger
+    }
+
+    /// Returns the `expiration_ledger` of a live allowance granted by `from` to
+    /// `spender`, or `None` if no allowance exists or it has expired (issue
+    /// #1285).
+    ///
+    /// # Auth
+    /// No authorization is required. Pure read: nothing is written and no TTL
+    /// is extended.
+    pub fn allowance_expiration(env: Env, from: Address, spender: Address) -> Option<u32> {
+        Self::live_allowance(&env, &from, &spender).map(|record| record.expiration_ledger)
+    }
+
+    fn set_allowance(
+        env: &Env,
+        from: &Address,
+        spender: &Address,
+        amount: i128,
+        expiration_ledger: u32,
+    ) {
         let key = DataKey::Allowance(from.clone(), spender.clone());
         if amount == 0 {
             // Revoke: drop the entry entirely so its ledger rent is reclaimed.
@@ -1212,8 +1317,8 @@ impl PoolContract {
                 .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
         }
 
-        events::allowance_approved(&env, &from, &spender, amount, expiration_ledger);
-        Self::extend_instance_ttl(&env);
+        events::allowance_approved(env, from, spender, amount, expiration_ledger);
+        Self::extend_instance_ttl(env);
     }
 
     /// Returns the number of `from`'s shares `spender` may still move.
@@ -1443,6 +1548,12 @@ impl PoolContract {
     ///   (`DataKey::MaxInvoiceExposureBps`, set via
     ///   `set_max_invoice_exposure`). An invoice exactly at the limit is
     ///   accepted. The limit defaults to 0 (unrestricted) (issue #1180).
+    /// * `IssuerConcentrationLimitExceeded` if funding this invoice would push
+    ///   the issuer's active funded exposure strictly above the admin-configured
+    ///   percentage of `TotalDeposits` (`DataKey::MaxIssuerExposureBps`, set
+    ///   via `set_max_issuer_exposure`). An exact-boundary match (`new_exposure
+    ///   == limit`) is accepted; repayments and defaults release capacity. The
+    ///   limit defaults to 0 (disabled) (issue #1182).
     ///
     /// # Returns
     /// * `bool` - `true` when the invoice is funded.
@@ -1624,6 +1735,18 @@ impl PoolContract {
         if funded_amount > Self::invoice_exposure_limit(&env, total_deposits) {
             panic_with_error!(&env, PoolError::InvoiceExposureLimitExceeded);
         }
+        // Admin-set per-issuer concentration limit (issue #1182): cap the
+        // issuer's total active funded principal as a percentage of
+        // `TotalDeposits`. Exact boundary (`new_exposure == limit`) is
+        // accepted; repayments and defaults decrement active exposure and
+        // release capacity. Disabled when `MaxIssuerExposureBps == 0`.
+        let current_issuer_exposure = Self::read_issuer_exposure(&env, &canonical_issuer);
+        let new_issuer_exposure = current_issuer_exposure
+            .checked_add(funded_amount)
+            .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow));
+        if new_issuer_exposure > Self::issuer_exposure_limit(&env, total_deposits) {
+            panic_with_error!(&env, PoolError::IssuerConcentrationLimitExceeded);
+        }
         let available = total_deposits - total_funded;
         let reserve = Self::get_min_retained_liquidity(env.clone());
         if funded_amount > available.saturating_sub(reserve) {
@@ -1681,6 +1804,24 @@ impl PoolContract {
         env.storage()
             .persistent()
             .extend_ttl(&buyer_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        // Track active per-issuer funded exposure and snapshot the issuer so
+        // repayment and default can release capacity without re-entering the
+        // invoice contract (issue #1182).
+        let issuer_key = DataKey::FundedInvoiceIssuer(invoice_id.clone());
+        env.storage()
+            .persistent()
+            .set(&issuer_key, &canonical_issuer);
+        env.storage()
+            .persistent()
+            .extend_ttl(&issuer_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        let exposure_key = DataKey::IssuerActiveExposure(canonical_issuer.clone());
+        env.storage()
+            .persistent()
+            .set(&exposure_key, &new_issuer_exposure);
+        env.storage()
+            .persistent()
+            .extend_ttl(&exposure_key, TTL_THRESHOLD, TTL_EXTEND_TO);
 
         // --- Interactions: cross-contract calls after pool state is committed.
         let escrow_contract = Self::escrow_contract(&env)
@@ -2185,6 +2326,7 @@ impl PoolContract {
             .set(&DataKey::ActiveInvoiceCount, &new_active_count);
 
         env.storage().persistent().remove(&funded_key);
+        Self::release_issuer_exposure(&env, &invoice_id, funded_amount);
 
         let utilization_after = Self::utilization_bps_or_panic(
             &env,
@@ -2562,6 +2704,62 @@ impl PoolContract {
         Self::extend_instance_ttl(&env);
     }
 
+    /// Returns the optional pool-wide cap on `TotalDeposits`, in funding-asset
+    /// base units (issue #1179). `None` (the default, including pre-upgrade
+    /// instances) means unlimited.
+    pub fn get_total_deposit_cap(env: Env) -> Option<u128> {
+        Self::total_deposit_cap(&env)
+    }
+
+    /// Sets or clears the optional pool-wide cap on total managed deposits
+    /// (`TotalDeposits`) (issue #1179).
+    ///
+    /// When set to `Some(cap)`, any [`Self::deposit`] whose post-deposit
+    /// `TotalDeposits` would strictly exceed `cap` reverts with
+    /// [`PoolError::DepositCapExceeded`] before transferring tokens or mutating
+    /// state. Exact boundary deposits (`total_deposits + amount == cap`) are
+    /// accepted. Withdrawals and repayments always remain possible — even if
+    /// yield or a lowered cap leaves `TotalDeposits` above `cap`.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `cap` - `Some(nonzero)` to enforce a pool-wide deposit cap, or `None`
+    ///   to disable it.
+    ///
+    /// # Auth
+    /// Requires authorization from the stored `admin`.
+    ///
+    /// # Panics
+    /// * `ContractPaused` if the pool is paused.
+    /// * `NotInitialized` if the pool is not initialized.
+    /// * `InvalidConfiguration` if `cap` is `Some(0)`.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the cap is updated. Emits
+    ///   `total_deposit_cap_updated` with `(old_cap, new_cap)`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Cap total pool deposits at 100,000 USDC (7 decimals).
+    /// client.set_total_deposit_cap(&Some(1_000_000_000_000));
+    /// ```
+    pub fn set_total_deposit_cap(env: Env, cap: Option<u128>) -> bool {
+        require_not_paused(&env);
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        if cap == Some(0) {
+            panic_with_error!(&env, PoolError::InvalidConfiguration);
+        }
+        let old_cap = Self::total_deposit_cap(&env);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalDepositCap, &cap);
+        events::total_deposit_cap_updated(&env, old_cap, cap);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
     /// Returns the LP's position, including shares, value, yield, and deposits.
     ///
     /// # Arguments
@@ -2874,6 +3072,21 @@ impl PoolContract {
         }
         if funded_amount > exposure_limit {
             rejection_reasons.push_back(FundingRejectionReason::InvoiceExposureLimitExceeded);
+        }
+        let issuer_exposure_limit = Self::issuer_exposure_limit(&env, totals.deposits);
+        if issuer_exposure_limit < u128::MAX && funded_amount > 0 {
+            let new_issuer_exposure =
+                Self::read_issuer_exposure(&env, &ctx.issuer).checked_add(funded_amount);
+            match new_issuer_exposure {
+                Some(total) if total > issuer_exposure_limit => {
+                    rejection_reasons
+                        .push_back(FundingRejectionReason::IssuerConcentrationLimitExceeded);
+                }
+                None => {
+                    rejection_reasons.push_back(FundingRejectionReason::Overflow);
+                }
+                _ => {}
+            }
         }
         if funded_amount > available_liquidity {
             rejection_reasons.push_back(FundingRejectionReason::InsufficientLiquidity);
@@ -3246,6 +3459,86 @@ impl PoolContract {
             .instance()
             .get(&DataKey::MaxInvoiceExposureBps)
             .unwrap_or(0u32)
+    }
+
+    /// Sets the maximum percentage of `TotalDeposits`, in basis points, of
+    /// active funded exposure any single issuer may hold (issue #1182).
+    ///
+    /// `0` (the default, including instances predating issue #1182) disables
+    /// the check. When enabled, `fund_invoice` and `batch_fund_invoice` check
+    /// `issuer_active_exposure + funded_amount <= total_deposits * max_bps /
+    /// 10_000`. Exact equality is accepted; strictly exceeding the limit
+    /// reverts with [`PoolError::IssuerConcentrationLimitExceeded`].
+    ///
+    /// # Release procedure
+    /// Active exposure is tracked automatically in
+    /// `DataKey::IssuerActiveExposure(issuer)` alongside a snapshot in
+    /// `DataKey::FundedInvoiceIssuer(invoice_id)`. Whenever an invoice is
+    /// repaid (`receive_repayment` / `receive_repayment_with_refund`) or
+    /// defaults (`handle_default`), its funded principal is subtracted from the
+    /// issuer's active exposure, immediately releasing concentration capacity.
+    /// Raising the limit or setting it back to `0` also relaxes the gate for
+    /// subsequent funding without affecting already-funded invoices.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `max_bps` - Per-issuer cap in basis points (`10_000` = 100%). `0`
+    ///   disables the limit.
+    ///
+    /// # Auth
+    /// Requires authorization from the stored `admin`.
+    ///
+    /// # Panics
+    /// * `ContractPaused` if the pool is paused.
+    /// * `NotInitialized` if the pool is not initialized.
+    /// * `InvalidConfiguration` if `max_bps` exceeds `MAX_ISSUER_EXPOSURE_BPS`
+    ///   (`10_000`).
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the limit is updated. Emits
+    ///   `max_issuer_exposure_updated` with `(old_max_bps, new_max_bps)`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Cap any single issuer's active funded exposure at 30% of deposits.
+    /// client.set_max_issuer_exposure(&3000);
+    /// ```
+    pub fn set_max_issuer_exposure(env: Env, max_bps: u32) -> bool {
+        require_not_paused(&env);
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        if max_bps > MAX_ISSUER_EXPOSURE_BPS {
+            panic_with_error!(&env, PoolError::InvalidConfiguration);
+        }
+        let old_max_bps = env
+            .storage()
+            .instance()
+            .get(&DataKey::MaxIssuerExposureBps)
+            .unwrap_or(0u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxIssuerExposureBps, &max_bps);
+        events::max_issuer_exposure_updated(&env, old_max_bps, max_bps);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns the maximum percentage of `TotalDeposits`, in basis points, of
+    /// active funded exposure allowed for any single issuer. Defaults to `0`
+    /// (disabled) when never set (issue #1182).
+    pub fn get_max_issuer_exposure_bps(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxIssuerExposureBps)
+            .unwrap_or(0u32)
+    }
+
+    /// Returns the total active funded principal currently outstanding for
+    /// `issuer`, in funding-asset base units (issue #1182). Pure read: returns
+    /// `0` when the issuer has no active exposure and writes nothing.
+    pub fn get_issuer_active_exposure(env: Env, issuer: Address) -> u128 {
+        Self::read_issuer_exposure(&env, &issuer)
     }
 
     /// Sets or clears the optional maximum realised-loss threshold enforced by
@@ -3655,6 +3948,56 @@ impl PoolContract {
             .checked_mul(u128::from(bps))
             .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow))
             / 10_000
+    }
+
+    /// Returns the maximum active funded exposure allowed for one issuer under
+    /// `DataKey::MaxIssuerExposureBps` (issue #1182). Returns `u128::MAX` when
+    /// disabled (`0`) or when `deposits == 0`.
+    fn issuer_exposure_limit(env: &Env, deposits: u128) -> u128 {
+        let bps = Self::get_max_issuer_exposure_bps(env.clone());
+        if bps == 0 || deposits == 0 {
+            return u128::MAX;
+        }
+        deposits
+            .checked_mul(u128::from(bps))
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow))
+            / 10_000
+    }
+
+    fn read_issuer_exposure(env: &Env, issuer: &Address) -> u128 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::IssuerActiveExposure(issuer.clone()))
+            .unwrap_or(0)
+    }
+
+    /// Releases an issuer's active exposure when a funded invoice is repaid or
+    /// defaults (issue #1182). Pre-upgrade invoices without a
+    /// `FundedInvoiceIssuer` snapshot are safely skipped so settlement never
+    /// fails on legacy records.
+    fn release_issuer_exposure(env: &Env, invoice_id: &BytesN<32>, funded_amount: u128) {
+        let issuer_key = DataKey::FundedInvoiceIssuer(invoice_id.clone());
+        if let Some(issuer) = env.storage().persistent().get::<_, Address>(&issuer_key) {
+            env.storage().persistent().remove(&issuer_key);
+            let exposure_key = DataKey::IssuerActiveExposure(issuer);
+            let current: u128 = env.storage().persistent().get(&exposure_key).unwrap_or(0);
+            let remaining = current.saturating_sub(funded_amount);
+            if remaining > 0 {
+                env.storage().persistent().set(&exposure_key, &remaining);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&exposure_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            } else {
+                env.storage().persistent().remove(&exposure_key);
+            }
+        }
+    }
+
+    fn total_deposit_cap(env: &Env) -> Option<u128> {
+        env.storage()
+            .instance()
+            .get(&DataKey::TotalDepositCap)
+            .unwrap_or(None)
     }
 
     fn max_fundable_amount(
@@ -4100,6 +4443,7 @@ impl PoolContract {
         env.storage()
             .persistent()
             .remove(&DataKey::FundedInvoiceBuyer(invoice_id.clone()));
+        Self::release_issuer_exposure(env, invoice_id, funded_amount);
 
         // The share price changed only when LPs actually received yield.
         // Emit ahead of `repayment_received` so indexers that read the last

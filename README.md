@@ -508,6 +508,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
 | Invoice | `batch_list_for_financing` | `batch_list_for_financing(entries: Vec<(BytesN<32>, u32)>) -> Vec<BytesN<32>>` |
 | Invoice | `cancel` | `cancel(invoice_id: BytesN<32>) -> bool` |
+| Invoice | `reject` | `reject(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `submit_attestation` | `submit_attestation(invoice_id: BytesN<32>, payload: Bytes, signature: BytesN<65>) -> ()` |
 | Invoice | `mark_funded` | `mark_funded(invoice_id: BytesN<32>, pool_address: Address, asset_address: Address, funded_amount: u128) -> bool` |
 | Invoice | `mark_shipped` | `mark_shipped(invoice_id: BytesN<32>) -> bool` |
@@ -636,6 +637,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer` | `transfer(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `transfer_shares` | `transfer_shares(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `approve` | `approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) -> ()` |
+| Pool | `approve_for_ledgers` | `approve_for_ledgers(from: Address, spender: Address, amount: i128, live_for_ledgers: u32) -> u32` |
+| Pool | `allowance_expiration` | `allowance_expiration(from: Address, spender: Address) -> Option<u32>` |
 | Pool | `allowance` | `allowance(from: Address, spender: Address) -> i128` |
 | Pool | `transfer_from` | `transfer_from(spender: Address, from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `fund_invoice` | `fund_invoice(invoice_id: BytesN<32>) -> bool` |
@@ -660,6 +663,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `set_min_retained_liquidity` | `set_min_retained_liquidity(amount: u128) -> ()` |
 | Pool | `get_lp_deposit_cap` | `get_lp_deposit_cap() -> u128` |
 | Pool | `set_lp_deposit_cap` | `set_lp_deposit_cap(amount: u128) -> ()` |
+| Pool | `get_total_deposit_cap` | `get_total_deposit_cap() -> Option<u128>` |
+| Pool | `set_total_deposit_cap` | `set_total_deposit_cap(cap: Option<u128>) -> bool` |
 | Pool | `get_lp_position` | `get_lp_position(lp: Address) -> LPPosition` |
 | Pool | `get_utilization_rate` | `get_utilization_rate() -> u32` |
 | Pool | `get_max_fundable_amount` | `get_max_fundable_amount() -> u128` |
@@ -674,6 +679,9 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_max_time_to_maturity` | `get_max_time_to_maturity() -> u64` |
 | Pool | `set_max_invoice_exposure` | `set_max_invoice_exposure(max_bps: u32) -> bool` |
 | Pool | `get_max_invoice_exposure_bps` | `get_max_invoice_exposure_bps() -> u32` |
+| Pool | `set_max_issuer_exposure` | `set_max_issuer_exposure(max_bps: u32) -> bool` |
+| Pool | `get_max_issuer_exposure_bps` | `get_max_issuer_exposure_bps() -> u32` |
+| Pool | `get_issuer_active_exposure` | `get_issuer_active_exposure(issuer: Address) -> u128` |
 | Pool | `set_max_loss_threshold` | `set_max_loss_threshold(threshold_bps: Option<u32>) -> bool` |
 | Pool | `get_max_loss_threshold` | `get_max_loss_threshold() -> Option<u32>` |
 | Pool | `get_asset_balance_reconciliation` | `get_asset_balance_reconciliation() -> AssetBalanceReconciliation` |
@@ -690,7 +698,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 268 public entry points across five deployable contracts.**
+**Total: 276 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

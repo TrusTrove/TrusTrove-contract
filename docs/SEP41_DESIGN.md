@@ -32,3 +32,11 @@ The LP share token's `decimals()` value must be carefully considered.
 
 **Decision:** The LP share token's `decimals()` should match the funding asset's decimals for that specific pool instance. 
 Since TrusTrove now operates under a `pool_factory` + per-asset model, each pool instance works with a single funding asset (e.g., USDC, XLM). By matching the funding asset's decimals, we ensure 1:1 parity in precision when calculating deposits/withdrawals, preventing awkward scaling shifts.
+
+## Time-Bounded Allowances (Issue #1285)
+Indefinite approvals are intentionally unsupported: every non-zero share allowance carries a finite `expiration_ledger: u32`.
+- `approve(from, spender, amount, expiration_ledger)` requires `expiration_ledger > env.ledger().sequence()` whenever `amount > 0`.
+- `approve_for_ledgers(from, spender, amount, live_for_ledgers) -> u32` accepts a relative ledger duration (`live_for_ledgers > 0` when `amount > 0`), stores `current_sequence + live_for_ledgers` (checked against `u32::MAX`), emits `allowance_approved`, and returns the computed `expiration_ledger`.
+- `allowance_expiration(from, spender) -> Option<u32>` returns the expiry ledger of a live allowance, or `None` if unset or expired.
+- An allowance is valid through `expiration_ledger` inclusive. Once `env.ledger().sequence() > expiration_ledger`, `allowance()` returns `0`, `allowance_expiration()` returns `None`, and `transfer_from()` reverts with `PoolError::InsufficientAllowance` without mutating balances or storage.
+- Existing `ShareAllowance` storage records remain unchanged and decodable.

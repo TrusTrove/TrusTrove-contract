@@ -1725,7 +1725,7 @@ fn test_upgrade_requires_admin_auth() {
 fn assert_counts_match_status_indexes(
     env: &Env,
     client: &InvoiceContractClient,
-    expected: &[u64; 9],
+    expected: &[u64; 10],
 ) {
     let statuses = [
         InvoiceStatus::Created,
@@ -1737,6 +1737,7 @@ fn assert_counts_match_status_indexes(
         InvoiceStatus::Defaulted,
         InvoiceStatus::Expired,
         InvoiceStatus::Cancelled,
+        InvoiceStatus::Rejected,
     ];
     let counts = client.get_counts();
     assert_eq!(counts.len(), statuses.len() as u32);
@@ -1760,7 +1761,7 @@ fn test_get_counts_tracks_every_lifecycle_transition() {
     client.set_escrow_contract(&escrow);
     client.set_expiry_window(&1);
 
-    let mut expected = [0u64; 9];
+    let mut expected = [0u64; 10];
     assert_counts_match_status_indexes(&env, &client, &expected);
     // Two repayments also exercise a terminal count greater than one.
     for terminal in [
@@ -1769,6 +1770,7 @@ fn test_get_counts_tracks_every_lifecycle_transition() {
         InvoiceStatus::Defaulted,
         InvoiceStatus::Expired,
         InvoiceStatus::Cancelled,
+        InvoiceStatus::Rejected,
     ] {
         let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
         let invoice_id = client.create(
@@ -1786,6 +1788,14 @@ fn test_get_counts_tracks_every_lifecycle_transition() {
             assert!(client.cancel(&invoice_id));
             expected[InvoiceStatus::Created as usize] -= 1;
             expected[InvoiceStatus::Cancelled as usize] += 1;
+            assert_counts_match_status_indexes(&env, &client, &expected);
+            continue;
+        }
+
+        if terminal == InvoiceStatus::Rejected {
+            assert!(client.reject(&invoice_id));
+            expected[InvoiceStatus::Created as usize] -= 1;
+            expected[InvoiceStatus::Rejected as usize] += 1;
             assert_counts_match_status_indexes(&env, &client, &expected);
             continue;
         }
@@ -12605,4 +12615,174 @@ fn test_repayment_receipt_not_emitted_on_failed_repay_and_no_balance_or_storage_
     assert_eq!(unchanged.repaid_amount, 0);
     assert_eq!(unchanged.remaining_balance, inv.face_value);
     assert_eq!(unchanged.repaid_at, None);
+}
+
+// ============== ISSUE #1273: BUYER REJECTS CREATED INVOICE ==============
+
+#[test]
+fn test_reject_created_invoice_emits_event_and_is_terminal() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    assert_eq!(client.get_status_revision(&invoice_id), 0);
+    assert!(client.reject(&invoice_id));
+
+    let events = env.events().all();
+    let rejected_ev = events
+        .iter()
+        .find(|(contract, topics, _)| {
+            *contract == client.address
+                && topics.len() == 3
+                && Symbol::try_from_val(&env, &topics.get(0).unwrap()).ok()
+                    == Some(Symbol::new(&env, "invoice_rejected"))
+        })
+        .expect("invoice_rejected event must be emitted");
+    assert_eq!(
+        BytesN::<32>::try_from_val(&env, &rejected_ev.1.get(1).unwrap()).unwrap(),
+        invoice_id
+    );
+    assert_eq!(
+        Address::try_from_val(&env, &rejected_ev.1.get(2).unwrap()).unwrap(),
+        buyer
+    );
+
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Rejected);
+    assert_eq!(client.get_amount_due(&invoice_id), 0);
+    assert_eq!(client.get_status_revision(&invoice_id), 1);
+
+    let counts = client.get_counts();
+    assert_eq!(counts.get(String::from_str(&env, "Created")), Some(0));
+    assert_eq!(counts.get(String::from_str(&env, "Rejected")), Some(1));
+
+    // Terminal: issuer cannot list, cancel, acknowledge, or re-reject.
+    attest(&env, &client, &invoice_id);
+    assert_eq!(
+        client
+            .try_list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS)
+            .unwrap_err()
+            .unwrap(),
+        InvoiceError::InvalidStatusTransition.into()
+    );
+    assert_eq!(
+        client.try_cancel(&invoice_id).unwrap_err().unwrap(),
+        InvoiceError::InvalidStatusTransition.into()
+    );
+    assert_eq!(
+        client
+            .try_acknowledge_listing(&invoice_id)
+            .unwrap_err()
+            .unwrap(),
+        InvoiceError::InvalidStatusTransition.into()
+    );
+    assert_eq!(
+        client.try_reject(&invoice_id).unwrap_err().unwrap(),
+        InvoiceError::InvalidStatusTransition.into()
+    );
+
+    // Batch listing also rejects the rejected invoice without moving it.
+    let entries = soroban_sdk::vec![&env, (invoice_id.clone(), DEFAULT_DISCOUNT_BPS)];
+    let failed = client.batch_list_for_financing(&entries);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed.get(0).unwrap(), invoice_id);
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Rejected);
+    assert_eq!(client.get_status_revision(&invoice_id), 1);
+}
+
+#[test]
+fn test_reject_requires_buyer_auth_and_does_not_mutate_storage() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    let counts_before = client.get_counts();
+    let revision_before = client.get_status_revision(&invoice_id);
+
+    // No auth at all must fail.
+    env.set_auths(&[]);
+    assert!(client.try_reject(&invoice_id).is_err());
+    assert_eq!(env.events().all().len(), 0);
+
+    // Issuer auth alone must fail (only buyer can reject).
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &issuer,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "reject",
+            args: (invoice_id.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(client.try_reject(&invoice_id).is_err());
+    assert_eq!(env.events().all().len(), 0);
+
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Created);
+    assert_eq!(client.get_counts(), counts_before);
+    assert_eq!(client.get_status_revision(&invoice_id), revision_before);
+}
+
+#[test]
+fn test_reject_listed_and_missing_and_paused_invoices_fail_without_mutation() {
+    let (env, client, issuer, buyer, _, usdc, _admin) = setup_with_admin();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
+    // Missing invoice fails with NotFound.
+    let missing_id = BytesN::from_array(&env, &[0x99; 32]);
+    assert_eq!(
+        client.try_reject(&missing_id).unwrap_err().unwrap(),
+        InvoiceError::NotFound.into()
+    );
+
+    // Listed invoice cannot be rejected.
+    let listed_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+    attest(&env, &client, &listed_id);
+    assert!(client.list_for_financing(&listed_id, &DEFAULT_DISCOUNT_BPS));
+    let counts_after_list = client.get_counts();
+    let rev_after_list = client.get_status_revision(&listed_id);
+
+    assert_eq!(
+        client.try_reject(&listed_id).unwrap_err().unwrap(),
+        InvoiceError::InvalidStatusTransition.into()
+    );
+    assert_eq!(client.get(&listed_id).status, InvoiceStatus::Listed);
+    assert_eq!(client.get_counts(), counts_after_list);
+    assert_eq!(client.get_status_revision(&listed_id), rev_after_list);
+
+    // Paused contract rejects reject() without mutating a Created invoice.
+    let created_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &(due_date + 1),
+        &usdc,
+        &None,
+    );
+    let counts_before_pause = client.get_counts();
+    let rev_before_pause = client.get_status_revision(&created_id);
+    client.pause();
+    assert!(client.try_reject(&created_id).is_err());
+    assert_eq!(client.get(&created_id).status, InvoiceStatus::Created);
+    assert_eq!(client.get_counts(), counts_before_pause);
+    assert_eq!(client.get_status_revision(&created_id), rev_before_pause);
 }

@@ -12,6 +12,9 @@ pub enum InvoiceStatus {
     Defaulted,
     Expired,
     Cancelled,
+    /// Buyer rejected a `Created` invoice before it was listed for financing
+    /// (issue #1273). Terminal: the issuer cannot list or reuse this record.
+    Rejected,
 }
 
 /// Represents a single invoice tracked by the invoice contract.
@@ -295,6 +298,7 @@ impl InvoiceStatus {
             InvoiceStatus::Defaulted => "Defaulted",
             InvoiceStatus::Expired => "Expired",
             InvoiceStatus::Cancelled => "Cancelled",
+            InvoiceStatus::Rejected => "Rejected",
         }
     }
 }

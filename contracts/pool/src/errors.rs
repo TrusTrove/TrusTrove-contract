@@ -83,4 +83,14 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
+    /// Funding this invoice would push the issuer's active funded exposure
+    /// above the admin-configured per-issuer concentration limit
+    /// (`DataKey::MaxIssuerExposureBps`, set via `set_max_issuer_exposure`)
+    /// as a percentage of `TotalDeposits`. Disabled when `0` (issue #1182).
+    IssuerConcentrationLimitExceeded = 35,
+    /// A deposit would push `TotalDeposits` above the admin-configured total
+    /// pool deposit cap (`DataKey::TotalDepositCap`, set via
+    /// `set_total_deposit_cap`). Rejected before any token transfer; disabled
+    /// when `None` (issue #1179).
+    DepositCapExceeded = 36,
 }

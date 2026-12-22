@@ -94,6 +94,24 @@ gate. The gate defaults to disabled, preserving existing listing behavior.
 
 ---
 
+### `invoice_rejected`
+
+Emitted when the invoice's recorded buyer rejects a `Created` invoice via
+`reject()` (issue #1273). Moves the invoice to the terminal `Rejected` status.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"invoice_rejected"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Buyer address |
+| **Data** | `()` | None |
+
+**Emitted by:** `reject()` in `contracts/invoice/src/lib.rs`  
+**Source:** `contracts/invoice/src/events.rs`
+
+---
+
 ### `invoice_funded`
 
 Emitted when an invoice is funded by the pool.
@@ -866,6 +884,41 @@ bps) emits nothing.
 
 ---
 
+### `max_issuer_exposure_updated`
+
+Emitted when the admin changes the maximum percentage of `TotalDeposits` (in
+basis points) of active funded exposure a single issuer may hold, via
+`set_max_issuer_exposure` (issue #1182). `0` means disabled. A rejected call
+(non-admin, or value above `10_000` bps) emits nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_issuer_exposure_updated"` |
+| **Data** | `(u32, u32)` | `(old_max_bps, new_max_bps)` |
+
+**Emitted by:** `set_max_issuer_exposure()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs`
+
+---
+
+### `total_deposit_cap_updated`
+
+Emitted when the admin sets, updates, or clears the pool-wide cap on total
+managed deposits via `set_total_deposit_cap` (issue #1179). `None` disables the
+cap. A rejected call (non-admin, or `Some(0)`) emits nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"total_deposit_cap_updated"` |
+| **Data** | `(Option<u128>, Option<u128>)` | `(old_cap, new_cap)` |
+
+**Emitted by:** `set_total_deposit_cap()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs`
+
+---
+
 ### `max_loss_threshold_updated`
 
 Emitted when the admin changes the optional realised-loss threshold that gates
@@ -905,9 +958,9 @@ nothing.
 
 ### `allowance_approved`
 
-Emitted by the SEP-41 `approve()` whenever an LP's spending grant changes.
-`amount` is the new **total** grant (not a delta), and `amount == 0` is the
-revoke signal.
+Emitted by the SEP-41 `approve()` and `approve_for_ledgers()` entry points
+whenever an LP's spending grant changes (issue #1285). `amount` is the new
+**total** grant (not a delta), and `amount == 0` is the revoke signal.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -916,8 +969,8 @@ revoke signal.
 | `topic[1]` | `Address` | Share owner (`from`) |
 | **Data** | `(Address, i128, u32)` | `(spender, amount, expiration_ledger)` |
 
-**Emitted by:** `approve()` in `contracts/pool/src/lib.rs`  
-**Source:** `contracts/pool/src/events.rs:144`
+**Emitted by:** `approve()`, `approve_for_ledgers()` in `contracts/pool/src/lib.rs`  
+**Source:** `contracts/pool/src/events.rs`
 
 ---
 

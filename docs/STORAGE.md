@@ -617,6 +617,8 @@ The `History` vector entries are never removed — they form an append-only log 
 | `CumulativeFunded` | `u128` | Lifetime funded principal; repayment and default do not reduce it (issue #1175) | `initialize() = 0` |
 | `MinRetainedLiquidity` | `u128` | Admin-set minimum liquidity remaining after new funding; zero disables the floor (issue #1177) | not set (reads as `0`) |
 | `LpDepositCap` | `u128` | Admin-set maximum LP position value plus an incoming deposit; zero means unlimited (issue #1178) | not set (reads as `0`) |
+| `MaxIssuerExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) of active funded exposure allowed for any single issuer; `0` means disabled (issue #1182) | not set (reads as `0`) |
+| `TotalDepositCap` | `Option<u128>` | Optional admin-set pool-wide cap on `TotalDeposits` in funding-asset base units; `None` means unlimited and `Some(0)` is rejected (issue #1179) | not set (reads as `None`) |
 
 ### Persistent Storage
 
@@ -737,6 +739,8 @@ deposit would create it.
 |---------|------|-------------|
 | `FundedInvoice(BytesN<32>)` | `u128` | Funded amount keyed by invoice ID |
 | `FundedInvoiceBuyer(BytesN<32>)` | `Address` | Buyer snapshotted from the invoice contract at funding time (issue #969). `receive_repayment_with_refund` rejects a refund destination that differs from it. Removed together with `FundedInvoice` on settlement. |
+| `FundedInvoiceIssuer(BytesN<32>)` | `Address` | Issuer snapshotted from the invoice contract at funding time (issue #1182). Removed together with `FundedInvoice` on repayment or default so active issuer exposure is released without re-entering the invoice contract. |
+| `IssuerActiveExposure(Address)` | `u128` | Active funded principal currently outstanding for an issuer, incremented on `fund_invoice` and decremented on repayment or default (issue #1182). |
 
 ### Protocol Fee & Yield Distribution Math
 

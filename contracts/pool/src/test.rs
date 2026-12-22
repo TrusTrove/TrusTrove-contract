@@ -12419,3 +12419,321 @@ fn funding_and_deposit_limits_require_admin() {
     assert!(te.pool.try_set_lp_deposit_cap(&1).is_err());
     assert!(te.pool.try_set_min_retained_liquidity(&1).is_err());
 }
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1285: SHARE ALLOWANCE EXPIRY OPTION
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_approve_for_ledgers_sets_expiry_and_rejects_after_boundary() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+
+    let spender = Address::generate(&te.env);
+    let recipient = Address::generate(&te.env);
+    assert_eq!(te.pool.allowance_expiration(&te.lp, &spender), None);
+
+    let start_seq = te.env.ledger().sequence();
+    let expires = te
+        .pool
+        .approve_for_ledgers(&te.lp, &spender, &4_000_000_000, &10);
+    assert_eq!(expires, start_seq + 10);
+    assert_eq!(te.pool.allowance(&te.lp, &spender), 4_000_000_000);
+    assert_eq!(
+        te.pool.allowance_expiration(&te.lp, &spender),
+        Some(expires)
+    );
+
+    // Exact expiry ledger is still live and spendable.
+    te.env.ledger().set_sequence_number(expires);
+    assert_eq!(
+        te.pool.allowance_expiration(&te.lp, &spender),
+        Some(expires)
+    );
+    te.pool
+        .transfer_from(&spender, &te.lp, &recipient, &1_500_000_000);
+    assert_eq!(te.pool.allowance(&te.lp, &spender), 2_500_000_000);
+    assert_eq!(te.pool.balance(&recipient), 1_500_000_000);
+    assert_eq!(te.pool.balance(&te.lp), 8_500_000_000);
+
+    // Next ledger: allowance is expired; transfer_from fails without mutating balances or storage.
+    te.env.ledger().set_sequence_number(expires + 1);
+    assert_eq!(te.pool.allowance(&te.lp, &spender), 0);
+    assert_eq!(te.pool.allowance_expiration(&te.lp, &spender), None);
+    let err = te
+        .pool
+        .try_transfer_from(&spender, &te.lp, &recipient, &1)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, PoolError::InsufficientAllowance.into());
+    assert_eq!(te.pool.balance(&recipient), 1_500_000_000);
+    assert_eq!(te.pool.balance(&te.lp), 8_500_000_000);
+    assert_eq!(te.pool.total_supply(), 10_000_000_000);
+
+    // Passing amount == 0 revokes and returns 0.
+    assert_eq!(te.pool.approve_for_ledgers(&te.lp, &spender, &0, &0), 0);
+    assert_eq!(te.pool.allowance(&te.lp, &spender), 0);
+    assert_eq!(te.pool.allowance_expiration(&te.lp, &spender), None);
+}
+
+#[test]
+fn test_approve_for_ledgers_rejects_invalid_and_unauthorized_calls() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+
+    let spender = Address::generate(&te.env);
+    let existing_exp = te
+        .pool
+        .approve_for_ledgers(&te.lp, &spender, &2_000_000_000, &50);
+
+    // Zero duration with positive amount rejected without mutating existing grant.
+    let err = te
+        .pool
+        .try_approve_for_ledgers(&te.lp, &spender, &100, &0)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, PoolError::InvalidExpiration.into());
+
+    // Negative amount rejected without mutating existing grant.
+    let err = te
+        .pool
+        .try_approve_for_ledgers(&te.lp, &spender, &-1, &10)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, PoolError::InvalidAmount.into());
+
+    // Overflowing sequence + duration rejected without mutating existing grant.
+    let err = te
+        .pool
+        .try_approve_for_ledgers(&te.lp, &spender, &100, &u32::MAX)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, PoolError::Overflow.into());
+
+    // Unauthorized call rejected without mutating existing grant.
+    te.env.set_auths(&[]);
+    assert!(te
+        .pool
+        .try_approve_for_ledgers(&te.lp, &spender, &500, &10)
+        .is_err());
+
+    assert_eq!(te.pool.allowance(&te.lp, &spender), 2_000_000_000);
+    assert_eq!(
+        te.pool.allowance_expiration(&te.lp, &spender),
+        Some(existing_exp)
+    );
+    assert_eq!(te.pool.balance(&te.lp), 10_000_000_000);
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1182: PER-ISSUER CONCENTRATION LIMIT AT FUNDING
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_max_issuer_exposure_disabled_by_default_and_emits_event() {
+    let te = setup();
+    assert_eq!(te.pool.get_max_issuer_exposure_bps(), 0);
+    assert_eq!(te.pool.get_issuer_active_exposure(&te.issuer), 0);
+
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    // Two invoices from the same issuer fund freely while the cap is disabled.
+    let inv1 =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 20_000_000_000, 0, 30 * ONE_DAY);
+    let inv2 =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 20_000_000_000, 0, 31 * ONE_DAY);
+    assert!(te.pool.fund_invoice(&inv1));
+    assert!(te.pool.fund_invoice(&inv2));
+    assert_eq!(
+        te.pool.get_issuer_active_exposure(&te.issuer),
+        40_000_000_000
+    );
+
+    // Setting the cap emits max_issuer_exposure_updated(old, new).
+    assert!(te.pool.set_max_issuer_exposure(&3_000));
+    let events = te.env.events().all();
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "max_issuer_exposure_updated")
+    );
+    assert_eq!(
+        <(u32, u32)>::try_from_val(&te.env, &data).unwrap(),
+        (0, 3_000)
+    );
+    assert_eq!(te.pool.get_max_issuer_exposure_bps(), 3_000);
+}
+
+#[test]
+fn test_max_issuer_exposure_exact_boundary_and_release_on_repay_and_default() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    // Cap each issuer at 30% of 100B = 30B.
+    assert!(te.pool.set_max_issuer_exposure(&3_000));
+
+    // Exact boundary across two invoices (20B + 10B = 30B) succeeds.
+    let inv1 =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 20_000_000_000, 0, 30 * ONE_DAY);
+    let inv2 =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 0, 31 * ONE_DAY);
+    let inv_over = create_and_list_with_params_and_term(&te, &te.usdc_id, 1, 0, 32 * ONE_DAY);
+    assert!(te.pool.fund_invoice(&inv1));
+    assert!(te.pool.fund_invoice(&inv2));
+    assert_eq!(
+        te.pool.get_issuer_active_exposure(&te.issuer),
+        30_000_000_000
+    );
+
+    // Eligibility view surfaces the concentration rejection reason.
+    let elig = te.pool.get_funding_eligibility(&inv_over);
+    assert!(!elig.is_eligible);
+    assert!(elig
+        .rejection_reasons
+        .contains(FundingRejectionReason::IssuerConcentrationLimitExceeded));
+
+    // 1 stroop above cap fails cleanly without mutating pool stats or exposure.
+    let stats_before = te.pool.get_stats();
+    let err = te.pool.try_fund_invoice(&inv_over).unwrap_err().unwrap();
+    assert_eq!(err, PoolError::IssuerConcentrationLimitExceeded.into());
+    assert_eq!(te.pool.get_stats().total_funded, stats_before.total_funded);
+    assert_eq!(
+        te.pool.get_stats().active_invoice_count,
+        stats_before.active_invoice_count
+    );
+    assert_eq!(
+        te.pool.get_issuer_active_exposure(&te.issuer),
+        30_000_000_000
+    );
+
+    // Repayment releases capacity for inv1 (20B -> exposure becomes 10B).
+    assert!(te.pool.receive_repayment(&inv1, &20_000_000_000));
+    assert_eq!(
+        te.pool.get_issuer_active_exposure(&te.issuer),
+        10_000_000_000
+    );
+
+    // Default releases capacity for inv2 (10B -> exposure becomes 0).
+    assert!(te.pool.handle_default(&inv2));
+    assert_eq!(te.pool.get_issuer_active_exposure(&te.issuer), 0);
+
+    // Wait: inv_over is only 1 stroop, now fundable after capacity release!
+    assert!(te.pool.fund_invoice(&inv_over));
+    assert_eq!(te.pool.get_issuer_active_exposure(&te.issuer), 1);
+}
+
+#[test]
+fn test_max_issuer_exposure_rejects_invalid_and_unauthorized() {
+    let te = setup();
+    let err = te
+        .pool
+        .try_set_max_issuer_exposure(&(crate::MAX_ISSUER_EXPOSURE_BPS + 1))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, PoolError::InvalidConfiguration.into());
+    assert_eq!(te.pool.get_max_issuer_exposure_bps(), 0);
+
+    te.env.set_auths(&[]);
+    assert!(te.pool.try_set_max_issuer_exposure(&2_500).is_err());
+    assert_eq!(te.pool.get_max_issuer_exposure_bps(), 0);
+}
+
+#[test]
+fn test_release_issuer_exposure_skips_legacy_invoice_without_snapshot() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let inv =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 0, 30 * ONE_DAY);
+    assert!(te.pool.fund_invoice(&inv));
+
+    // Simulate pre-upgrade state where FundedInvoiceIssuer was absent.
+    te.env.as_contract(&te.pool_id, || {
+        te.env
+            .storage()
+            .persistent()
+            .remove(&DataKey::FundedInvoiceIssuer(inv.clone()));
+    });
+    assert!(te.pool.receive_repayment(&inv, &10_000_000_000));
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1179: TOTAL POOL DEPOSIT CAP
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_total_deposit_cap_boundary_blocks_before_transfer_and_allows_withdraw_repay() {
+    let te = setup();
+    assert_eq!(te.pool.get_total_deposit_cap(), None);
+
+    // Setting a nonzero cap emits total_deposit_cap_updated(None, Some(cap)).
+    let cap = 100_000_000_000u128;
+    assert!(te.pool.set_total_deposit_cap(&Some(cap)));
+    let events = te.env.events().all();
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "total_deposit_cap_updated")
+    );
+    assert_eq!(
+        <(Option<u128>, Option<u128>)>::try_from_val(&te.env, &data).unwrap(),
+        (None, Some(cap))
+    );
+    assert_eq!(te.pool.get_total_deposit_cap(), Some(cap));
+
+    // Re-setting to the same cap is idempotent.
+    assert!(te.pool.set_total_deposit_cap(&Some(cap)));
+    assert_eq!(te.pool.get_total_deposit_cap(), Some(cap));
+
+    // Deposit to exact cap succeeds.
+    let lp2 = create_lp_with_balance(&te, 50_000_000_000);
+    te.pool.deposit(&te.lp, &60_000_000_000);
+    te.pool.deposit(&lp2, &40_000_000_000);
+    assert_eq!(te.pool.get_stats().total_deposits, cap);
+
+    // Deposit 1 stroop beyond cap fails BEFORE token transfer or state mutation.
+    let usdc_client = soroban_sdk::token::Client::new(&te.env, &te.usdc_id);
+    let lp2_token_before = usdc_client.balance(&lp2);
+    let pool_token_before = usdc_client.balance(&te.pool_id);
+    let stats_before = te.pool.get_stats();
+    let err = te.pool.try_deposit(&lp2, &1).unwrap_err().unwrap();
+    assert_eq!(err, PoolError::DepositCapExceeded.into());
+    assert_eq!(usdc_client.balance(&lp2), lp2_token_before);
+    assert_eq!(usdc_client.balance(&te.pool_id), pool_token_before);
+    assert_eq!(
+        te.pool.get_stats().total_deposits,
+        stats_before.total_deposits
+    );
+    assert_eq!(te.pool.get_stats().total_shares, stats_before.total_shares);
+
+    // Fund and repay an invoice with yield while at the cap: repayment still works.
+    let inv = create_and_list(&te, &te.usdc_id);
+    assert!(te.pool.fund_invoice(&inv));
+    assert!(te.pool.receive_repayment(&inv, &DEFAULT_FACE_VALUE));
+    assert!(te.pool.get_stats().total_deposits > cap);
+
+    // Withdrawals still work even when TotalDeposits exceeds the cap.
+    let lp2_shares = te.pool.get_lp_position(&lp2).shares;
+    assert!(te.pool.withdraw(&lp2, &lp2_shares) > 0);
+
+    // Clearing the cap with None allows further deposits.
+    assert!(te.pool.set_total_deposit_cap(&None));
+    assert_eq!(te.pool.get_total_deposit_cap(), None);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+}
+
+#[test]
+fn test_total_deposit_cap_rejects_zero_and_unauthorized() {
+    let te = setup();
+    let err = te
+        .pool
+        .try_set_total_deposit_cap(&Some(0))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, PoolError::InvalidConfiguration.into());
+    assert_eq!(te.pool.get_total_deposit_cap(), None);
+
+    te.env.set_auths(&[]);
+    assert!(te
+        .pool
+        .try_set_total_deposit_cap(&Some(1_000_000_000))
+        .is_err());
+    assert_eq!(te.pool.get_total_deposit_cap(), None);
+}

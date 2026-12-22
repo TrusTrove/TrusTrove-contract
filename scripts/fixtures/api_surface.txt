@@ -121,6 +121,7 @@ mark_funded(invoice_id: BytesN<32>, pool_address: Address, asset_address: Addres
 mark_shipped(invoice_id: BytesN<32>) -> bool
 pause() -> ()
 record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool
+reject(invoice_id: BytesN<32>) -> bool
 remove_supported_asset(asset: Address) -> ()
 repay(invoice_id: BytesN<32>) -> bool
 repay_early(invoice_id: BytesN<32>) -> bool
@@ -144,7 +145,9 @@ upgrade(new_wasm_hash: BytesN<32>) -> ()
 [pool]
 __constructor(admin: Address, invoice_contract: Address, escrow_contract: Address, funding_asset: Address, registry_contract: Address, treasury: Address, min_initial_deposit: u128, share_name: String, share_symbol: String, share_decimals: u32) -> ()
 allowance(from: Address, spender: Address) -> i128
+allowance_expiration(from: Address, spender: Address) -> Option<u32>
 approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) -> ()
+approve_for_ledgers(from: Address, spender: Address, amount: i128, live_for_ledgers: u32) -> u32
 backfill_cumulative_funded(total_funded: u128) -> ()
 backfill_funded_invoice_buyer(invoice_id: BytesN<32>) -> bool
 balance(id: Address) -> i128
@@ -160,6 +163,7 @@ get_funded_amount(invoice_id: BytesN<32>) -> Option<u128>
 get_funding_asset() -> Address
 get_funding_eligibility(invoice_id: BytesN<32>) -> FundingEligibility
 get_invoice_contract() -> Address
+get_issuer_active_exposure(issuer: Address) -> u128
 get_lifetime_deposited_volume() -> u128
 get_lifetime_funded_volume() -> u128
 get_lifetime_refund_volume() -> u128
@@ -169,6 +173,7 @@ get_lp_deposit_cap() -> u128
 get_lp_position(lp: Address) -> LPPosition
 get_max_fundable_amount() -> u128
 get_max_invoice_exposure_bps() -> u32
+get_max_issuer_exposure_bps() -> u32
 get_max_loss_threshold() -> Option<u32>
 get_max_time_to_maturity() -> u64
 get_min_discount_bps() -> u32
@@ -181,6 +186,7 @@ get_realized_loss_ratio_bps() -> u32
 get_share_price() -> u128
 get_stats() -> PoolStats
 get_suggested_discount_bps() -> u32
+get_total_deposit_cap() -> Option<u128>
 get_treasury() -> Address
 get_treasury_address() -> Address
 get_usdc_asset() -> Address
@@ -196,6 +202,7 @@ receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128
 reconcile_donation() -> u128
 set_lp_deposit_cap(amount: u128) -> ()
 set_max_invoice_exposure(max_bps: u32) -> bool
+set_max_issuer_exposure(max_bps: u32) -> bool
 set_max_loss_threshold(threshold_bps: Option<u32>) -> bool
 set_max_time_to_maturity(max_seconds: u64) -> bool
 set_max_utilization(admin: Address, new_cap_bps: u32) -> bool
@@ -203,6 +210,7 @@ set_min_discount(bps: u32) -> bool
 set_min_fund_principal(min_amount: u128) -> bool
 set_min_retained_liquidity(amount: u128) -> ()
 set_protocol_fee(fee_bps: u32, treasury: Address) -> bool
+set_total_deposit_cap(cap: Option<u128>) -> bool
 symbol() -> String
 total_supply() -> i128
 transfer(from: Address, to: Address, amount: i128) -> ()

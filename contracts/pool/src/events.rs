@@ -279,3 +279,24 @@ pub fn max_invoice_exposure_updated(env: &Env, old_max_bps: u32, new_max_bps: u3
         (old_max_bps, new_max_bps),
     );
 }
+
+/// Emitted by `set_max_issuer_exposure` when the admin changes the maximum
+/// percentage of pool deposits (in basis points) of active funded exposure a
+/// single issuer may carry (issue #1182). Carries both the old and new values;
+/// `0` means disabled. A rejected change emits nothing.
+pub fn max_issuer_exposure_updated(env: &Env, old_max_bps: u32, new_max_bps: u32) {
+    env.events().publish(
+        (Symbol::new(env, "max_issuer_exposure_updated"),),
+        (old_max_bps, new_max_bps),
+    );
+}
+
+/// Emitted by `set_total_deposit_cap` when the admin sets, updates, or clears
+/// the pool-wide cap on total managed deposits (issue #1179). `None` disables
+/// the cap; a rejected change emits nothing.
+pub fn total_deposit_cap_updated(env: &Env, old_cap: Option<u128>, new_cap: Option<u128>) {
+    env.events().publish(
+        (Symbol::new(env, "total_deposit_cap_updated"),),
+        (old_cap, new_cap),
+    );
+}

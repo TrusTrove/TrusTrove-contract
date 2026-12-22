@@ -200,6 +200,24 @@ pub enum DataKey {
     LifetimeRefundVolume,
     MinRetainedLiquidity,
     LpDepositCap,
+    /// Admin-configured maximum percentage of `TotalDeposits` (in basis points,
+    /// where `10_000` = 100%) of active funded exposure allowed for any single
+    /// issuer (issue #1182). `0` (the default when never set) means disabled.
+    /// Appended after `LpDepositCap` to keep existing discriminants stable.
+    MaxIssuerExposureBps,
+    /// Active funded principal currently outstanding for a given issuer, in
+    /// funding-asset base units (issue #1182). Incremented on `fund_invoice`
+    /// and decremented on repayment or default. Stored in persistent storage.
+    IssuerActiveExposure(Address),
+    /// Canonical issuer snapshotted at funding time alongside
+    /// `FundedInvoiceBuyer` so repayment and default release that issuer's
+    /// active exposure without re-entering the invoice contract (issue #1182).
+    FundedInvoiceIssuer(BytesN<32>),
+    /// Optional admin-configured cap on total pool managed deposits
+    /// (`TotalDeposits`), in funding-asset base units (issue #1179). `None`
+    /// (the default when never set) means unlimited. Appended after
+    /// `FundedInvoiceIssuer` to keep existing discriminants stable.
+    TotalDepositCap,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -313,6 +331,9 @@ pub enum FundingRejectionReason {
     Overflow,
     UnderMinimumFunding,
     InvoiceExposureLimitExceeded,
+    /// Funding this invoice would push the issuer's active funded exposure
+    /// above the admin-configured per-issuer concentration limit (issue #1182).
+    IssuerConcentrationLimitExceeded,
 }
 
 /// Read-only snapshot of an invoice's current funding eligibility.
