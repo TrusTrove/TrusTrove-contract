@@ -484,6 +484,14 @@
                         },
                         {
                           "key": {
+                            "symbol": "ledger_sequence"
+                          },
+                          "val": {
+                            "u32": 0
+                          }
+                        },
+                        {
+                          "key": {
                             "symbol": "sequence"
                           },
                           "val": {

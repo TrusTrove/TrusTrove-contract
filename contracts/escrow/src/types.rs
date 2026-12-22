@@ -81,6 +81,8 @@ pub struct EscrowEvent {
     pub action: EscrowAction,
     /// Amount of USDC (in stroops) involved in this action.
     pub amount: u128,
+    /// Ledger containing the action, or None for entries written before #1295.
+    pub ledger_sequence: Option<u32>,
     /// Unix timestamp (seconds) when this event was recorded.
     pub timestamp: u64,
     /// The caller address that triggered this event (for DefaultHandled events).
@@ -100,6 +102,18 @@ pub(crate) struct LegacyEscrowEvent {
     pub amount: u128,
     pub timestamp: u64,
     pub caller: Option<soroban_sdk::Address>,
+}
+
+/// History with release counters, before ledger numbers were recorded.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub(crate) struct SequencedEscrowEvent {
+    pub invoice_id: BytesN<32>,
+    pub action: EscrowAction,
+    pub amount: u128,
+    pub timestamp: u64,
+    pub caller: Option<soroban_sdk::Address>,
+    pub sequence: u64,
 }
 
 /// Storage keys used by the escrow contract.

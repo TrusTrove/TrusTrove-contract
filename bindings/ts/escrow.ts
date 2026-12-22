@@ -51,6 +51,7 @@ export interface EscrowEvent {
   amount: u128;
   caller: Option<Address>;
   invoice_id: BytesN<32>;
+  ledger_sequence: Option<u32>;
   sequence: u64;
   timestamp: u64;
 }

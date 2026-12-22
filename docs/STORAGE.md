@@ -517,6 +517,8 @@ EscrowEvent {
     action:     EscrowAction,   // Locked | ReleasedToIssuer | ReleasedToPool | DefaultHandled | TimeoutReleased
     amount:     u128,
     timestamp:  u64,
+    ledger_sequence: Option<u32>, // Unknown for older entries
+    sequence:   u64, // Release counter for this lock, zero before counters existed
     caller:     Option<Address>, // Set for `DefaultHandled` events
 }
 ```
