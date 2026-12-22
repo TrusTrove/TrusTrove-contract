@@ -358,7 +358,7 @@ jobs:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install cargo-audit
         uses: taiki-e/install-action@v2
@@ -374,7 +374,7 @@ jobs:
     # Cheap (no toolchain), so it also runs on the nightly schedule.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Validate README deployed-addresses table
         run: bash scripts/maintainer/check-readme-addresses.sh
