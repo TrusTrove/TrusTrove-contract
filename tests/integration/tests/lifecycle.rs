@@ -1473,7 +1473,10 @@ fn test_xlm_funding_and_repayment_leave_usdc_untouched() {
     );
     assert_eq!(token.balance(&xlm.buyer), buyer_before - face_value as i128);
     assert_eq!(token.balance(&xlm.escrow_id), 0);
-    assert_eq!(token.balance(&xlm.pool_id), (deposit + yield_amount) as i128);
+    assert_eq!(
+        token.balance(&xlm.pool_id),
+        (deposit + yield_amount) as i128
+    );
     assert_eq!(xlm.pool.get_stats().total_funded, 0);
     assert_eq!(xlm.pool.get_stats().total_yield_distributed, yield_amount);
     assert_eq!(xlm.pool.withdraw(&xlm.lp, &shares), deposit + yield_amount);
