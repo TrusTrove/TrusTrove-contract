@@ -1289,27 +1289,16 @@ impl InvoiceContract {
         increment_status_count(env, InvoiceStatus::Created);
         Self::extend_instance_ttl(env);
 
-        match &po_hash {
-            // The original event shape is kept for invoices created without a
-            // purchase-order hash, so existing indexers decode it unchanged.
-            None => events::invoice_created(
-                env,
-                &invoice_id,
-                &invoice.issuer,
-                &invoice.buyer,
-                face_value,
-                &funding_asset,
-            ),
-            Some(_) => events::invoice_created_with_po_hash(
-                env,
-                &invoice_id,
-                &invoice.issuer,
-                &invoice.buyer,
-                face_value,
-                &funding_asset,
-                &po_hash,
-            ),
-        }
+        // The creation event keeps its original shape so indexers decode it
+        // unchanged; a purchase-order hash is read via `get_purchase_order_hash`.
+        events::invoice_created(
+            env,
+            &invoice_id,
+            &invoice.issuer,
+            &invoice.buyer,
+            face_value,
+            &funding_asset,
+        );
         invoice_id
     }
 
