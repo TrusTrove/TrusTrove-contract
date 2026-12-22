@@ -26,6 +26,27 @@ pub fn invoice_created(
     );
 }
 
+pub fn invoice_created_with_po_hash(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    issuer: &Address,
+    buyer: &Address,
+    face_value: u128,
+    funding_asset: &Address,
+    purchase_order_hash: &Option<BytesN<32>>,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_created"),
+            invoice_id.clone(),
+            issuer.clone(),
+            buyer.clone(),
+            funding_asset.clone(),
+        ),
+        (face_value, purchase_order_hash.clone()),
+    );
+}
+
 pub fn invoice_listed(env: &Env, invoice_id: &BytesN<32>, discount_bps: u32) {
     env.events().publish(
         (Symbol::new(env, "invoice_listed"), invoice_id.clone()),

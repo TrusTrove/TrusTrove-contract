@@ -286,6 +286,9 @@ impl PoolContract {
         env.storage()
             .instance()
             .set(&DataKey::MaxLossThresholdBps, &Option::<u32>::None);
+        env.storage()
+            .instance()
+            .set(&DataKey::DepositLockPeriod, &0u64);
         Self::extend_instance_ttl(&env);
 
         events::pool_initialized(
@@ -316,6 +319,30 @@ impl PoolContract {
     /// ```ignore
     /// let asset = client.get_funding_asset();
     /// ```
+    /// Sets the admin-configurable per-LP deposit lock period in seconds (issue #1283).
+    /// Defaults to 0 (no lock).
+    ///
+    /// # Auth
+    /// Requires authorization from `admin`.
+    pub fn set_deposit_lock_period(env: Env, lock_period_secs: u64) {
+        require_not_paused(&env);
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::DepositLockPeriod, &lock_period_secs);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the admin-configured deposit lock period in seconds (issue #1283).
+    pub fn get_deposit_lock_period(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::DepositLockPeriod)
+            .unwrap_or(0)
+    }
+
     pub fn get_funding_asset(env: Env) -> Address {
         Self::funding_asset(&env)
     }
@@ -738,6 +765,24 @@ impl PoolContract {
             .persistent()
             .extend_ttl(&lp_init_key, TTL_THRESHOLD, TTL_EXTEND_TO);
 
+        let lock_period: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::DepositLockPeriod)
+            .unwrap_or(0);
+        let unlock_time = env.ledger().timestamp() + lock_period;
+        let unlock_key = DataKey::LPUnlockTime(lp.clone());
+        let existing_unlock: u64 = env.storage().persistent().get(&unlock_key).unwrap_or(0);
+        let final_unlock = if unlock_time > existing_unlock {
+            unlock_time
+        } else {
+            existing_unlock
+        };
+        env.storage().persistent().set(&unlock_key, &final_unlock);
+        env.storage()
+            .persistent()
+            .extend_ttl(&unlock_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
         // Emit the checkpoint before the long-standing `lp_deposited` event so
         // existing consumers that read the last pool event keep seeing the
         // same event they did before #1292.
@@ -884,6 +929,29 @@ impl PoolContract {
             yield_amount,
         }
     }
+    /// Withdraws shares from the pool and transfers funding assets to the LP,
+    /// reverting if the proceeds are below the caller-supplied minimum.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `lp` - The liquidity provider address.
+    /// * `shares` - The number of shares to withdraw.
+    /// * `min_amount` - The minimum amount of funding asset expected.
+    ///
+    /// # Auth
+    /// Requires self-authorization from `lp` (via `lp.require_auth()`).
+    ///
+    /// # Panics
+    /// * `MinimumProceedsNotMet` if the computed proceeds are below `min_amount`.
+    /// * Plus all panics from `withdraw`.
+    pub fn withdraw_with_min_amount(env: Env, lp: Address, shares: u128, min_amount: u128) -> u128 {
+        let usdc_to_return = Self::preview_withdraw(env.clone(), shares);
+        if usdc_to_return < min_amount {
+            panic_with_error!(&env, PoolError::MinimumProceedsNotMet);
+        }
+        Self::withdraw(env, lp, shares)
+    }
+
     /// Withdraws shares from the pool and transfers USDC to the LP.
     ///
     /// # Arguments
@@ -961,6 +1029,12 @@ impl PoolContract {
             panic_with_error!(&env, PoolError::InsufficientShares);
         }
 
+        let unlock_key = DataKey::LPUnlockTime(lp.clone());
+        let unlock_time: u64 = env.storage().persistent().get(&unlock_key).unwrap_or(0);
+        if env.ledger().timestamp() < unlock_time {
+            panic_with_error!(&env, PoolError::DepositLocked);
+        }
+
         let totals = Self::totals(&env);
         let total_deposits = totals.deposits;
         let utilization_before =
@@ -991,9 +1065,11 @@ impl PoolContract {
         if remaining_shares == 0 {
             // Full withdrawal: reset LP-scoped storage to prevent stale state
             // on re-deposit. LPInitialDeposit is zeroed below via the
-            // principal_portion calculation; LPDepositCount must be removed too.
+            // principal_portion calculation; LPDepositCount and LPUnlockTime must be removed too.
             let dep_count_key = DataKey::LPDepositCount(lp.clone());
             env.storage().persistent().remove(&dep_count_key);
+            let unlock_key = DataKey::LPUnlockTime(lp.clone());
+            env.storage().persistent().remove(&unlock_key);
         }
 
         let init_dep_key = DataKey::LPInitialDeposit(lp.clone());
