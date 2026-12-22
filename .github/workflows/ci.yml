@@ -288,6 +288,7 @@ jobs:
         run: |
           cargo tarpaulin --workspace \
             --engine llvm \
+            --fail-under 96.94 \
             --out lcov --out html --out xml \
             --output-dir coverage \
             --timeout 300

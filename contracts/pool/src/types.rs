@@ -311,6 +311,8 @@ pub enum FundingRejectionReason {
     /// threshold (issue #1289).
     MaxLossExceeded,
     Overflow,
+    UnderMinimumFunding,
+    InvoiceExposureLimitExceeded,
 }
 
 /// Read-only snapshot of an invoice's current funding eligibility.

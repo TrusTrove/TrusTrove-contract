@@ -54,6 +54,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Pool eligibility now reports minimum principal and invoice exposure
+  violations. Funding capacity respects both limits (#1441).
+- Funding rejects listings at their deadline and attestations after their
+  last valid second, even before a listing is explicitly expired (#1442).
+- Both batch registration paths check initialization and use the shared
+  registry batch limit (#1443).
+
 - `invoice`: cap repayment yield at the full discount at maturity, including
   late settlement through `repay` or `repay_partial`, without multiplying by
   elapsed time after maturity (#948)

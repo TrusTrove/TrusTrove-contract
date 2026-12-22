@@ -55,6 +55,7 @@ export enum InvoiceError {
   InvalidPartyRole = 36,
   RiskScoreTooHigh = 37,
   DueDateExtensionExceeded = 38,
+  ListingExpired = 39,
 }
 
 export type DefaultEligibilityReason =

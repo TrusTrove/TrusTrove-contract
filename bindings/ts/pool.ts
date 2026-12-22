@@ -59,11 +59,13 @@ export type FundingRejectionReason =
   | { tag: "DiscountBelowMinimum"; values?: void }
   | { tag: "InsufficientLiquidity"; values?: void }
   | { tag: "InvalidAmount"; values?: void }
+  | { tag: "InvoiceExposureLimitExceeded"; values?: void }
   | { tag: "InvoiceNotListed"; values?: void }
   | { tag: "IssuerNotVerified"; values?: void }
   | { tag: "MaturityTooLong"; values?: void }
   | { tag: "MaxLossExceeded"; values?: void }
   | { tag: "Overflow"; values?: void }
+  | { tag: "UnderMinimumFunding"; values?: void }
   | { tag: "UtilizationCapExceeded"; values?: void };
 
 export interface AssetBalanceReconciliation {

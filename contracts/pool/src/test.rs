@@ -147,6 +147,10 @@ pub struct AgentKey(Symbol);
 /// agent-registry wired up in `setup()`, unlocking it for
 /// `list_for_financing`.
 fn attest_invoice(te: &TestEnv, invoice_id: &BytesN<32>) {
+    attest_invoice_until(te, invoice_id, u64::MAX);
+}
+
+fn attest_invoice_until(te: &TestEnv, invoice_id: &BytesN<32>, valid_until: u64) {
     let payload = trusttrove_invoice::AttestationPayload {
         domain_separator: BytesN::from_array(
             &te.env,
@@ -159,7 +163,7 @@ fn attest_invoice(te: &TestEnv, invoice_id: &BytesN<32>) {
         evidence_hash: BytesN::from_array(&te.env, &[9u8; 32]),
         agent_id: test_agent_id(&te.env),
         nonce: 1,
-        valid_until: u64::MAX,
+        valid_until,
     };
     let payload_bytes = payload.to_xdr(&te.env);
     let digest = te.env.crypto().keccak256(&payload_bytes).to_array();
@@ -2110,6 +2114,49 @@ fn test_max_fundable_amount_handles_empty_pool_and_exact_utilization_boundary() 
     assert_eq!(max_fundable, 85_009_999_999);
     assert_eq!((max_fundable * 10_000 / 100_000_000_000) as u32, 8500);
     assert_eq!(((max_fundable + 1) * 10_000 / 100_000_000_000) as u32, 8501);
+}
+
+#[test]
+fn principal_limits_match_funding_at_and_around_the_boundaries() {
+    // 100 billion deposited at a 25% exposure limit gives a 25 billion cap.
+    let cap = 25_000_000_000u128;
+    for (amount, reason, error) in [
+        (
+            cap - 1,
+            FundingRejectionReason::UnderMinimumFunding,
+            PoolError::UnderMinimumFunding,
+        ),
+        (
+            cap + 1,
+            FundingRejectionReason::InvoiceExposureLimitExceeded,
+            PoolError::InvoiceExposureLimitExceeded,
+        ),
+    ] {
+        let te = setup();
+        te.pool.deposit(&te.lp, &100_000_000_000);
+        te.pool.set_max_invoice_exposure(&2_500);
+        te.pool.set_min_fund_principal(&cap);
+        let id =
+            create_and_list_with_params_and_term(&te, &te.usdc_id, amount * 2, 5_000, 30 * ONE_DAY);
+        let view = te.pool.get_funding_eligibility(&id);
+        assert_eq!(view.max_fundable_amount, cap);
+        assert!(!view.is_eligible);
+        assert_eq!(view.rejection_reasons, soroban_sdk::vec![&te.env, reason]);
+        assert_eq!(te.pool.try_fund_invoice(&id), Err(Ok(error.into())));
+    }
+
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_max_invoice_exposure(&2_500);
+    let id = create_and_list_with_params_and_term(&te, &te.usdc_id, cap * 2, 5_000, 30 * ONE_DAY);
+    te.pool.set_min_fund_principal(&(cap + 1));
+    assert_eq!(te.pool.get_funding_eligibility(&id).max_fundable_amount, 0);
+    te.pool.set_min_fund_principal(&cap);
+    let view = te.pool.get_funding_eligibility(&id);
+    assert_eq!(view.max_fundable_amount, cap);
+    assert_eq!(te.pool.get_max_fundable_amount(), cap);
+    assert!(view.is_eligible);
+    assert!(te.pool.fund_invoice(&id));
 }
 
 #[test]
@@ -8486,6 +8533,57 @@ fn test_transfer_same_address_no_op_via_generic_client() {
 // for the expire_listing call only to exercise the cross-contract flow.
 
 #[test]
+fn funding_enforces_live_deadlines_without_an_expire_call() {
+    use trusttrove_invoice::InvoiceFundingRejectionReason::{AttestationExpired, ListingExpired};
+
+    for (window, validity, elapsed, rejection) in [
+        (100, 200, 100, Some(ListingExpired)),
+        (100, 200, 101, Some(ListingExpired)),
+        (200, 100, 101, Some(AttestationExpired)),
+        (200, 100, 100, None),
+    ] {
+        let te = setup();
+        te.pool.deposit(&te.lp, &100_000_000_000);
+        te.invoice.set_expiry_window(&window);
+        let now = te.env.ledger().timestamp();
+        let id = te.invoice.create(
+            &te.issuer,
+            &te.buyer,
+            &10_000_000_000,
+            &(now + ONE_DAY),
+            &te.usdc_id,
+            &None,
+        );
+        attest_invoice_until(&te, &id, now + validity);
+        te.invoice.list_for_financing(&id, &200);
+        te.env.ledger().set_timestamp(now + elapsed);
+        let view = te.invoice.get_funding_eligibility(&id);
+        assert_eq!(view.is_eligible, rejection.is_none());
+        let Some(reason) = rejection else {
+            assert!(te.pool.fund_invoice(&id));
+            continue;
+        };
+        assert_eq!(view.rejection_reasons, soroban_sdk::vec![&te.env, reason]);
+        let escrow = RealEscrowClient::new(&te.env, &te.escrow_id);
+        let token = MockTokenClient::new(&te.env, &te.usdc_id);
+        let balance = token.balance(&te.escrow_id);
+        let pool_balance = token.balance(&te.pool_id);
+        let before = te.pool.get_stats();
+        assert!(te.pool.try_fund_invoice(&id).is_err());
+        assert_eq!(te.invoice.get_status(&id), 1);
+        assert_eq!(te.pool.get_funded_amount(&id), None);
+        let after = te.pool.get_stats();
+        assert_eq!(after.total_funded, before.total_funded);
+        assert_eq!(after.active_invoice_count, before.active_invoice_count);
+        assert_eq!(after.available_liquidity, before.available_liquidity);
+        assert_eq!(token.balance(&te.pool_id), pool_balance);
+        assert_eq!(token.balance(&te.escrow_id), balance);
+        assert_eq!(escrow.get_locked(&id), 0);
+        assert!(escrow.get_history(&id).is_empty());
+    }
+}
+
+#[test]
 fn test_expire_listing_then_fund_invoice_fails_invoice_not_listed() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
@@ -8554,7 +8652,7 @@ fn test_expire_listing_then_fund_invoice_fails_invoice_not_listed() {
 }
 
 // Boundary case: at deadline - 1 second, funding succeeds and expiry is rejected.
-// This documents that funding wins at the exact deadline second (current_time < deadline).
+// The deadline itself is already expired.
 #[test]
 fn test_fund_invoice_succeeds_at_deadline_minus_one_expiry_rejected() {
     let te = setup();
