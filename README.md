@@ -481,7 +481,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_profile_version` | `get_profile_version(address: Address) -> u64` |
 | Registry | `get_admin` | `get_admin() -> Address` |
 | Invoice | `__constructor` | `__constructor(admin: Address, registry_contract: Address) -> ()` |
-| Invoice | `get_admin` | `get_admin() -> Option<Address>` (retained for ABI and existing binding/deployment compatibility; `Some(admin)` after construction, `None` if absent, unlike the other contracts which return `Address` or abort with `NotInitialized`) |
+| Invoice | `get_admin` | `get_admin() -> Option<Address>` |
 | Invoice | `upgrade` | `upgrade(new_wasm_hash: BytesN<32>) -> ()` |
 | Invoice | `get_registry_contract` | `get_registry_contract() -> Option<Address>` |
 | Invoice | `set_pool_contract` | `set_pool_contract(pool_contract: Address) -> ()` |
@@ -624,8 +624,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Pool | `pause` | `pause() -> ()` |
 | Pool | `unpause` | `unpause() -> ()` |
-| Pool | `get_fee_bps` | `get_fee_bps() -> u32` (compatibility alias for the live `get_protocol_fee_bps`) |
-| Pool | `get_treasury_address` | `get_treasury_address() -> Address` (deprecated compatibility alias; use `get_treasury`) |
+| Pool | `get_fee_bps` | `get_fee_bps() -> u32` |
+| Pool | `get_treasury_address` | `get_treasury_address() -> Address` |
 | Pool | `get_invoice_contract` | `get_invoice_contract() -> Address` |
 | Pool | `get_escrow_contract` | `get_escrow_contract() -> Address` |
 | Pool | `deposit` | `deposit(lp: Address, usdc_amount: u128) -> u128` |
@@ -694,6 +694,12 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
+
+**API compatibility notes for the table above:**
+
+- Invoice `get_admin() -> Option<Address>` retains its existing ABI for current client bindings and deployment verification. It returns `Some(admin)` after construction and `None` if absent; registry, escrow and pool return `Address` or abort with `NotInitialized`.
+- Pool `get_fee_bps()` is a compatibility alias for the live `get_protocol_fee_bps()` value used in settlement.
+- Pool `get_treasury_address()` is a deprecated compatibility alias for `get_treasury()`, which new integrations should use.
 
 ---
 
