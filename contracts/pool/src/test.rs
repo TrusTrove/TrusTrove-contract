@@ -9813,8 +9813,9 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
 ///
 /// Re-pinned by #1283: the pool now carries the per-LP deposit-lock keys, and
-/// the coverage build of this flow measures cpu = 2,008,032, so the CPU ceiling
-/// moves from 1,990,000 to 2,050,000 (about 2% headroom over that run).
+/// the coverage build of this flow measures cpu = 2,008,032 / mem = 451,828, so
+/// the ceilings move from 1,990,000 / 450,000 to 2,050,000 / 470,000 (about 2-4%
+/// headroom over that run).
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9832,7 +9833,7 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
         "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 450_000,
+        mem < 470_000,
         "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
     );
 }

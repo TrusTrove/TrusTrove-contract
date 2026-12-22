@@ -53,6 +53,7 @@ cancel(invoice_id: BytesN<32>) -> bool
 confirm_delivery(invoice_id: BytesN<32>, confirmer: Address) -> bool
 create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>
 create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>
+create_with_po_hash(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>, po_hash: BytesN<32>) -> BytesN<32>
 expire_listing(invoice_id: BytesN<32>, caller: Address) -> bool
 extend_due_date(invoice_id: BytesN<32>, new_due_date: u64) -> bool
 get(invoice_id: BytesN<32>) -> Invoice
@@ -101,6 +102,7 @@ get_max_invoice_lifetime() -> u64
 get_max_listing_risk_score() -> u32
 get_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>
 get_pool_contract() -> Option<Address>
+get_purchase_order_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>
 get_registry_contract() -> Option<Address>
 get_remaining_balance(invoice_id: BytesN<32>) -> u128
 get_repaid_amount(invoice_id: BytesN<32>) -> u128
@@ -154,6 +156,7 @@ deposit(lp: Address, usdc_amount: u128) -> u128
 fund_invoice(invoice_id: BytesN<32>) -> bool
 get_admin() -> Address
 get_asset_balance_reconciliation() -> AssetBalanceReconciliation
+get_deposit_lock_period() -> u64
 get_escrow_contract() -> Address
 get_fee_bps() -> u32
 get_funded_amount(invoice_id: BytesN<32>) -> Option<u128>
@@ -194,6 +197,7 @@ preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview
 receive_repayment(invoice_id: BytesN<32>, amount: u128) -> bool
 receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128, buyer: Address) -> bool
 reconcile_donation() -> u128
+set_deposit_lock_period(lock_period_secs: u64) -> ()
 set_lp_deposit_cap(amount: u128) -> ()
 set_max_invoice_exposure(max_bps: u32) -> bool
 set_max_loss_threshold(threshold_bps: Option<u32>) -> bool
@@ -212,11 +216,13 @@ transfer_shares(from: Address, to: Address, amount: i128) -> ()
 unpause() -> ()
 upgrade(new_wasm_hash: BytesN<32>) -> ()
 withdraw(lp: Address, shares: u128) -> u128
+withdraw_with_min_amount(lp: Address, shares: u128, min_amount: u128) -> u128
 
 [registry]
 __constructor(admin: Address) -> ()
 accept_admin() -> ()
 batch_get_metadata_key(addresses: Vec<Address>, metadata_key: String) -> Vec<(Address, Option<String>)>
+batch_get_profile_roles(addresses: Vec<Address>) -> Vec<(Address, Option<Role>)>
 batch_register_buyers(entries: Vec<(Address, Map<String, String>)>) -> Vec<Address>
 batch_register_issuers(entries: Vec<(Address, Map<String, String>)>) -> Vec<Address>
 batch_revoke(addresses: Vec<Address>) -> Vec<Address>
