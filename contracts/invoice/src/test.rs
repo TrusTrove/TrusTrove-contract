@@ -10245,6 +10245,8 @@ fn test_read_views_require_no_authorization() {
 #[test]
 fn test_get_lifecycle_timestamps_reports_each_transition() {
     let f = status_fixture();
+    // Funding follows listing by 1,000 seconds in this timeline.
+    f.client.set_expiry_window(&1_001);
     f.env.ledger().set_timestamp(1_000);
     let id = f.client.create(
         &f.issuer,
@@ -10313,6 +10315,8 @@ fn test_get_lifecycle_timestamps_reports_each_transition() {
 #[test]
 fn test_get_lifecycle_timestamps_orders_confirmations_by_time_not_role() {
     let f = status_fixture();
+    // Funding follows listing by 1,000 seconds in this timeline.
+    f.client.set_expiry_window(&1_001);
     f.env.ledger().set_timestamp(1_000);
     let id = f.client.create(
         &f.issuer,
@@ -10721,6 +10725,12 @@ fn test_invoice_funding_eligibility_reports_checks_and_expiry() {
             crate::InvoiceFundingRejectionReason::UnsupportedAsset,
         ]
     );
+    let pool = Address::generate(&env);
+    client.set_pool_contract(&pool);
+    assert_eq!(
+        client.try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT),
+        Err(Ok(InvoiceError::ListingExpired.into()))
+    );
 }
 
 #[test]
@@ -10755,6 +10765,12 @@ fn test_invoice_funding_eligibility_uses_attestation_expiry_boundary() {
             &env,
             crate::InvoiceFundingRejectionReason::AttestationExpired,
         ]
+    );
+    let pool = Address::generate(&env);
+    client.set_pool_contract(&pool);
+    assert_eq!(
+        client.try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT),
+        Err(Ok(InvoiceError::AttestationExpired.into()))
     );
 }
 
