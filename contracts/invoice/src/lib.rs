@@ -1640,6 +1640,61 @@ impl InvoiceContract {
         true
     }
 
+    /// Rejects an invoice while it is still in `Created` status (issue #1273).
+    ///
+    /// Only the invoice's recorded `buyer` may reject it. Rejection moves the
+    /// invoice into the terminal [`InvoiceStatus::Rejected`] state, updates the
+    /// status index and revision counter (emitting `invoice_status_changed`),
+    /// and emits `invoice_rejected`. Once rejected, the issuer cannot list,
+    /// cancel, or reuse the invoice record.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to reject.
+    ///
+    /// # Auth
+    /// Requires authorization from the invoice's recorded `buyer`.
+    ///
+    /// # Panics
+    /// * `ContractPaused` if the contract is paused.
+    /// * `InvoiceError::NotFound` if `invoice_id` does not exist.
+    /// * `InvoiceError::InvalidStatusTransition` if the invoice is not in
+    ///   `Created` status (including already-rejected, cancelled, or listed
+    ///   invoices).
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the invoice is rejected.
+    ///
+    /// # Example
+    /// ```ignore
+    /// client.reject(&invoice_id);
+    /// ```
+    pub fn reject(env: Env, invoice_id: BytesN<32>) -> bool {
+        require_not_paused(&env);
+        let inv_key = DataKey::Invoice(invoice_id.clone());
+        let mut invoice: Invoice = env
+            .storage()
+            .persistent()
+            .get(&inv_key)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+        invoice.buyer.require_auth();
+        if invoice.status != InvoiceStatus::Created {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+
+        invoice.status = InvoiceStatus::Rejected;
+        Self::save_invoice(&env, inv_key, &invoice);
+        Self::extend_instance_ttl(&env);
+        move_status_index(
+            &env,
+            &invoice_id,
+            InvoiceStatus::Created,
+            InvoiceStatus::Rejected,
+        );
+        events::invoice_rejected(&env, &invoice_id, &invoice.buyer);
+        true
+    }
+
     /// Submits a signed risk attestation from a registered Underwrite agent
     /// against an invoice, unlocking it for `list_for_financing`.
     ///
@@ -3435,6 +3490,7 @@ impl InvoiceContract {
             | InvoiceStatus::Listed
             | InvoiceStatus::Expired
             | InvoiceStatus::Cancelled
+            | InvoiceStatus::Rejected
             | InvoiceStatus::Repaid => 0,
         }
     }
@@ -4590,6 +4646,7 @@ impl InvoiceContract {
             InvoiceStatus::Defaulted,
             InvoiceStatus::Expired,
             InvoiceStatus::Cancelled,
+            InvoiceStatus::Rejected,
         ];
         for status in statuses {
             let key = String::from_str(&env, status.as_str());

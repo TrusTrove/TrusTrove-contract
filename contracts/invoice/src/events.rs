@@ -74,6 +74,21 @@ pub fn invoice_cancelled(env: &Env, invoice_id: &BytesN<32>) {
     );
 }
 
+/// Emitted when the buyer rejects a `Created` invoice before it is listed for
+/// financing (issue #1273).
+///
+/// Topics are `(invoice_rejected, invoice_id, buyer)` and the payload is `()`.
+pub fn invoice_rejected(env: &Env, invoice_id: &BytesN<32>, buyer: &Address) {
+    env.events().publish(
+        (
+            Symbol::new(env, "invoice_rejected"),
+            invoice_id.clone(),
+            buyer.clone(),
+        ),
+        (),
+    );
+}
+
 pub fn upgraded(env: &Env, wasm_hash: &BytesN<32>) {
     env.events()
         .publish((Symbol::new(env, "upgraded"), wasm_hash.clone()), ());

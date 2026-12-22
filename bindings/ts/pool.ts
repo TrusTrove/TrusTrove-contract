@@ -49,6 +49,8 @@ export enum PoolError {
   UnderMinimumFunding = 32,
   MaxLossExceeded = 33,
   NoDonationToReconcile = 34,
+  IssuerConcentrationLimitExceeded = 35,
+  DepositCapExceeded = 36,
 }
 
 export type FundingRejectionReason =
@@ -61,6 +63,7 @@ export type FundingRejectionReason =
   | { tag: "InvalidAmount"; values?: void }
   | { tag: "InvoiceExposureLimitExceeded"; values?: void }
   | { tag: "InvoiceNotListed"; values?: void }
+  | { tag: "IssuerConcentrationLimitExceeded"; values?: void }
   | { tag: "IssuerNotVerified"; values?: void }
   | { tag: "MaturityTooLong"; values?: void }
   | { tag: "MaxLossExceeded"; values?: void }
@@ -129,7 +132,9 @@ export interface WithdrawalPreview {
 export interface PoolClient {
   __constructor(args: { admin: Address; invoice_contract: Address; escrow_contract: Address; funding_asset: Address; registry_contract: Address; treasury: Address; min_initial_deposit: u128; share_name: string; share_symbol: string; share_decimals: u32 }): Promise<void>;
   allowance(args: { from: Address; spender: Address }): Promise<i128>;
+  allowance_expiration(args: { from: Address; spender: Address }): Promise<Option<u32>>;
   approve(args: { from: Address; spender: Address; amount: i128; expiration_ledger: u32 }): Promise<void>;
+  approve_for_ledgers(args: { from: Address; spender: Address; amount: i128; live_for_ledgers: u32 }): Promise<u32>;
   backfill_cumulative_funded(args: { total_funded: u128 }): Promise<void>;
   backfill_funded_invoice_buyer(args: { invoice_id: BytesN<32> }): Promise<boolean>;
   balance(args: { id: Address }): Promise<i128>;
@@ -145,6 +150,7 @@ export interface PoolClient {
   get_funding_asset(): Promise<Address>;
   get_funding_eligibility(args: { invoice_id: BytesN<32> }): Promise<FundingEligibility>;
   get_invoice_contract(): Promise<Address>;
+  get_issuer_active_exposure(args: { issuer: Address }): Promise<u128>;
   get_lifetime_deposited_volume(): Promise<u128>;
   get_lifetime_funded_volume(): Promise<u128>;
   get_lifetime_refund_volume(): Promise<u128>;
@@ -154,6 +160,7 @@ export interface PoolClient {
   get_lp_position(args: { lp: Address }): Promise<LPPosition>;
   get_max_fundable_amount(): Promise<u128>;
   get_max_invoice_exposure_bps(): Promise<u32>;
+  get_max_issuer_exposure_bps(): Promise<u32>;
   get_max_loss_threshold(): Promise<Option<u32>>;
   get_max_time_to_maturity(): Promise<u64>;
   get_min_discount_bps(): Promise<u32>;
@@ -166,6 +173,7 @@ export interface PoolClient {
   get_share_price(): Promise<u128>;
   get_stats(): Promise<PoolStats>;
   get_suggested_discount_bps(): Promise<u32>;
+  get_total_deposit_cap(): Promise<Option<u128>>;
   get_treasury(): Promise<Address>;
   get_treasury_address(): Promise<Address>;
   get_usdc_asset(): Promise<Address>;
@@ -181,6 +189,7 @@ export interface PoolClient {
   reconcile_donation(): Promise<u128>;
   set_lp_deposit_cap(args: { amount: u128 }): Promise<void>;
   set_max_invoice_exposure(args: { max_bps: u32 }): Promise<boolean>;
+  set_max_issuer_exposure(args: { max_bps: u32 }): Promise<boolean>;
   set_max_loss_threshold(args: { threshold_bps: Option<u32> }): Promise<boolean>;
   set_max_time_to_maturity(args: { max_seconds: u64 }): Promise<boolean>;
   set_max_utilization(args: { admin: Address; new_cap_bps: u32 }): Promise<boolean>;
@@ -188,6 +197,7 @@ export interface PoolClient {
   set_min_fund_principal(args: { min_amount: u128 }): Promise<boolean>;
   set_min_retained_liquidity(args: { amount: u128 }): Promise<void>;
   set_protocol_fee(args: { fee_bps: u32; treasury: Address }): Promise<boolean>;
+  set_total_deposit_cap(args: { cap: Option<u128> }): Promise<boolean>;
   symbol(): Promise<string>;
   total_supply(): Promise<i128>;
   transfer(args: { from: Address; to: Address; amount: i128 }): Promise<void>;
@@ -199,4 +209,4 @@ export interface PoolClient {
   withdraw(args: { lp: Address; shares: u128 }): Promise<u128>;
 }
 
-export const POOL_METHODS = ["__constructor", "allowance", "approve", "backfill_cumulative_funded", "backfill_funded_invoice_buyer", "balance", "batch_fund_invoice", "decimals", "deposit", "fund_invoice", "get_admin", "get_asset_balance_reconciliation", "get_escrow_contract", "get_fee_bps", "get_funded_amount", "get_funding_asset", "get_funding_eligibility", "get_invoice_contract", "get_lifetime_deposited_volume", "get_lifetime_funded_volume", "get_lifetime_refund_volume", "get_lifetime_repaid_volume", "get_lifetime_withdrawn_volume", "get_lp_deposit_cap", "get_lp_position", "get_max_fundable_amount", "get_max_invoice_exposure_bps", "get_max_loss_threshold", "get_max_time_to_maturity", "get_min_discount_bps", "get_min_fund_principal", "get_min_retained_liquidity", "get_pool_config", "get_pool_state_hash", "get_protocol_fee_bps", "get_realized_loss_ratio_bps", "get_share_price", "get_stats", "get_suggested_discount_bps", "get_treasury", "get_treasury_address", "get_usdc_asset", "get_utilization_rate", "handle_default", "name", "pause", "preview_deposit", "preview_withdraw", "preview_withdraw_breakdown", "receive_repayment", "receive_repayment_with_refund", "reconcile_donation", "set_lp_deposit_cap", "set_max_invoice_exposure", "set_max_loss_threshold", "set_max_time_to_maturity", "set_max_utilization", "set_min_discount", "set_min_fund_principal", "set_min_retained_liquidity", "set_protocol_fee", "symbol", "total_supply", "transfer", "transfer_from", "transfer_ownership", "transfer_shares", "unpause", "upgrade", "withdraw"] as const;
+export const POOL_METHODS = ["__constructor", "allowance", "allowance_expiration", "approve", "approve_for_ledgers", "backfill_cumulative_funded", "backfill_funded_invoice_buyer", "balance", "batch_fund_invoice", "decimals", "deposit", "fund_invoice", "get_admin", "get_asset_balance_reconciliation", "get_escrow_contract", "get_fee_bps", "get_funded_amount", "get_funding_asset", "get_funding_eligibility", "get_invoice_contract", "get_issuer_active_exposure", "get_lifetime_deposited_volume", "get_lifetime_funded_volume", "get_lifetime_refund_volume", "get_lifetime_repaid_volume", "get_lifetime_withdrawn_volume", "get_lp_deposit_cap", "get_lp_position", "get_max_fundable_amount", "get_max_invoice_exposure_bps", "get_max_issuer_exposure_bps", "get_max_loss_threshold", "get_max_time_to_maturity", "get_min_discount_bps", "get_min_fund_principal", "get_min_retained_liquidity", "get_pool_config", "get_pool_state_hash", "get_protocol_fee_bps", "get_realized_loss_ratio_bps", "get_share_price", "get_stats", "get_suggested_discount_bps", "get_total_deposit_cap", "get_treasury", "get_treasury_address", "get_usdc_asset", "get_utilization_rate", "handle_default", "name", "pause", "preview_deposit", "preview_withdraw", "preview_withdraw_breakdown", "receive_repayment", "receive_repayment_with_refund", "reconcile_donation", "set_lp_deposit_cap", "set_max_invoice_exposure", "set_max_issuer_exposure", "set_max_loss_threshold", "set_max_time_to_maturity", "set_max_utilization", "set_min_discount", "set_min_fund_principal", "set_min_retained_liquidity", "set_protocol_fee", "set_total_deposit_cap", "symbol", "total_supply", "transfer", "transfer_from", "transfer_ownership", "transfer_shares", "unpause", "upgrade", "withdraw"] as const;

@@ -346,6 +346,15 @@
         "(Symbol::new(env,\"invoice_listed\"),invoice_id.clone()),discount_bps,"
       ]
     },
+    "invoice_rejected": {
+      "params": [
+        "invoice_id:&BytesN<32>",
+        "buyer:&Address"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"invoice_rejected\"),invoice_id.clone(),buyer.clone(),),(),"
+      ]
+    },
     "invoice_repaid": {
       "params": [
         "invoice_id:&BytesN<32>",
@@ -559,6 +568,15 @@
         "(Symbol::new(env,\"max_invoice_exposure_updated\"),),(old_max_bps,new_max_bps),"
       ]
     },
+    "max_issuer_exposure_updated": {
+      "params": [
+        "old_max_bps:u32",
+        "new_max_bps:u32"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"max_issuer_exposure_updated\"),),(old_max_bps,new_max_bps),"
+      ]
+    },
     "max_loss_threshold_updated": {
       "params": [
         "old_threshold_bps:Option<u32>",
@@ -671,6 +689,15 @@
       ],
       "publish": [
         "(Symbol::new(env,\"transfer\"),from.clone()),(to.clone(),amount),"
+      ]
+    },
+    "total_deposit_cap_updated": {
+      "params": [
+        "old_cap:Option<u128>",
+        "new_cap:Option<u128>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"total_deposit_cap_updated\"),),(old_cap,new_cap),"
       ]
     },
     "unpaused": {
