@@ -32,6 +32,60 @@ use soroban_sdk::{
 
 
 
+
+
+
+#[test]
+fn test_batch_get_profile_roles() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    client.register_issuer(&issuer, &map![&env]);
+    client.register_buyer(&buyer, &map![&env]);
+
+    // Successful path and duplicate case
+    let addresses = vec![&env, issuer.clone(), unknown.clone(), buyer.clone(), issuer.clone()];
+    let roles = client.batch_get_profile_roles(&addresses);
+
+    assert_eq!(roles.len(), 4);
+    assert_eq!(roles.get(0).unwrap(), (issuer.clone(), Some(Role::Issuer)));
+    assert_eq!(roles.get(1).unwrap(), (unknown.clone(), None));
+    assert_eq!(roles.get(2).unwrap(), (buyer.clone(), Some(Role::Buyer)));
+    assert_eq!(roles.get(3).unwrap(), (issuer.clone(), Some(Role::Issuer)));
+
+    // Boundary case: empty vector
+    let empty_addresses: Vec<Address> = vec![&env];
+    let empty_roles = client.batch_get_profile_roles(&empty_addresses);
+    assert_eq!(empty_roles.len(), 0);
+}
+
+#[test]
+#[should_panic]
+fn test_batch_get_profile_roles_exceeded() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(RegistryContract, (&admin,));
+    let client = RegistryContractClient::new(&env, &contract_id);
+
+    let mut addrs = vec![&env];
+    for _ in 0..51 {
+        addrs.push_back(Address::generate(&env));
+    }
+    client.batch_get_profile_roles(&addrs);
+}
+
+#[test]
+#[should_panic]
+fn test_batch_get_profile_roles_uninitialized() {
+    let env = Env::default();
+    let contract_id = env.register(RegistryContract, &());
+    let client = RegistryContractClient::new(&env, &contract_id);
+    let addrs = vec![&env, Address::generate(&env)];
+    client.batch_get_profile_roles(&addrs);
+}
 #[test]
 fn test_batch_get_profile_role() {
     let (env, _admin, client) = setup();
@@ -90,57 +144,6 @@ fn setup() -> (Env, Address, RegistryContractClient<'static>) {
     let contract_id = env.register(RegistryContract, (admin.clone(),));
     let client = RegistryContractClient::new(&env, &contract_id);
     (env, admin, client)
-}
-#[test]
-fn test_batch_get_profile_roles() {
-    let (env, _admin, client) = setup();
-    let issuer = Address::generate(&env);
-    let buyer = Address::generate(&env);
-    let unknown = Address::generate(&env);
-
-    client.register_issuer(&issuer, &map![&env]);
-    client.register_buyer(&buyer, &map![&env]);
-
-    // Successful path and duplicate case
-    let addresses = vec![&env, issuer.clone(), unknown.clone(), buyer.clone(), issuer.clone()];
-    let roles = client.batch_get_profile_roles(&addresses);
-
-    assert_eq!(roles.len(), 4);
-    assert_eq!(roles.get(0).unwrap(), (issuer.clone(), Some(Role::Issuer)));
-    assert_eq!(roles.get(1).unwrap(), (unknown.clone(), None));
-    assert_eq!(roles.get(2).unwrap(), (buyer.clone(), Some(Role::Buyer)));
-    assert_eq!(roles.get(3).unwrap(), (issuer.clone(), Some(Role::Issuer)));
-
-    // Boundary case: empty vector
-    let empty_addresses: Vec<Address> = vec![&env];
-    let empty_roles = client.batch_get_profile_roles(&empty_addresses);
-    assert_eq!(empty_roles.len(), 0);
-}
-
-#[test]
-#[should_panic]
-fn test_batch_get_profile_roles_exceeded() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let admin = Address::generate(&env);
-    let contract_id = env.register(RegistryContract, (&admin,));
-    let client = RegistryContractClient::new(&env, &contract_id);
-
-    let mut addrs = vec![&env];
-    for _ in 0..51 {
-        addrs.push_back(Address::generate(&env));
-    }
-    client.batch_get_profile_roles(&addrs);
-}
-
-#[test]
-#[should_panic]
-fn test_batch_get_profile_roles_uninitialized() {
-    let env = Env::default();
-    let contract_id = env.register(RegistryContract, &());
-    let client = RegistryContractClient::new(&env, &contract_id);
-    let addrs = vec![&env, Address::generate(&env)];
-    client.batch_get_profile_roles(&addrs);
 }
 
 #[test]
