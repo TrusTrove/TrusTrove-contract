@@ -28,22 +28,23 @@ fn test_register_asset_rejects_non_admin_mock_auth() {
 
     let assets_before = client.list_assets();
 
-    let res = client.try_with_auths(&[MockAuth {
-        address: &non_admin,
-        invoke: &MockAuthInvoke {
-            contract: &factory_id,
-            fn_name: "register_asset",
-            args: (
-                asset.clone(),
-                pool_wasm.clone(),
-                invoice.clone(),
-                escrow.clone(),
-            )
-                .into_val(&env),
-            sub_invokes: &[],
-        },
-    }])
-    .register_asset(&asset, &pool_wasm, &invoice, &escrow);
+    let res = client
+        .mock_auths(&[MockAuth {
+            address: &non_admin,
+            invoke: &MockAuthInvoke {
+                contract: &factory_id,
+                fn_name: "register_asset",
+                args: (
+                    asset.clone(),
+                    pool_wasm.clone(),
+                    invoice.clone(),
+                    escrow.clone(),
+                )
+                    .into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_register_asset(&asset, &pool_wasm, &invoice, &escrow);
 
     assert!(res.is_err());
     assert_eq!(client.list_assets(), assets_before);
@@ -64,16 +65,17 @@ fn test_register_existing_pool_rejects_non_admin_mock_auth() {
 
     let assets_before = client.list_assets();
 
-    let res = client.try_with_auths(&[MockAuth {
-        address: &non_admin,
-        invoke: &MockAuthInvoke {
-            contract: &factory_id,
-            fn_name: "register_existing_pool",
-            args: (asset.clone(), pool_address.clone()).into_val(&env),
-            sub_invokes: &[],
-        },
-    }])
-    .register_existing_pool(&asset, &pool_address);
+    let res = client
+        .mock_auths(&[MockAuth {
+            address: &non_admin,
+            invoke: &MockAuthInvoke {
+                contract: &factory_id,
+                fn_name: "register_existing_pool",
+                args: (asset.clone(), pool_address.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_register_existing_pool(&asset, &pool_address);
 
     assert!(res.is_err());
     assert_eq!(client.list_assets(), assets_before);
@@ -96,16 +98,17 @@ fn test_register_asset_rejects_admin_scoped_to_different_function() {
     let assets_before = client.list_assets();
 
     // Admin signs a MockAuth for list_assets (or some other function) instead of register_asset
-    let res = client.try_with_auths(&[MockAuth {
-        address: &admin,
-        invoke: &MockAuthInvoke {
-            contract: &factory_id,
-            fn_name: "list_assets",
-            args: ().into_val(&env),
-            sub_invokes: &[],
-        },
-    }])
-    .register_asset(&asset, &pool_wasm, &invoice, &escrow);
+    let res = client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &factory_id,
+                fn_name: "list_assets",
+                args: ().into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_register_asset(&asset, &pool_wasm, &invoice, &escrow);
 
     assert!(res.is_err());
     assert_eq!(client.list_assets(), assets_before);
