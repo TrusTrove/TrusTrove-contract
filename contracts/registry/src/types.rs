@@ -157,6 +157,10 @@ pub enum DataKey {
     /// Append new variants after this one so existing storage keys remain
     /// unchanged.
     VerifierPermit(Address),
+    /// Privacy-preserving commitment to the evidence behind a verification
+    /// decision (#1126). Stored separately from [`Profile`] so existing profile
+    /// storage decoding is preserved and no raw documents are placed on chain.
+    VerificationReasonHash(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).

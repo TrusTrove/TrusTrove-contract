@@ -61,6 +61,23 @@ pub fn profile_verified(env: &Env, address: &Address, status: bool) {
     );
 }
 
+/// Emitted when a verification decision carries a reason hash (#1126). Data:
+/// the 32-byte commitment supplied to `verify_profile_with_reason`; the
+/// underlying evidence never goes on chain.
+pub fn verification_reason_recorded(
+    env: &Env,
+    address: &Address,
+    reason_hash: &soroban_sdk::BytesN<32>,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "verification_reason_recorded"),
+            address.clone(),
+        ),
+        reason_hash.clone(),
+    );
+}
+
 /// Emitted when `update_profile` / `update_metadata` changes the stored
 /// metadata (#1258). Data: the names of the keys that were added, removed or
 /// given a new value, in ascending order. Values are never included.

@@ -5116,6 +5116,86 @@ fn test_revoke_with_reason_idempotent_on_already_revoked() {
 }
 
 #[test]
+fn test_verify_profile_with_reason_records_hash_and_emits_events() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    assert_eq!(client.get_verification_reason_hash(&issuer), None);
+
+    let reason_hash = BytesN::from_array(&env, &[0xAB; 32]);
+    assert!(client.verify_profile_with_reason(&admin, &issuer, &true, &reason_hash));
+
+    assert!(client.is_verified(&issuer));
+    assert_eq!(
+        client.get_verification_reason_hash(&issuer),
+        Some(reason_hash.clone())
+    );
+
+    let events = env.events().all();
+    let has_state_event = events.iter().any(|(_, topics, data)| {
+        topics.len() == 2
+            && Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(Symbol::new(&env, "profile_verified"))
+            && bool::try_from_val(&env, &data) == Ok(true)
+    });
+    assert!(has_state_event);
+    let has_reason_event = events.iter().any(|(_, topics, data)| {
+        topics.len() == 2
+            && Symbol::try_from_val(&env, &topics.get_unchecked(0))
+                == Ok(Symbol::new(&env, "verification_reason_recorded"))
+            && BytesN::<32>::try_from_val(&env, &data) == Ok(reason_hash.clone())
+    });
+    assert!(has_reason_event);
+}
+
+#[test]
+fn test_verify_profile_with_reason_unauthorized_caller_panics() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    let stranger = Address::generate(&env);
+    let reason_hash = BytesN::from_array(&env, &[0x11; 32]);
+    assert_eq!(
+        client.try_verify_profile_with_reason(&stranger, &issuer, &true, &reason_hash),
+        Err(Ok(RegistryError::Unauthorized.into()))
+    );
+    assert_eq!(client.get_verification_reason_hash(&issuer), None);
+}
+
+#[test]
+fn test_verify_profile_with_reason_not_found_panics() {
+    let (env, admin, client) = setup();
+    let unknown = Address::generate(&env);
+    let reason_hash = BytesN::from_array(&env, &[0xCD; 32]);
+    assert_eq!(
+        client.try_verify_profile_with_reason(&admin, &unknown, &true, &reason_hash),
+        Err(Ok(RegistryError::NotFound.into()))
+    );
+}
+
+#[test]
+fn test_verify_profile_with_reason_overwrites_on_repeat() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+
+    let first = BytesN::from_array(&env, &[0x01; 32]);
+    let second = BytesN::from_array(&env, &[0x02; 32]);
+    assert!(client.verify_profile_with_reason(&admin, &issuer, &true, &first));
+    assert_eq!(
+        client.get_verification_reason_hash(&issuer),
+        Some(first)
+    );
+
+    assert!(client.verify_profile_with_reason(&admin, &issuer, &true, &second));
+    assert_eq!(
+        client.get_verification_reason_hash(&issuer),
+        Some(second)
+    );
+    assert!(client.is_verified(&issuer));
+}
+
+#[test]
 fn test_get_profile_metadata_hash_deterministic_and_updates() {
     let (env, _admin, client) = setup();
     let issuer = Address::generate(&env);
