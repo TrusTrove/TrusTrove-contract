@@ -9228,10 +9228,9 @@ fn test_batch_fund_invoice_funds_every_entry() {
 #[test]
 fn test_batch_fund_invoice_stops_when_utilization_cap_would_be_exceeded() {
     let te = setup();
-    // Deposits = 3 × funded_amount, so each funded invoice adds ~3333 bps of
-    // utilization: two entries reach 6666 bps (allowed by the 7000 cap) and the
-    // third would reach 10000 bps, breaching it.
-    te.pool.deposit(&te.lp, &29_400_000_000);
+    // Two funded invoices use exactly 70% of this deposit. The third would
+    // move utilization above the 7000 bps cap.
+    te.pool.deposit(&te.lp, &28_000_000_000);
     te.pool.set_max_utilization(&te.admin, &7_000);
 
     let ids = vec![
@@ -9244,7 +9243,7 @@ fn test_batch_fund_invoice_stops_when_utilization_cap_would_be_exceeded() {
 
     let funded = te.pool.batch_fund_invoice(&ids);
 
-    // Two entries fit within the 6600 bps cap; the third would exceed it.
+    // Two entries land exactly on the 7000 bps cap; the third would exceed it.
     assert_eq!(funded.len(), 2);
     let before_cap_entry = &ids.get(2).unwrap();
     assert_eq!(funded.get(0).unwrap(), ids.get(0).unwrap());
@@ -9257,7 +9256,9 @@ fn test_batch_fund_invoice_stops_when_utilization_cap_would_be_exceeded() {
     assert_eq!(stats.active_invoice_count, 2);
     assert_eq!(te.invoice.get_status(before_cap_entry), 1); // still Listed
     assert_eq!(te.invoice.get_status(&ids.get(3).unwrap()), 1); // Listed
-    assert_eq!(stats.utilization_rate_bps, 6_666);
+    assert_eq!(stats.total_funded, DEFAULT_FUNDED_AMOUNT * 2);
+    assert_eq!(stats.total_deposits, 28_000_000_000);
+    assert_eq!(stats.utilization_rate_bps, 7_000);
     assert!(stats.utilization_rate_bps <= 7_000);
 }
 
@@ -9278,27 +9279,34 @@ fn test_batch_fund_invoice_stops_on_insufficient_liquidity() {
     assert_eq!(funded.len(), 1);
     assert_eq!(funded.get(0).unwrap(), ids.get(0).unwrap());
     assert_eq!(te.invoice.get_status(&ids.get(1).unwrap()), 1); // Listed
-    assert_eq!(te.pool.get_stats().active_invoice_count, 1);
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_deposits, DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(stats.total_funded, DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(stats.active_invoice_count, 1);
 }
 
 /// Eligibility failures are NOT treated as a capacity stop: an ineligible entry
 /// still reverts the whole batch with the same typed error `fund_invoice` raises.
 #[test]
-#[should_panic(expected = "Error(Contract, #16)")]
 fn test_batch_fund_invoice_reverts_on_already_funded_entry() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
-    let first = create_and_list(&te, &te.usdc_id);
-    te.pool.fund_invoice(&first);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    let ids = vec![&te.env, invoice_id.clone(), invoice_id.clone()];
+    let before = te.pool.get_stats();
 
-    let second = create_and_list(&te, &te.usdc_id);
-    let ids = vec![&te.env, second, first];
-    te.pool.batch_fund_invoice(&ids);
+    let result = te.pool.try_batch_fund_invoice(&ids);
+    assert_eq!(result, Err(Ok(PoolError::AlreadyFunded.into())));
+
+    let after = te.pool.get_stats();
+    assert_eq!(after.total_deposits, before.total_deposits);
+    assert_eq!(after.total_funded, before.total_funded);
+    assert_eq!(after.active_invoice_count, before.active_invoice_count);
+    assert_eq!(te.invoice.get_status(&invoice_id), 1); // The first item rolled back.
 }
 
 /// An unlisted invoice reverts the batch too (`InvoiceNotListed` = #8).
 #[test]
-#[should_panic(expected = "Error(Contract, #8)")]
 fn test_batch_fund_invoice_reverts_on_unlisted_entry() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
@@ -9315,17 +9323,31 @@ fn test_batch_fund_invoice_reverts_on_unlisted_entry() {
         &None,
     );
 
-    let ids = vec![&te.env, listed, unlisted];
-    te.pool.batch_fund_invoice(&ids);
+    let ids = vec![&te.env, listed.clone(), unlisted.clone()];
+    let before = te.pool.get_stats();
+
+    let result = te.pool.try_batch_fund_invoice(&ids);
+    assert_eq!(result, Err(Ok(PoolError::InvoiceNotListed.into())));
+
+    let after = te.pool.get_stats();
+    assert_eq!(after.total_deposits, before.total_deposits);
+    assert_eq!(after.total_funded, before.total_funded);
+    assert_eq!(after.active_invoice_count, before.active_invoice_count);
+    assert_eq!(te.invoice.get_status(&listed), 1); // The fundable first item rolled back.
+    assert_eq!(te.invoice.get_status(&unlisted), 0); // It remains unlisted.
 }
 
 #[test]
 fn test_batch_fund_invoice_on_empty_batch_is_a_noop() {
     let te = setup();
+    te.pool.deposit(&te.lp, &DEFAULT_FUNDED_AMOUNT);
     let ids = vec![&te.env];
     let funded = te.pool.batch_fund_invoice(&ids);
     assert!(funded.is_empty());
-    assert_eq!(te.pool.get_stats().total_funded, 0);
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_deposits, DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.active_invoice_count, 0);
 }
 
 #[test]
