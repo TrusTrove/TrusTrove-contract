@@ -682,6 +682,48 @@ fn test_reinstate_emits_exactly_one_address_reinstated_event() {
 }
 
 #[test]
+fn test_rejecting_pending_profile_keeps_it_pending_and_not_reinstatable() {
+    let (env, admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+
+    assert!(client.verify_profile(&admin, &issuer, &false));
+    let profile = client.get_profile(&issuer);
+    assert!(!profile.verified());
+    assert!(!profile.revoked());
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Pending
+    );
+
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Pending
+    );
+}
+
+#[test]
+fn test_reinstate_rejects_profile_never_previously_verified() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    client.register_issuer(&issuer, &map![&env]);
+    client.revoke(&issuer);
+
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+    let err = client.try_reinstate(&issuer).unwrap_err().unwrap();
+    assert_eq!(err, RegistryError::InvalidStateTransition.into());
+    assert_eq!(
+        client.get_verification_status(&issuer),
+        VerificationStatus::Revoked
+    );
+}
+
+#[test]
 fn test_update_metadata_self_succeeds() {
     let (env, _admin, client) = setup();
     let issuer = Address::generate(&env);

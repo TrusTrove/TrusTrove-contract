@@ -560,6 +560,16 @@ Invoke-Init "invoice_set_pool" $invoiceId @("--", "set_pool_contract", "--pool_c
 Write-Host "`n=== Wiring USDC escrow_contract into invoice_contract ==="
 Invoke-Init "invoice_set_escrow" $invoiceId @("--", "set_escrow_contract", "--escrow_contract", $escrowUsdcId)
 
+if ($escrowUsdcId) {
+    Write-Host "`n=== Wiring USDC invoice_contract into escrow_contract ==="
+    Invoke-Init "escrow_set_invoice" $escrowUsdcId @("--", "set_invoice_contract", "--invoice_contract", $invoiceId)
+}
+
+if ($escrowXlmId) {
+    Write-Host "`n=== Wiring XLM invoice_contract into escrow_contract ==="
+    Invoke-Init "escrow_xlm_set_invoice" $escrowXlmId @("--", "set_invoice_contract", "--invoice_contract", $invoiceId)
+}
+
 # Without allow-listing, create rejects every invoice with UnsupportedAsset.
 # add_supported_asset is itself idempotent on-chain (a no-op for an asset
 # that is already allow-listed).
