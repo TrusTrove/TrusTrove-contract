@@ -313,6 +313,10 @@ pub enum FundingRejectionReason {
     Overflow,
     UnderMinimumFunding,
     InvoiceExposureLimitExceeded,
+    /// The invoice does not exist in the configured invoice contract. Only
+    /// returned by `batch_fund_invoice_tolerant`, which skips a missing id
+    /// instead of reverting the whole batch.
+    InvoiceNotFound,
 }
 
 /// Read-only snapshot of an invoice's current funding eligibility.

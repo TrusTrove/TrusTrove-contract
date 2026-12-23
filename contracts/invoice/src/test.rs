@@ -2426,10 +2426,7 @@ fn test_invoice_ids_by_status_filters_legacy_rows_without_markers() {
         let created = InvoiceStatus::Created;
         // A live row written before membership markers existed: its invoice
         // is still `Created` but has no marker.
-        store.remove(&crate::DataKey::StatusMembership(
-            created,
-            crate::project_short_id(&ids.get(0).unwrap()),
-        ));
+        store.remove(&crate::status_membership_key(created, &ids.get(0).unwrap()));
         // A stale row from the old append-only index: the invoice left
         // `Created` long ago but its row was never removed.
         let count_key = crate::DataKey::StatusIndexCount(created as u32);
@@ -11589,6 +11586,79 @@ fn test_record_delivery_evidence_is_write_once() {
     client.record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[2u8; 32]));
 }
 
+#[test]
+fn test_record_delivery_evidence_allows_one_hash_per_party() {
+    let (env, client, issuer, buyer, invoice_id) = shipped_invoice();
+    let issuer_hash = BytesN::from_array(&env, &[1u8; 32]);
+    let buyer_hash = BytesN::from_array(&env, &[2u8; 32]);
+
+    assert!(client.record_delivery_evidence(&invoice_id, &issuer, &issuer_hash));
+    assert!(client.record_delivery_evidence(&invoice_id, &buyer, &buyer_hash));
+
+    assert_eq!(
+        client.get_delivery_evidence_record(&invoice_id),
+        crate::DeliveryEvidenceRecord {
+            issuer: Some(issuer_hash.clone()),
+            buyer: Some(buyer_hash.clone()),
+        }
+    );
+    assert_eq!(
+        client.get_delivery_evidence_for_party(&invoice_id, &crate::RegistryRole::Issuer),
+        Some(issuer_hash.clone())
+    );
+    assert_eq!(
+        client.get_delivery_evidence_for_party(&invoice_id, &crate::RegistryRole::Buyer),
+        Some(buyer_hash.clone())
+    );
+    // Legacy single-value view keeps returning the issuer's entry.
+    assert_eq!(client.get_delivery_evidence(&invoice_id), Some(issuer_hash));
+
+    // Each party can record only once.
+    assert!(client
+        .try_record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[3u8; 32]))
+        .is_err());
+    assert!(client
+        .try_record_delivery_evidence(&invoice_id, &buyer, &BytesN::from_array(&env, &[4u8; 32]))
+        .is_err());
+}
+
+#[test]
+fn test_legacy_delivery_evidence_readable_through_old_view() {
+    let (env, client, issuer, buyer, invoice_id) = shipped_invoice();
+    let legacy_hash = BytesN::from_array(&env, &[9u8; 32]);
+    env.as_contract(&client.address, || {
+        let key = crate::DataKey::DeliveryEvidence(invoice_id.clone());
+        env.storage().persistent().set(&key, &legacy_hash);
+    });
+
+    assert_eq!(
+        client.get_delivery_evidence(&invoice_id),
+        Some(legacy_hash.clone())
+    );
+    assert_eq!(
+        client.get_delivery_evidence_record(&invoice_id),
+        crate::DeliveryEvidenceRecord {
+            issuer: Some(legacy_hash.clone()),
+            buyer: None,
+        }
+    );
+    // The legacy entry occupies the issuer/null slot, so the issuer cannot
+    // overwrite it while the buyer can still record their own hash.
+    assert!(client
+        .try_record_delivery_evidence(&invoice_id, &issuer, &BytesN::from_array(&env, &[1u8; 32]))
+        .is_err());
+    let buyer_hash = BytesN::from_array(&env, &[5u8; 32]);
+    assert!(client.record_delivery_evidence(&invoice_id, &buyer, &buyer_hash));
+    assert_eq!(
+        client.get_delivery_evidence_record(&invoice_id),
+        crate::DeliveryEvidenceRecord {
+            issuer: Some(legacy_hash.clone()),
+            buyer: Some(buyer_hash),
+        }
+    );
+    assert_eq!(client.get_delivery_evidence(&invoice_id), Some(legacy_hash));
+}
+
 // ============== ISSUE #1136: BUYER CONFIRMATION TIMESTAMP ==============
 
 #[test]
@@ -12605,4 +12675,190 @@ fn test_repayment_receipt_not_emitted_on_failed_repay_and_no_balance_or_storage_
     assert_eq!(unchanged.repaid_amount, 0);
     assert_eq!(unchanged.remaining_balance, inv.face_value);
     assert_eq!(unchanged.repaid_at, None);
+}
+
+// ============== ISSUE #1434: FULL-ID MEMBERSHIP KEYS ==============
+
+#[test]
+fn test_full_invoice_id_membership_keys_do_not_alias_on_shared_prefix() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    env.cost_estimate().budget().reset_unlimited();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let first = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    // Force a second id that shares the first 8 bytes with `first` but differs
+    // in its full 32-byte value, the exact collision the short-id projection
+    // could not distinguish.
+    let mut colliding_bytes = first.to_array();
+    colliding_bytes[31] ^= 0xff;
+    let second = BytesN::from_array(&env, &colliding_bytes);
+    assert_eq!(&first.to_array()[..8], &second.to_array()[..8]);
+    assert_ne!(first, second);
+
+    // Seed `second` as a real Created invoice plus its index rows, matching
+    // what `create` would write for a second invoice.
+    let first_invoice = client.get(&first);
+    env.as_contract(&client.address, || {
+        let mut second_invoice = first_invoice.clone();
+        second_invoice.id = second.clone();
+        let key = crate::DataKey::Invoice(second.clone());
+        env.storage().persistent().set(&key, &second_invoice);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        crate::extend_issuer_index(&env, &issuer, &second);
+        crate::extend_buyer_index(&env, &buyer, &second);
+        crate::extend_status_index(&env, InvoiceStatus::Created, &second);
+        crate::increment_status_count(&env, InvoiceStatus::Created);
+    });
+
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 2);
+    assert_eq!(client.get_invoice_count_by_buyer(&buyer), 2);
+    assert_eq!(
+        client
+            .get_by_status(&InvoiceStatus::Created, &0, &MAX_PAGE_SIZE)
+            .len(),
+        2
+    );
+
+    attest(&env, &client, &first);
+    attest(&env, &client, &second);
+    assert!(client.list_for_financing(&first, &DEFAULT_DISCOUNT_BPS));
+    assert!(client.list_for_financing(&second, &DEFAULT_DISCOUNT_BPS));
+    assert_eq!(client.get(&first).status, InvoiceStatus::Listed);
+    assert_eq!(client.get(&second).status, InvoiceStatus::Listed);
+    assert_eq!(
+        client
+            .get_by_status(&InvoiceStatus::Listed, &0, &MAX_PAGE_SIZE)
+            .len(),
+        2
+    );
+    assert_eq!(client.get_by_issuer(&issuer, &0, &MAX_PAGE_SIZE).len(), 2);
+    assert_eq!(client.get_by_buyer(&buyer, &0, &MAX_PAGE_SIZE).len(), 2);
+
+    // Move `first` independently; `second` stays in Listed with its own marker.
+    let pool = mock_pool_with_asset(&env, &usdc);
+    client.set_pool_contract(&pool);
+    client.mark_funded(&first, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(client.get(&first).status, InvoiceStatus::Funded);
+    assert_eq!(client.get(&second).status, InvoiceStatus::Listed);
+    assert!(!client.has_status_membership(&InvoiceStatus::Listed, &first));
+    assert!(client.has_status_membership(&InvoiceStatus::Listed, &second));
+    let listed = client.get_by_status(&InvoiceStatus::Listed, &0, &MAX_PAGE_SIZE);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0).unwrap().id, second);
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 2);
+    assert_eq!(client.get_invoice_count_by_buyer(&buyer), 2);
+    let issuer_ids = client.get_issuer_invoice_ids(&issuer, &0, &MAX_PAGE_SIZE);
+    assert_eq!(issuer_ids.len(), 2);
+    assert!(issuer_ids.contains(&first));
+    assert!(issuer_ids.contains(&second));
+}
+
+#[test]
+fn test_legacy_short_id_membership_markers_still_work_and_migrate() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    // Replace the full-id markers with pre-#1434 short-id markers.
+    env.as_contract(&client.address, || {
+        let status_full = crate::status_membership_key(InvoiceStatus::Created, &invoice_id);
+        let position: u32 = env.storage().persistent().get(&status_full).unwrap();
+        env.storage().persistent().remove(&status_full);
+        env.storage().persistent().set(
+            &crate::legacy_status_membership_key(InvoiceStatus::Created, &invoice_id),
+            &position,
+        );
+        let issuer_full = crate::DataKey::IssuerMembershipFull(issuer.clone(), invoice_id.clone());
+        env.storage().persistent().remove(&issuer_full);
+        env.storage().persistent().set(
+            &crate::DataKey::IssuerMembership(issuer.clone(), crate::project_short_id(&invoice_id)),
+            &true,
+        );
+        let buyer_full = crate::DataKey::BuyerMembershipFull(buyer.clone(), invoice_id.clone());
+        env.storage().persistent().remove(&buyer_full);
+        env.storage().persistent().set(
+            &crate::DataKey::BuyerMembership(buyer.clone(), crate::project_short_id(&invoice_id)),
+            &true,
+        );
+    });
+
+    assert!(client.has_status_membership(&InvoiceStatus::Created, &invoice_id));
+
+    // Re-running the index helpers sees the legacy markers, migrates them to
+    // full-id keys, and does not duplicate the index entry.
+    env.as_contract(&client.address, || {
+        crate::extend_issuer_index(&env, &issuer, &invoice_id);
+        crate::extend_buyer_index(&env, &buyer, &invoice_id);
+        assert!(env
+            .storage()
+            .persistent()
+            .has(&crate::DataKey::IssuerMembershipFull(
+                issuer.clone(),
+                invoice_id.clone()
+            )));
+        assert!(!env
+            .storage()
+            .persistent()
+            .has(&crate::DataKey::IssuerMembership(
+                issuer.clone(),
+                crate::project_short_id(&invoice_id)
+            )));
+        assert!(env
+            .storage()
+            .persistent()
+            .has(&crate::DataKey::BuyerMembershipFull(
+                buyer.clone(),
+                invoice_id.clone()
+            )));
+        assert!(!env
+            .storage()
+            .persistent()
+            .has(&crate::DataKey::BuyerMembership(
+                buyer.clone(),
+                crate::project_short_id(&invoice_id)
+            )));
+    });
+    assert_eq!(client.get_invoice_count_by_issuer(&issuer), 1);
+    assert_eq!(client.get_invoice_count_by_buyer(&buyer), 1);
+
+    attest(&env, &client, &invoice_id);
+    assert!(client.list_for_financing(&invoice_id, &DEFAULT_DISCOUNT_BPS));
+    assert_eq!(client.get(&invoice_id).status, InvoiceStatus::Listed);
+    assert!(!client.has_status_membership(&InvoiceStatus::Created, &invoice_id));
+    assert!(client.has_status_membership(&InvoiceStatus::Listed, &invoice_id));
+    let listed = client.get_by_status(&InvoiceStatus::Listed, &0, &MAX_PAGE_SIZE);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0).unwrap().id, invoice_id);
+    env.as_contract(&client.address, || {
+        assert!(!env
+            .storage()
+            .persistent()
+            .has(&crate::legacy_status_membership_key(
+                InvoiceStatus::Created,
+                &invoice_id
+            )));
+        assert!(env
+            .storage()
+            .persistent()
+            .has(&crate::status_membership_key(
+                InvoiceStatus::Listed,
+                &invoice_id
+            )));
+    });
 }

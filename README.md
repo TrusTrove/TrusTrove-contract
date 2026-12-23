@@ -213,7 +213,7 @@ loop {
 
 #### `list_for_financing(invoice_id, discount_bps) → bool`
 - Marks a `Created` invoice as available for financing (`Listed` status).
-- `discount_bps`: Annualized discount rate in basis points (valid range: `1..=5000`, where 5,000 = 50% max). `0` panics with `InvalidDiscount` and values above 5,000 panic with `DiscountTooHigh`.
+- `discount_bps`: Annualized discount rate in basis points (valid range: `1..=MAX_LISTING_DISCOUNT_BPS`, where 5,000 = 50% max). `0` panics with `InvalidDiscount` and values above `MAX_LISTING_DISCOUNT_BPS` panic with `DiscountTooHigh`.
 - Only the invoice `issuer` can call this.
 - Requires invoice to be in `Created` status.
 - Requires an active, non-expired risk attestation from an authorized Underwrite agent (`AttestationExpired` (#30) if its `valid_until` has passed).
@@ -308,7 +308,7 @@ if client.exists(&invoice_id) {
 
 #### `batch_list_for_financing(entries) → Vec<invoice_id>`
 - `entries`: up to `MAX_BATCH_SIZE` (50) tuples of `(invoice_id, discount_bps)`.
-- **Tolerant**: entries that fail validation (already listed, no attestation, discount of 0 or above 5,000) are skipped, not reverted. Returns the IDs that failed, in entry order; an empty result means every entry listed.
+- **Tolerant**: entries that fail validation (already listed, no attestation, discount of 0 or above `MAX_LISTING_DISCOUNT_BPS`) are skipped, not reverted. Returns the IDs that failed, in entry order; an empty result means every entry listed.
 - Each listed invoice's own `issuer` authorizes, but only **once per distinct issuer** per batch.
 
 #### `get_issuer_invoice_ids(address, page, page_size) → Vec<invoice_id>`
@@ -375,6 +375,7 @@ preview_withdraw_breakdown(lp, shares) → WithdrawalPreview  ← principal/yiel
 withdraw(lp, shares) → usdc_amount
 fund_invoice(invoice_id) → bool         ← re-verifies issuer & buyer against registry_contract
 batch_fund_invoice(invoice_ids) → Vec<invoice_id>  ← permissionless, max 50 entries
+batch_fund_invoice_tolerant(invoice_ids) → (Vec<invoice_id>, Vec<(invoice_id, FundingRejectionReason)>)  ← skips ineligible entries, max 50 entries
 receive_repayment(invoice_id, amount) → bool  ← invoice_contract only
 receive_repayment_with_refund(invoice_id, amount, refund, buyer) → bool ← invoice_contract only
 handle_default(invoice_id) → bool
@@ -404,6 +405,12 @@ The funding preflight views are permissionless and read-only. The maximum
 fundable amount uses the same rounded basis-point cap as `fund_invoice`, while
 the eligibility result includes the invoice's computed amount, pool capacity,
 asset match, current utilization, and any applicable rejection reasons.
+
+`batch_fund_invoice_tolerant` runs the same pre-checks as `fund_invoice` for each
+entry, funds every eligible invoice, and returns `(funded, skipped)`. Each
+skipped entry is `(invoice_id, FundingRejectionReason)`; a skipped entry leaves
+no pool or escrow state behind. Unlike `batch_fund_invoice`, one ineligible or
+capacity-blocked entry does not stop later entries from being attempted.
 
 `preview_withdraw_breakdown(lp, shares)` is also permissionless and read-only.
 It returns `WithdrawalPreview { usdc_amount, principal_amount, yield_amount }`
@@ -519,6 +526,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
 | Invoice | `get_delivery_evidence` | `get_delivery_evidence(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `get_delivery_evidence_record` | `get_delivery_evidence_record(invoice_id: BytesN<32>) -> DeliveryEvidenceRecord` |
+| Invoice | `get_delivery_evidence_for_party` | `get_delivery_evidence_for_party(invoice_id: BytesN<32>, party: RegistryRole) -> Option<BytesN<32>>` |
 | Invoice | `repay_partial` | `repay_partial(invoice_id: BytesN<32>, amount: u128) -> bool` |
 | Invoice | `repay` | `repay(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `repay_early` | `repay_early(invoice_id: BytesN<32>) -> bool` |
@@ -640,6 +649,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer_from` | `transfer_from(spender: Address, from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `fund_invoice` | `fund_invoice(invoice_id: BytesN<32>) -> bool` |
 | Pool | `batch_fund_invoice` | `batch_fund_invoice(invoice_ids: Vec<BytesN<32>>) -> Vec<BytesN<32>>` |
+| Pool | `batch_fund_invoice_tolerant` | `batch_fund_invoice_tolerant(invoice_ids: Vec<BytesN<32>>) -> (Vec<BytesN<32>>, Vec<(BytesN<32>, FundingRejectionReason)>)` |
 | Pool | `receive_repayment` | `receive_repayment(invoice_id: BytesN<32>, amount: u128) -> bool` |
 | Pool | `receive_repayment_with_refund` | `receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128, buyer: Address) -> bool` |
 | Pool | `backfill_funded_invoice_buyer` | `backfill_funded_invoice_buyer(invoice_id: BytesN<32>) -> bool` |
@@ -690,7 +700,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 268 public entry points across five deployable contracts.**
+**Total: 271 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
@@ -752,7 +762,7 @@ Pool ──[shares]──► LP
 ```
 
 #### Step 2 — Create & List (no funds move)
-The issuer creates an invoice (recording `face_value`, `due_date`, `buyer`, `funding_asset`), then lists it with a `discount_bps` (between 1 and 5,000, representing 0.01% to 50% max yield) expressing the yield they will give up in exchange for immediate liquidity. A zero discount fails with `InvoiceError::InvalidDiscount`, and `discount_bps > 5000` fails with `InvoiceError::DiscountTooHigh`.
+The issuer creates an invoice (recording `face_value`, `due_date`, `buyer`, `funding_asset`), then lists it with a `discount_bps` (between 1 and `MAX_LISTING_DISCOUNT_BPS` = 5,000, representing 0.01% to 50% max yield) expressing the yield they will give up in exchange for immediate liquidity. A zero discount fails with `InvoiceError::InvalidDiscount`, and `discount_bps > MAX_LISTING_DISCOUNT_BPS` fails with `InvoiceError::DiscountTooHigh`.
 
 
 Before listing, an Underwrite agent must sign an `AttestationPayload` (v2 layout: `domain_separator`, `invoice_id`, `contract_address`, `network_id`, `risk_score`, `evidence_hash`, `agent_id`, `nonce`, `valid_until`) off-chain with a secp256k1 key. `contract_address` and `network_id` bind the signature to one deployed invoice contract on one network, so attestations cannot replay across testnet/mainnet or redeploys (issue #822); `valid_until` (seconds, ledger timestamp) bounds how long the assessment unlocks listing (issue #823). Anyone can relay this signature via `submit_attestation`, which recovers the signer and verifies it against the agent-registry contract (deployed separately from the `underwrite-contract` repo). The agent-registry address is configured via `set_agent_registry_contract` (admin-only). `list_for_financing` panics with `VerificationRequired` until a valid attestation exists for the invoice, and with `AttestationExpired` once the stored attestation's `valid_until` has passed. The exact interface the agent-registry must implement, and the payload/signature scheme agents must sign, are specified in [Agent-Registry Interface](./docs/AGENT_REGISTRY_INTERFACE.md).

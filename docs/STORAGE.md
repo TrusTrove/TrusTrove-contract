@@ -320,7 +320,7 @@ let status = if !profile_exists {
 | `RegistryContract` | `Address` | Registry contract address | `initialize()` |
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
 | `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
-| `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
+| `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800` = `DEFAULT_LISTING_EXPIRY_WINDOW_SECONDS`) | `set_expiry_window()` |
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
 | `MaxDueDateExtension` | `u64` | Maximum cumulative due-date extension window in seconds for `extend_due_date()` (default `7_776_000` = 90 days, capped at 365 days, issue #1266) | `set_max_due_date_extension()` |
@@ -339,8 +339,16 @@ let status = if !profile_exists {
 | `IssuerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the issuer's delivery confirmation; read with `get_issuer_confirmed_at` | First issuer `confirm_delivery()` |
 | `BuyerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the buyer's delivery confirmation; read with `get_buyer_confirmed_at` (#1136) | First buyer `confirm_delivery()` |
 | `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
-| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
+| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Legacy single-slot proof-of-delivery evidence hash. Still readable through `get_delivery_evidence`, `get_delivery_evidence_record`, and `get_delivery_evidence_for_party` as the issuer's/first entry; new writes use the per-party key below (issue #1433) | Pre-#1433 `record_delivery_evidence()` |
+| `DeliveryEvidenceByParty(BytesN<32>, RegistryRole)` | `BytesN<32>` | Per-party write-once proof-of-delivery evidence hash (`Role::Issuer` or `Role::Buyer`), read with `get_delivery_evidence_record` / `get_delivery_evidence_for_party` (issue #1433) | `record_delivery_evidence()` |
 | `OriginalDueDate(BytesN<32>)` | `u64` | Original pre-extension `due_date` recorded once on an invoice's first `extend_due_date()` call so cumulative extensions remain bounded against `MaxDueDateExtension` without altering `Invoice` serialization (#1266) | First `extend_due_date()` |
+
+Proof-of-delivery evidence is stored per party since issue #1433: the issuer
+and buyer each have one write-once slot under
+`DeliveryEvidenceByParty(invoice_id, role)`, so one party recording no longer
+blocks the other. The old single-slot `DeliveryEvidence(invoice_id)` key is
+still read as the issuer's/first entry and remains visible through
+`get_delivery_evidence` and `get_delivery_evidence_record`.
 
 Status revision, acknowledgement, memo, original due-date, and confirmation
 metadata are stored separately from `Invoice`, so adding them does not alter
@@ -420,6 +428,35 @@ Cancelled = 8   // issuer cancelled before listing
 | `StatusIndexCount(u32)` | `u32` | Number of invoices in this status | On write (`extend_status_index` / `remove_from_status_index`) and on read (`get_by_status`, `get_invoice_ids_by_status`) |
 | `StatusIndexEntry(u32, u32)` | `BytesN<32>` | Invoice ID by status + index | On write (`extend_status_index` / `remove_from_status_index`) and on read (`get_by_status`, `get_invoice_ids_by_status`) |
 | `StatusCount(u32)` | `u64` | Count of invoices in each status | On write (`increment_status_count` / `decrement_status_count`, issue #830) |
+| `IssuerMembershipFull(Address, BytesN<32>)` | `bool` | Full-id issuer index membership marker (issue #1434) | On write (`extend_issuer_index`) |
+| `BuyerMembershipFull(Address, BytesN<32>)` | `bool` | Full-id buyer index membership marker (issue #1434) | On write (`extend_buyer_index`) |
+| `StatusMembershipFull(InvoiceStatus, BytesN<32>)` | `u32` | Full-id status membership marker storing the row position in the status index (issue #1434) | On status enter/leave (`extend_status_index` / `move_status_index`) |
+| `IssuerMembership(Address, u64)` | `bool` | Legacy short-id issuer membership marker; read-only fallback for pre-#1434 invoices | Pre-#1434 writes |
+| `BuyerMembership(Address, u64)` | `bool` | Legacy short-id buyer membership marker; read-only fallback for pre-#1434 invoices | Pre-#1434 writes |
+| `StatusMembership(InvoiceStatus, u64)` | `u32` | Legacy short-id status membership marker; read-only fallback for pre-#1434 invoices | Pre-#1434 writes |
+
+#### Full-ID Membership Migration (issue #1434)
+
+Membership markers used to key on the first 8 bytes of the invoice id
+(`IssuerMembership(Address, u64)`, `BuyerMembership(Address, u64)`,
+`StatusMembership(InvoiceStatus, u64)`). Because invoice ids are partly
+issuer-controlled, two invoices with the same 8-byte prefix could alias and
+share one marker, silently dropping the second invoice from its index and
+corrupting status counts. New writes use the full 32-byte invoice id in
+`IssuerMembershipFull`, `BuyerMembershipFull`, and `StatusMembershipFull`.
+
+The legacy short-id keys stay readable as a fallback for invoices and markers
+written before this change:
+
+- Reads (`has_status_membership`, duplicate checks, status-row validation)
+  check the full-id key first, then the legacy short-id key.
+- Extending an issuer/buyer index or writing a status marker migrates the
+  entry to the full-id key and removes the superseded legacy key.
+- Removing/moving a status reads the stored position from either key and
+  clears both, so legacy invoices keep their membership and transition
+  cleanly.
+- No bulk migration is required: existing markers are migrated lazily on the
+  next index write or status transition.
 
 #### Indexing Notes
 

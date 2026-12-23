@@ -1459,7 +1459,8 @@ impl PoolContract {
         Self::fund_one(env, invoice_id, false)
     }
 
-    /// Shared body of [`Self::fund_invoice`] and [`Self::batch_fund_invoice`].
+    /// Strict wrapper around [`Self::fund_one_mode`] used by
+    /// [`Self::fund_invoice`] and [`Self::batch_fund_invoice`].
     ///
     /// When `stop_on_capacity` is `true` (batch mode), a shortfall in available
     /// liquidity or a utilization-cap breach returns `false` instead of
@@ -1467,6 +1468,55 @@ impl PoolContract {
     /// listed, already funded, unverified issuer/buyer, asset mismatch) panic in
     /// both modes — those are caller errors, not capacity.
     fn fund_one(env: Env, invoice_id: BytesN<32>, stop_on_capacity: bool) -> bool {
+        match Self::fund_one_mode(env.clone(), invoice_id, stop_on_capacity, false) {
+            Ok(funded) => funded,
+            Err(reason) => panic_with_error!(&env, Self::skip_reason_to_pool_error(reason)),
+        }
+    }
+
+    /// Converts a [`FundingRejectionReason`] back to the typed [`PoolError`]
+    /// used by the strict funding paths. Every reason produced by
+    /// `fund_one_mode` maps to the same `PoolError` that path previously
+    /// panicked with.
+    fn skip_reason_to_pool_error(reason: FundingRejectionReason) -> PoolError {
+        match reason {
+            FundingRejectionReason::ContractPaused => PoolError::InvalidConfiguration,
+            FundingRejectionReason::AlreadyFunded => PoolError::AlreadyFunded,
+            FundingRejectionReason::InvoiceNotListed => PoolError::InvoiceNotListed,
+            FundingRejectionReason::IssuerNotVerified => PoolError::IssuerNotVerified,
+            FundingRejectionReason::BuyerNotVerified => PoolError::BuyerNotVerified,
+            FundingRejectionReason::AssetMismatch => PoolError::AssetMismatch,
+            FundingRejectionReason::InvalidAmount => PoolError::InvalidAmount,
+            FundingRejectionReason::DiscountBelowMinimum => PoolError::DiscountBelowMinimum,
+            FundingRejectionReason::MaturityTooLong => PoolError::MaturityTooLong,
+            FundingRejectionReason::InsufficientLiquidity => PoolError::InsufficientLiquidity,
+            FundingRejectionReason::UtilizationCapExceeded => PoolError::UtilizationCapExceeded,
+            FundingRejectionReason::MaxLossExceeded => PoolError::MaxLossExceeded,
+            FundingRejectionReason::Overflow => PoolError::Overflow,
+            FundingRejectionReason::UnderMinimumFunding => PoolError::UnderMinimumFunding,
+            FundingRejectionReason::InvoiceExposureLimitExceeded => {
+                PoolError::InvoiceExposureLimitExceeded
+            }
+            FundingRejectionReason::InvoiceNotFound => PoolError::InvoiceNotFound,
+        }
+    }
+
+    /// Shared body of [`Self::fund_invoice`], [`Self::batch_fund_invoice`], and
+    /// [`Self::batch_fund_invoice_tolerant`].
+    ///
+    /// Returns `Ok(true)` when the invoice was funded, `Ok(false)` when
+    /// `stop_on_capacity` is `true` and the pool lacks capacity, or
+    /// `Err(reason)` for an eligibility/capacity rejection. In `tolerant` mode
+    /// every pre-check is non-panicking and runs before any pool or escrow
+    /// state is written, so a skipped entry leaves no state behind; the
+    /// cross-contract invoice reads also use fallible calls so a missing
+    /// invoice is skipped rather than reverting the batch.
+    fn fund_one_mode(
+        env: Env,
+        invoice_id: BytesN<32>,
+        stop_on_capacity: bool,
+        tolerant: bool,
+    ) -> Result<bool, FundingRejectionReason> {
         let invoice_contract = Self::invoice_contract(&env)
             .unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
 
@@ -1478,7 +1528,7 @@ impl PoolContract {
         // Refs: issue #444.
         let funded_key = DataKey::FundedInvoice(invoice_id.clone());
         if env.storage().persistent().has(&funded_key) {
-            panic_with_error!(&env, PoolError::AlreadyFunded);
+            return Err(FundingRejectionReason::AlreadyFunded);
         }
 
         // Single batched read of every invoice field the funding path needs
@@ -1493,13 +1543,24 @@ impl PoolContract {
         // `BuyerNotVerified`, `AssetMismatch` in that order.
         let mut args = Vec::new(&env);
         args.push_back(invoice_id.clone().into_val(&env));
-        let ctx: FundingContext = env.invoke_contract(
-            &invoice_contract,
-            &Symbol::new(&env, "get_funding_context"),
-            args,
-        );
+        let ctx: FundingContext = if tolerant {
+            match env.try_invoke_contract::<FundingContext, soroban_sdk::Error>(
+                &invoice_contract,
+                &Symbol::new(&env, "get_funding_context"),
+                args,
+            ) {
+                Ok(Ok(ctx)) => ctx,
+                _ => return Err(FundingRejectionReason::InvoiceNotFound),
+            }
+        } else {
+            env.invoke_contract(
+                &invoice_contract,
+                &Symbol::new(&env, "get_funding_context"),
+                args,
+            )
+        };
         if ctx.status != 1 {
-            panic_with_error!(&env, PoolError::InvoiceNotListed);
+            return Err(FundingRejectionReason::InvoiceNotListed);
         }
 
         // Keep the canonical issuer from the invoice context for both escrow
@@ -1513,7 +1574,7 @@ impl PoolContract {
         let issuer_verified: bool =
             env.invoke_contract(&registry_id, &Symbol::new(&env, "is_verified"), args);
         if !issuer_verified {
-            panic_with_error!(&env, PoolError::IssuerNotVerified);
+            return Err(FundingRejectionReason::IssuerNotVerified);
         }
 
         let buyer = ctx.buyer.clone();
@@ -1522,13 +1583,13 @@ impl PoolContract {
         let buyer_verified: bool =
             env.invoke_contract(&registry_id, &Symbol::new(&env, "is_verified"), args);
         if !buyer_verified {
-            panic_with_error!(&env, PoolError::BuyerNotVerified);
+            return Err(FundingRejectionReason::BuyerNotVerified);
         }
 
         let invoice_asset = ctx.funding_asset.clone();
         let usdc_id = Self::funding_asset(&env);
         if invoice_asset != usdc_id {
-            panic_with_error!(&env, PoolError::AssetMismatch);
+            return Err(FundingRejectionReason::AssetMismatch);
         }
 
         // `face_value` is read from the invoice contract via a cross-contract
@@ -1537,7 +1598,7 @@ impl PoolContract {
         let face_value = ctx.face_value;
         let discount_bps = ctx.discount_bps;
         if discount_bps > 10_000 {
-            panic_with_error!(&env, PoolError::InvalidAmount);
+            return Err(FundingRejectionReason::InvalidAmount);
         }
         // Admin-set yield floor (issue #829): reject invoices that would
         // deploy LP capital below the configured minimum discount before any
@@ -1551,7 +1612,7 @@ impl PoolContract {
             .get(&DataKey::MinDiscountBps)
             .unwrap_or(0u32);
         if discount_bps < min_discount_bps {
-            panic_with_error!(&env, PoolError::DiscountBelowMinimum);
+            return Err(FundingRejectionReason::DiscountBelowMinimum);
         }
         // Admin-set maximum time to maturity (issue #1184). Like the yield
         // floor it is an eligibility rule, so it panics in single and batch
@@ -1567,19 +1628,29 @@ impl PoolContract {
         if max_time_to_maturity > 0 {
             let mut args = Vec::new(&env);
             args.push_back(invoice_id.clone().into_val(&env));
-            let due_date: u64 =
-                env.invoke_contract(&invoice_contract, &Symbol::new(&env, "get_due_date"), args);
+            let due_date: u64 = if tolerant {
+                match env.try_invoke_contract::<u64, soroban_sdk::Error>(
+                    &invoice_contract,
+                    &Symbol::new(&env, "get_due_date"),
+                    args,
+                ) {
+                    Ok(Ok(due_date)) => due_date,
+                    _ => return Err(FundingRejectionReason::InvoiceNotFound),
+                }
+            } else {
+                env.invoke_contract(&invoice_contract, &Symbol::new(&env, "get_due_date"), args)
+            };
             let remaining = due_date.saturating_sub(env.ledger().timestamp());
             if remaining > max_time_to_maturity {
-                panic_with_error!(&env, PoolError::MaturityTooLong);
+                return Err(FundingRejectionReason::MaturityTooLong);
             }
         }
         let funded_amount = face_value
             .checked_mul(10000 - discount_bps as u128)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow))
+            .ok_or(FundingRejectionReason::Overflow)?
             / 10000;
         if funded_amount == 0 {
-            panic_with_error!(&env, PoolError::InvalidAmount);
+            return Err(FundingRejectionReason::InvalidAmount);
         }
 
         // Admin-set minimum funding amount (issue #1293). This is an
@@ -1588,7 +1659,7 @@ impl PoolContract {
         // batch mode. At the default of 0 the comparison is unreachable, so
         // existing behavior is unchanged.
         if funded_amount < Self::get_min_fund_principal(env.clone()) {
-            panic_with_error!(&env, PoolError::UnderMinimumFunding);
+            return Err(FundingRejectionReason::UnderMinimumFunding);
         }
 
         // Funding does not need share or yield totals. Read loss only when
@@ -1610,7 +1681,7 @@ impl PoolContract {
                 cumulative_funded,
                 threshold_bps,
             ) {
-                panic_with_error!(&env, PoolError::MaxLossExceeded);
+                return Err(FundingRejectionReason::MaxLossExceeded);
             }
         }
 
@@ -1622,15 +1693,15 @@ impl PoolContract {
         // Skipped when the limit is 0 (unrestricted) or when the pool has no
         // deposits (so an empty pool still surfaces `InsufficientLiquidity`).
         if funded_amount > Self::invoice_exposure_limit(&env, total_deposits) {
-            panic_with_error!(&env, PoolError::InvoiceExposureLimitExceeded);
+            return Err(FundingRejectionReason::InvoiceExposureLimitExceeded);
         }
         let available = total_deposits - total_funded;
         let reserve = Self::get_min_retained_liquidity(env.clone());
         if funded_amount > available.saturating_sub(reserve) {
             if stop_on_capacity {
-                return false;
+                return Ok(false);
             }
-            panic_with_error!(&env, PoolError::InsufficientLiquidity);
+            return Err(FundingRejectionReason::InsufficientLiquidity);
         }
 
         let max_utilization_bps: u32 = storage
@@ -1639,14 +1710,14 @@ impl PoolContract {
         let new_total_funded = total_funded + funded_amount;
         let new_cumulative_funded = cumulative_funded
             .checked_add(funded_amount)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow));
+            .ok_or(FundingRejectionReason::Overflow)?;
         let utilization_after =
             Self::utilization_bps_or_panic(&env, new_total_funded, total_deposits);
         if utilization_after > max_utilization_bps {
             if stop_on_capacity {
-                return false;
+                return Ok(false);
             }
-            panic_with_error!(&env, PoolError::UtilizationCapExceeded);
+            return Err(FundingRejectionReason::UtilizationCapExceeded);
         }
 
         // --- Checks-effects-interactions: commit pool state BEFORE any
@@ -1728,7 +1799,7 @@ impl PoolContract {
         }
         events::invoice_funded(&env, &invoice_id, funded_amount);
         Self::extend_instance_ttl(&env);
-        true
+        Ok(true)
     }
 
     /// Funds several listed invoices in one call, applying `fund_invoice`'s
@@ -1797,6 +1868,69 @@ impl PoolContract {
             funded.push_back(invoice_id.clone());
         }
         funded
+    }
+
+    /// Tolerant variant of [`Self::batch_fund_invoice`] that skips ineligible
+    /// invoices and reports why each one was skipped.
+    ///
+    /// Entries are processed in input order. Every entry that passes the same
+    /// eligibility checks as [`Self::fund_invoice`] is funded exactly as that
+    /// call funds it. An entry that fails any pre-check — missing invoice, not
+    /// listed, already funded, revoked issuer/buyer, asset mismatch, discount
+    /// below the floor, maturity too long, exposure/principal/loss limits, or
+    /// insufficient liquidity/utilization capacity — is skipped and reported in
+    /// the second return value with its [`FundingRejectionReason`].
+    ///
+    /// Skipped entries produce no pool or escrow state: every check runs before
+    /// the checks-effects-interactions commit in the funding path, and the
+    /// tolerant path also uses fallible cross-contract reads so an unknown
+    /// invoice id is reported as `InvoiceNotFound` rather than reverting.
+    /// Unlike [`Self::batch_fund_invoice`], one ineligible entry never stops
+    /// the batch; later eligible entries are still attempted.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_ids` - The invoices to fund, in priority order.
+    ///
+    /// # Auth
+    /// None — funding is permissionless, exactly like [`Self::fund_invoice`].
+    ///
+    /// # Panics
+    /// * `PoolError::BatchSizeExceeded` if `invoice_ids.len() > MAX_BATCH_SIZE`.
+    /// * `PoolError::NotInitialized` if the pool is not initialized.
+    /// * `ContractPaused` if the pool is paused.
+    ///
+    /// # Returns
+    /// * `(Vec<BytesN<32>>, Vec<(BytesN<32>, FundingRejectionReason)>)` — the
+    ///   funded invoice IDs and, for each skipped ID, `(invoice_id, reason)`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let (funded, skipped) = client.batch_fund_invoice_tolerant(&invoice_ids);
+    /// ```
+    pub fn batch_fund_invoice_tolerant(
+        env: Env,
+        invoice_ids: Vec<BytesN<32>>,
+    ) -> (Vec<BytesN<32>>, Vec<(BytesN<32>, FundingRejectionReason)>) {
+        require_not_paused(&env);
+        Self::require_initialized(&env);
+        if invoice_ids.len() > MAX_BATCH_SIZE {
+            panic_with_error!(&env, PoolError::BatchSizeExceeded);
+        }
+
+        let mut funded: Vec<BytesN<32>> = Vec::new(&env);
+        let mut skipped: Vec<(BytesN<32>, FundingRejectionReason)> = Vec::new(&env);
+        for invoice_id in invoice_ids.iter() {
+            match Self::fund_one_mode(env.clone(), invoice_id.clone(), false, true) {
+                Ok(true) => funded.push_back(invoice_id.clone()),
+                // `stop_on_capacity` is false in tolerant mode, so a capacity
+                // shortfall arrives as `Err` and is reported per entry instead
+                // of returning `Ok(false)`.
+                Ok(false) => {}
+                Err(reason) => skipped.push_back((invoice_id.clone(), reason)),
+            }
+        }
+        (funded, skipped)
     }
 
     /// Receives invoice repayment, updates pool liquidity metrics, and emits

@@ -76,6 +76,8 @@ get_created_at_range(start_time: u64, end_time: u64, cursor: Option<u32>, page_s
 get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility
 get_default_grace_seconds() -> u64
 get_delivery_evidence(invoice_id: BytesN<32>) -> Option<BytesN<32>>
+get_delivery_evidence_for_party(invoice_id: BytesN<32>, party: RegistryRole) -> Option<BytesN<32>>
+get_delivery_evidence_record(invoice_id: BytesN<32>) -> DeliveryEvidenceRecord
 get_discount_bps(invoice_id: BytesN<32>) -> u32
 get_due_date(invoice_id: BytesN<32>) -> u64
 get_escrow_contract() -> Option<Address>
@@ -149,6 +151,7 @@ backfill_cumulative_funded(total_funded: u128) -> ()
 backfill_funded_invoice_buyer(invoice_id: BytesN<32>) -> bool
 balance(id: Address) -> i128
 batch_fund_invoice(invoice_ids: Vec<BytesN<32>>) -> Vec<BytesN<32>>
+batch_fund_invoice_tolerant(invoice_ids: Vec<BytesN<32>>) -> (Vec<BytesN<32>>, Vec<(BytesN<32>, FundingRejectionReason)>)
 decimals() -> u32
 deposit(lp: Address, usdc_amount: u128) -> u128
 fund_invoice(invoice_id: BytesN<32>) -> bool
