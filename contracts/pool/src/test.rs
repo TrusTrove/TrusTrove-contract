@@ -9228,10 +9228,9 @@ fn test_batch_fund_invoice_funds_every_entry() {
 #[test]
 fn test_batch_fund_invoice_stops_when_utilization_cap_would_be_exceeded() {
     let te = setup();
-    // Deposits = 3 × funded_amount, so each funded invoice adds ~3333 bps of
-    // utilization: two entries reach 6666 bps (allowed by the 7000 cap) and the
-    // third would reach 10000 bps, breaching it.
-    te.pool.deposit(&te.lp, &29_400_000_000);
+    // Two funded invoices use exactly 70% of this deposit. The third would
+    // move utilization above the 7000 bps cap.
+    te.pool.deposit(&te.lp, &28_000_000_000);
     te.pool.set_max_utilization(&te.admin, &7_000);
 
     let ids = vec![
@@ -9244,7 +9243,7 @@ fn test_batch_fund_invoice_stops_when_utilization_cap_would_be_exceeded() {
 
     let funded = te.pool.batch_fund_invoice(&ids);
 
-    // Two entries fit within the 6600 bps cap; the third would exceed it.
+    // Two entries land exactly on the 7000 bps cap; the third would exceed it.
     assert_eq!(funded.len(), 2);
     let before_cap_entry = &ids.get(2).unwrap();
     assert_eq!(funded.get(0).unwrap(), ids.get(0).unwrap());
@@ -9257,7 +9256,9 @@ fn test_batch_fund_invoice_stops_when_utilization_cap_would_be_exceeded() {
     assert_eq!(stats.active_invoice_count, 2);
     assert_eq!(te.invoice.get_status(before_cap_entry), 1); // still Listed
     assert_eq!(te.invoice.get_status(&ids.get(3).unwrap()), 1); // Listed
-    assert_eq!(stats.utilization_rate_bps, 6_666);
+    assert_eq!(stats.total_funded, DEFAULT_FUNDED_AMOUNT * 2);
+    assert_eq!(stats.total_deposits, 28_000_000_000);
+    assert_eq!(stats.utilization_rate_bps, 7_000);
     assert!(stats.utilization_rate_bps <= 7_000);
 }
 
@@ -9278,27 +9279,34 @@ fn test_batch_fund_invoice_stops_on_insufficient_liquidity() {
     assert_eq!(funded.len(), 1);
     assert_eq!(funded.get(0).unwrap(), ids.get(0).unwrap());
     assert_eq!(te.invoice.get_status(&ids.get(1).unwrap()), 1); // Listed
-    assert_eq!(te.pool.get_stats().active_invoice_count, 1);
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_deposits, DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(stats.total_funded, DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(stats.active_invoice_count, 1);
 }
 
 /// Eligibility failures are NOT treated as a capacity stop: an ineligible entry
 /// still reverts the whole batch with the same typed error `fund_invoice` raises.
 #[test]
-#[should_panic(expected = "Error(Contract, #16)")]
 fn test_batch_fund_invoice_reverts_on_already_funded_entry() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
-    let first = create_and_list(&te, &te.usdc_id);
-    te.pool.fund_invoice(&first);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    let ids = vec![&te.env, invoice_id.clone(), invoice_id.clone()];
+    let before = te.pool.get_stats();
 
-    let second = create_and_list(&te, &te.usdc_id);
-    let ids = vec![&te.env, second, first];
-    te.pool.batch_fund_invoice(&ids);
+    let result = te.pool.try_batch_fund_invoice(&ids);
+    assert_eq!(result, Err(Ok(PoolError::AlreadyFunded.into())));
+
+    let after = te.pool.get_stats();
+    assert_eq!(after.total_deposits, before.total_deposits);
+    assert_eq!(after.total_funded, before.total_funded);
+    assert_eq!(after.active_invoice_count, before.active_invoice_count);
+    assert_eq!(te.invoice.get_status(&invoice_id), 1); // The first item rolled back.
 }
 
 /// An unlisted invoice reverts the batch too (`InvoiceNotListed` = #8).
 #[test]
-#[should_panic(expected = "Error(Contract, #8)")]
 fn test_batch_fund_invoice_reverts_on_unlisted_entry() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
@@ -9315,17 +9323,31 @@ fn test_batch_fund_invoice_reverts_on_unlisted_entry() {
         &None,
     );
 
-    let ids = vec![&te.env, listed, unlisted];
-    te.pool.batch_fund_invoice(&ids);
+    let ids = vec![&te.env, listed.clone(), unlisted.clone()];
+    let before = te.pool.get_stats();
+
+    let result = te.pool.try_batch_fund_invoice(&ids);
+    assert_eq!(result, Err(Ok(PoolError::InvoiceNotListed.into())));
+
+    let after = te.pool.get_stats();
+    assert_eq!(after.total_deposits, before.total_deposits);
+    assert_eq!(after.total_funded, before.total_funded);
+    assert_eq!(after.active_invoice_count, before.active_invoice_count);
+    assert_eq!(te.invoice.get_status(&listed), 1); // The fundable first item rolled back.
+    assert_eq!(te.invoice.get_status(&unlisted), 0); // It remains unlisted.
 }
 
 #[test]
 fn test_batch_fund_invoice_on_empty_batch_is_a_noop() {
     let te = setup();
+    te.pool.deposit(&te.lp, &DEFAULT_FUNDED_AMOUNT);
     let ids = vec![&te.env];
     let funded = te.pool.batch_fund_invoice(&ids);
     assert!(funded.is_empty());
-    assert_eq!(te.pool.get_stats().total_funded, 0);
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_deposits, DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.active_invoice_count, 0);
 }
 
 #[test]
@@ -11975,6 +11997,109 @@ fn test_reconcile_donation_rejects_zero_surplus() {
     );
     assert_eq!(te.pool.get_stats().total_deposits, deposits_before);
     assert_eq!(te.env.events().all().len(), 0);
+}
+
+#[test]
+fn test_reconcile_donation_with_funded_invoice_credits_only_the_surplus() {
+    let te = setup();
+    let deposit = 100_000_000_000u128;
+    let donation = 1_234_567u128;
+    te.pool.deposit(&te.lp, &deposit);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    let funded_before = te.pool.get_stats();
+
+    MockTokenClient::new(&te.env, &te.usdc_id).transfer(&te.lp, &te.pool_id, &(donation as i128));
+
+    assert_eq!(te.pool.reconcile_donation(), donation);
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.total_deposits, deposit + donation);
+    assert_eq!(stats.total_funded, funded_before.total_funded);
+    assert_eq!(stats.active_invoice_count, 1);
+    assert_eq!(stats.total_shares, funded_before.total_shares);
+    assert_eq!(
+        te.pool.get_share_price(),
+        (deposit + donation) * SHARE_PRICE_SCALE / funded_before.total_shares
+    );
+    assert_eq!(
+        te.pool.try_reconcile_donation(),
+        Err(Ok(soroban_sdk::Error::from(
+            PoolError::NoDonationToReconcile
+        )))
+    );
+}
+
+#[test]
+fn test_reconcile_donation_after_default_uses_reduced_deposit_total() {
+    let te = setup();
+    let deposit = 100_000_000_000u128;
+    let donation = 1_234_567u128;
+    te.pool.deposit(&te.lp, &deposit);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    let due_date = te.env.ledger().timestamp() + 86_400;
+    te.env.ledger().set_timestamp(due_date + 1);
+    assert!(te.pool.handle_default(&invoice_id));
+    let after_default = te.pool.get_stats();
+    assert_eq!(
+        after_default.total_deposits,
+        deposit - DEFAULT_FUNDED_AMOUNT
+    );
+    assert_eq!(after_default.total_funded, 0);
+
+    MockTokenClient::new(&te.env, &te.usdc_id).transfer(&te.lp, &te.pool_id, &(donation as i128));
+
+    assert_eq!(te.pool.reconcile_donation(), donation);
+    let stats = te.pool.get_stats();
+    assert_eq!(
+        stats.total_deposits,
+        deposit - DEFAULT_FUNDED_AMOUNT + donation
+    );
+    assert_eq!(stats.total_funded, 0);
+    assert_eq!(stats.total_shares, after_default.total_shares);
+    assert_eq!(
+        te.pool.get_share_price(),
+        (deposit - DEFAULT_FUNDED_AMOUNT + donation) * SHARE_PRICE_SCALE
+            / after_default.total_shares
+    );
+    assert_eq!(
+        te.pool.try_reconcile_donation(),
+        Err(Ok(soroban_sdk::Error::from(
+            PoolError::NoDonationToReconcile
+        )))
+    );
+}
+
+#[test]
+fn test_deposit_reconciles_donation_before_pricing_new_lp_shares() {
+    let te = setup();
+    let existing_deposit = 10_000_000_000u128;
+    let donation = 1_000_000_000u128;
+    let joining_deposit = 10_000_000_000u128;
+    te.pool.deposit(&te.lp, &existing_deposit);
+    MockTokenClient::new(&te.env, &te.usdc_id).transfer(&te.lp, &te.pool_id, &(donation as i128));
+
+    let joining_lp = create_lp_with_balance(&te, joining_deposit as i128);
+    let joining_shares = te.pool.deposit(&joining_lp, &joining_deposit);
+
+    assert_eq!(joining_shares, 9_090_909_090);
+    let stats = te.pool.get_stats();
+    assert_eq!(
+        stats.total_deposits,
+        existing_deposit + donation + joining_deposit
+    );
+    assert_eq!(stats.total_shares, existing_deposit + joining_shares);
+    assert_eq!(te.pool.get_share_price(), 1_100_000_000_052_380_952);
+    assert_eq!(
+        te.pool.get_lp_position(&joining_lp).usdc_value,
+        9_999_999_999
+    );
+    assert_eq!(
+        te.pool.try_reconcile_donation(),
+        Err(Ok(soroban_sdk::Error::from(
+            PoolError::NoDonationToReconcile
+        )))
+    );
 }
 
 // ---------------------------------------------------------------------------

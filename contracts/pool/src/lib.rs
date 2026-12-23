@@ -685,6 +685,10 @@ impl PoolContract {
         require_not_paused(&env);
         Self::require_initialized(&env);
         lp.require_auth();
+        // Account for unsolicited tokens before minting shares. Otherwise a
+        // depositor could enter at the stale share price after a donation and
+        // capture part of the value intended for existing LPs.
+        Self::reconcile_donation_surplus(&env);
         let shares_to_issue = Self::shares_for_deposit(&env, usdc_amount);
         let cap = Self::get_lp_deposit_cap(env.clone());
         if cap != 0 {
@@ -3353,8 +3357,10 @@ impl PoolContract {
         }
     }
 
-    /// Reconciles unsolicited funding-asset tokens as an explicit donation to
-    /// the pool's existing LPs (issue #1291).
+    /// Reconciles unsolicited funding-asset tokens as a donation to existing
+    /// LPs (issue #1291). A positive surplus is also reconciled automatically
+    /// by `deposit` before new shares are priced, preventing a depositor from
+    /// entering at a stale share price after a donation.
     ///
     /// A third party can transfer tokens straight to the pool contract, which
     /// increases the live token balance without increasing `TotalDeposits`.
@@ -3386,27 +3392,38 @@ impl PoolContract {
     pub fn reconcile_donation(env: Env) -> u128 {
         require_not_paused(&env);
         Self::require_initialized(&env);
-        let totals = Self::totals(&env);
+        let donated = Self::reconcile_donation_surplus(&env);
+        if donated == 0 {
+            panic_with_error!(&env, PoolError::NoDonationToReconcile);
+        }
+        donated
+    }
+
+    /// Credit any positive unrecorded funding-asset balance without changing
+    /// shares. Deposits call this before pricing new shares; the permissionless
+    /// public endpoint uses it and rejects the no-surplus case.
+    fn reconcile_donation_surplus(env: &Env) -> u128 {
+        let totals = Self::totals(env);
         let recorded_available_liquidity = totals
             .deposits
             .checked_sub(totals.funded)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow));
-        let actual_token_balance = Self::actual_funding_asset_balance(&env);
-        let donated = actual_token_balance
-            .checked_sub(recorded_available_liquidity)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::NoDonationToReconcile));
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow));
+        let actual_token_balance = Self::actual_funding_asset_balance(env);
+        let Some(donated) = actual_token_balance.checked_sub(recorded_available_liquidity) else {
+            return 0;
+        };
         if donated == 0 {
-            panic_with_error!(&env, PoolError::NoDonationToReconcile);
+            return 0;
         }
         let new_total_deposits = totals
             .deposits
             .checked_add(donated)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow));
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow));
         env.storage()
             .instance()
             .set(&DataKey::TotalDeposits, &new_total_deposits);
-        events::donation_reconciled(&env, donated, new_total_deposits);
-        Self::extend_instance_ttl(&env);
+        events::donation_reconciled(env, donated, new_total_deposits);
+        Self::extend_instance_ttl(env);
         donated
     }
 
