@@ -5125,12 +5125,8 @@ fn test_verify_profile_with_reason_records_hash_and_emits_events() {
     let reason_hash = BytesN::from_array(&env, &[0xAB; 32]);
     assert!(client.verify_profile_with_reason(&admin, &issuer, &true, &reason_hash));
 
-    assert!(client.is_verified(&issuer));
-    assert_eq!(
-        client.get_verification_reason_hash(&issuer),
-        Some(reason_hash.clone())
-    );
-
+    // Read the event buffer before any further contract call: `events().all()`
+    // only exposes the most recent invocation.
     let events = env.events().all();
     let has_state_event = events.iter().any(|(_, topics, data)| {
         topics.len() == 2
@@ -5146,6 +5142,12 @@ fn test_verify_profile_with_reason_records_hash_and_emits_events() {
             && BytesN::<32>::try_from_val(&env, &data) == Ok(reason_hash.clone())
     });
     assert!(has_reason_event);
+
+    assert!(client.is_verified(&issuer));
+    assert_eq!(
+        client.get_verification_reason_hash(&issuer),
+        Some(reason_hash.clone())
+    );
 }
 
 #[test]
