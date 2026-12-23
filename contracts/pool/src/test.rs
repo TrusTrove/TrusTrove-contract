@@ -12009,11 +12009,7 @@ fn test_reconcile_donation_with_funded_invoice_credits_only_the_surplus() {
     te.pool.fund_invoice(&invoice_id);
     let funded_before = te.pool.get_stats();
 
-    MockTokenClient::new(&te.env, &te.usdc_id).transfer(
-        &te.lp,
-        &te.pool_id,
-        &(donation as i128),
-    );
+    MockTokenClient::new(&te.env, &te.usdc_id).transfer(&te.lp, &te.pool_id, &(donation as i128));
 
     assert_eq!(te.pool.reconcile_donation(), donation);
     let stats = te.pool.get_stats();
@@ -12045,18 +12041,20 @@ fn test_reconcile_donation_after_default_uses_reduced_deposit_total() {
     te.env.ledger().set_timestamp(due_date + 1);
     assert!(te.pool.handle_default(&invoice_id));
     let after_default = te.pool.get_stats();
-    assert_eq!(after_default.total_deposits, deposit - DEFAULT_FUNDED_AMOUNT);
+    assert_eq!(
+        after_default.total_deposits,
+        deposit - DEFAULT_FUNDED_AMOUNT
+    );
     assert_eq!(after_default.total_funded, 0);
 
-    MockTokenClient::new(&te.env, &te.usdc_id).transfer(
-        &te.lp,
-        &te.pool_id,
-        &(donation as i128),
-    );
+    MockTokenClient::new(&te.env, &te.usdc_id).transfer(&te.lp, &te.pool_id, &(donation as i128));
 
     assert_eq!(te.pool.reconcile_donation(), donation);
     let stats = te.pool.get_stats();
-    assert_eq!(stats.total_deposits, deposit - DEFAULT_FUNDED_AMOUNT + donation);
+    assert_eq!(
+        stats.total_deposits,
+        deposit - DEFAULT_FUNDED_AMOUNT + donation
+    );
     assert_eq!(stats.total_funded, 0);
     assert_eq!(stats.total_shares, after_default.total_shares);
     assert_eq!(
@@ -12079,21 +12077,23 @@ fn test_deposit_reconciles_donation_before_pricing_new_lp_shares() {
     let donation = 1_000_000_000u128;
     let joining_deposit = 10_000_000_000u128;
     te.pool.deposit(&te.lp, &existing_deposit);
-    MockTokenClient::new(&te.env, &te.usdc_id).transfer(
-        &te.lp,
-        &te.pool_id,
-        &(donation as i128),
-    );
+    MockTokenClient::new(&te.env, &te.usdc_id).transfer(&te.lp, &te.pool_id, &(donation as i128));
 
     let joining_lp = create_lp_with_balance(&te, joining_deposit as i128);
     let joining_shares = te.pool.deposit(&joining_lp, &joining_deposit);
 
     assert_eq!(joining_shares, 9_090_909_090);
     let stats = te.pool.get_stats();
-    assert_eq!(stats.total_deposits, existing_deposit + donation + joining_deposit);
+    assert_eq!(
+        stats.total_deposits,
+        existing_deposit + donation + joining_deposit
+    );
     assert_eq!(stats.total_shares, existing_deposit + joining_shares);
     assert_eq!(te.pool.get_share_price(), 1_100_000_000_052_380_952);
-    assert_eq!(te.pool.get_lp_position(&joining_lp).usdc_value, 9_999_999_999);
+    assert_eq!(
+        te.pool.get_lp_position(&joining_lp).usdc_value,
+        9_999_999_999
+    );
     assert_eq!(
         te.pool.try_reconcile_donation(),
         Err(Ok(soroban_sdk::Error::from(
