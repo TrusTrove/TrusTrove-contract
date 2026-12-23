@@ -180,10 +180,13 @@ impl MockPool {
     pub fn receive_repayment_with_refund(
         env: Env,
         _invoice_id: BytesN<32>,
-        _amount: u128,
+        amount: u128,
         refund: u128,
         _buyer: Address,
     ) -> bool {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "last_repayment_amount"), &amount);
         let key = Symbol::new(&env, "last_refund");
         env.storage().instance().set(&key, &refund);
         env.storage()
@@ -195,6 +198,13 @@ impl MockPool {
     pub fn get_last_refund(env: Env) -> u128 {
         let key = Symbol::new(&env, "last_refund");
         env.storage().instance().get(&key).unwrap_or(0)
+    }
+
+    pub fn get_last_repayment_amount(env: Env) -> u128 {
+        env.storage()
+            .instance()
+            .get(&Symbol::new(&env, "last_repayment_amount"))
+            .unwrap_or(0)
     }
 }
 
@@ -8077,6 +8087,83 @@ fn test_repay_early_reads_stored_funded_amount() {
     assert_eq!(inv.status, InvoiceStatus::Repaid);
     assert_eq!(inv.repaid_amount, face_value);
     assert_eq!(inv.remaining_balance, 0);
+}
+
+// Property test for issue #1413: both final partial repayment and early repayment
+// must split the discount identically at each timestamp.
+#[test]
+fn prop_repayment_split_is_conserved_monotonic_and_consistent() {
+    let mut runner = TestRunner::new(ProptestConfig::with_cases(10));
+    runner
+        .run(
+            &(
+                MIN_FACE_VALUE..=(u128::MAX / 86_400),
+                1u32..=5_000u32,
+                0u64..=86_398u64,
+                1u64..=86_399u64,
+            ),
+            |(face_value, discount_bps, elapsed, later_elapsed)| {
+                let later_elapsed = elapsed + later_elapsed.min(86_399 - elapsed);
+                let discount = face_value * discount_bps as u128 / 10_000;
+                let funded_amount = face_value - discount;
+                let term = 86_400u64;
+                let expected_earned = discount * elapsed as u128 / term as u128;
+                let expected_refund = discount - expected_earned;
+
+                let (env, client, issuer, buyer, _, asset) = setup();
+                let funded_at = env.ledger().timestamp();
+                let due_date = funded_at + term;
+                let id = client.create(&issuer, &buyer, &face_value, &due_date, &asset, &None);
+                attest(&env, &client, &id);
+                client.list_for_financing(&id, &discount_bps);
+                let pool = mock_pool_with_asset(&env, &asset);
+                client.set_pool_contract(&pool);
+                let escrow = mock_escrow_for_pool(&env, &pool, &asset);
+                client.set_escrow_contract(&escrow);
+                client.mark_funded(&id, &pool, &asset, &funded_amount);
+                client.mark_shipped(&id);
+                client.confirm_delivery(&id, &issuer);
+                client.confirm_delivery(&id, &buyer);
+                env.ledger().set_timestamp(funded_at + elapsed);
+                mint_tokens(&env, &asset, &buyer, face_value as i128);
+                prop_assert!(client.repay_partial(&id, &face_value));
+                let partial_pool = MockPoolClient::new(&env, &pool);
+                let partial_refund = partial_pool.get_last_refund();
+                prop_assert_eq!(partial_pool.get_last_repayment_amount(), face_value);
+
+                let (env, client, issuer, buyer, _, asset) = setup();
+                let funded_at = env.ledger().timestamp();
+                let due_date = funded_at + term;
+                let id = client.create(&issuer, &buyer, &face_value, &due_date, &asset, &None);
+                attest(&env, &client, &id);
+                client.list_for_financing(&id, &discount_bps);
+                let pool = mock_pool_with_asset(&env, &asset);
+                client.set_pool_contract(&pool);
+                let escrow = mock_escrow_for_pool(&env, &pool, &asset);
+                client.set_escrow_contract(&escrow);
+                client.mark_funded(&id, &pool, &asset, &funded_amount);
+                client.mark_shipped(&id);
+                client.confirm_delivery(&id, &issuer);
+                client.confirm_delivery(&id, &buyer);
+                env.ledger().set_timestamp(funded_at + elapsed);
+                mint_tokens(&env, &asset, &buyer, face_value as i128);
+                prop_assert!(client.repay_early(&id));
+                let early_pool = MockPoolClient::new(&env, &pool);
+                let early_refund = early_pool.get_last_refund();
+                prop_assert_eq!(early_pool.get_last_repayment_amount(), face_value);
+
+                prop_assert_eq!(partial_refund, expected_refund);
+                prop_assert_eq!(early_refund, expected_refund);
+                prop_assert_eq!(partial_refund + expected_earned, discount);
+                prop_assert_eq!(early_refund + expected_earned, discount);
+
+                let refund_at = |elapsed: u64| discount - discount * elapsed as u128 / term as u128;
+                prop_assert!(refund_at(later_elapsed) <= expected_refund);
+                prop_assert_eq!(refund_at(elapsed), expected_refund);
+                Ok(())
+            },
+        )
+        .unwrap();
 }
 
 //  ISSUE #949: REPAY_EARLY REFUND BOUNDARIES
