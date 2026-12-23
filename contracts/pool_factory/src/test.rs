@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _},
     xdr::ToXdr,
-    Address, Bytes, BytesN, Env, Map, String, Symbol, TryFromVal,
+    Address, Bytes, BytesN, Env, IntoVal, Map, String, Symbol, TryFromVal,
 };
 use trusttrove_invoice::InvoiceContractClient;
 use trusttrove_pool::PoolContractClient;
@@ -142,6 +142,22 @@ fn new_escrow_for_pool(env: &Env, admin: &Address, asset: &Address, pool: &Addre
         trusttrove_escrow::EscrowContract,
         (admin.clone(), pool.clone(), asset.clone()),
     )
+}
+
+fn assert_factory_registration_unchanged(
+    te: &TestEnv,
+    asset: &Address,
+    prior_pool: Option<Address>,
+) {
+    let assets = te.factory.list_assets();
+    match &prior_pool {
+        Some(_) => {
+            assert_eq!(assets.len(), 1);
+            assert_eq!(assets.get(0), Some(asset.clone()));
+        }
+        None => assert!(assets.is_empty()),
+    }
+    assert_eq!(te.factory.get_pool_for_asset(asset), prior_pool);
 }
 
 /// The `trusttrove_pool.wasm` artifact that `register_asset` deploys.
@@ -378,8 +394,7 @@ fn test_register_asset_duplicate_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4)")]
-fn test_register_asset_with_uninitialized_invoice_panics() {
+fn test_register_asset_with_uninitialized_invoice_leaves_factory_unchanged() {
     let te = setup();
     // An invoice contract whose config is missing reports no registry, so
     // the pool cannot be wired and registration is rejected rather than
@@ -396,12 +411,76 @@ fn test_register_asset_with_uninitialized_invoice_panics() {
             .remove(&trusttrove_invoice::DataKey::RegistryContract);
     });
 
-    te.factory.register_asset(
-        &te.asset,
-        &te.pool_wasm_hash,
-        &uninitialized_invoice,
-        &te.escrow_id,
+    let result = te.env.try_invoke_contract::<Address, soroban_sdk::Error>(
+        &te.factory_id,
+        &Symbol::new(&te.env, "register_asset"),
+        (
+            te.asset.clone(),
+            te.pool_wasm_hash.clone(),
+            uninitialized_invoice,
+            te.escrow_id.clone(),
+        )
+            .into_val(&te.env),
     );
+    assert!(result.is_err());
+    assert_factory_registration_unchanged(&te, &te.asset, None);
+}
+
+#[test]
+fn test_register_asset_with_mismatched_escrow_leaves_factory_unchanged() {
+    let te = setup();
+    let wrong_asset = Address::generate(&te.env);
+    let wrong_escrow = new_escrow(&te.env, &te.admin, &wrong_asset);
+
+    let result = te.env.try_invoke_contract::<Address, soroban_sdk::Error>(
+        &te.factory_id,
+        &Symbol::new(&te.env, "register_asset"),
+        (
+            te.asset.clone(),
+            te.pool_wasm_hash.clone(),
+            te.invoice_id.clone(),
+            wrong_escrow,
+        )
+            .into_val(&te.env),
+    );
+    assert!(result.is_err());
+    assert_factory_registration_unchanged(&te, &te.asset, None);
+}
+
+#[test]
+fn test_register_asset_with_missing_wasm_leaves_factory_unchanged() {
+    let te = setup();
+    let missing_wasm_hash = BytesN::from_array(&te.env, &[0xA5; 32]);
+
+    let result = te.env.try_invoke_contract::<Address, soroban_sdk::Error>(
+        &te.factory_id,
+        &Symbol::new(&te.env, "register_asset"),
+        (
+            te.asset.clone(),
+            missing_wasm_hash,
+            te.invoice_id.clone(),
+            te.escrow_id.clone(),
+        )
+            .into_val(&te.env),
+    );
+    assert!(result.is_err());
+    assert_factory_registration_unchanged(&te, &te.asset, None);
+}
+
+#[test]
+fn test_register_existing_pool_after_register_asset_leaves_factory_unchanged() {
+    let te = setup();
+    let deployed_pool = register_asset(&te, &te.asset);
+    let assets_before = te.factory.list_assets();
+
+    let result = te.env.try_invoke_contract::<(), soroban_sdk::Error>(
+        &te.factory_id,
+        &Symbol::new(&te.env, "register_existing_pool"),
+        (te.asset.clone(), Address::generate(&te.env)).into_val(&te.env),
+    );
+    assert!(result.is_err());
+    assert_eq!(te.factory.list_assets(), assets_before);
+    assert_factory_registration_unchanged(&te, &te.asset, Some(deployed_pool));
 }
 
 #[test]
