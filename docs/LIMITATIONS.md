@@ -84,8 +84,8 @@ the *Relative Budget* column are still derived from code analysis.
 | `invoice::list_for_financing` | 0 | 0 | — | — | Low |
 | `invoice::batch_list_for_financing` | 0 | 0 | — | — | Low per entry, **up to 50× `list_for_financing`** |
 | `invoice::mark_funded` | 0 | 0 | — | — | Low |
-| `invoice::repay` | 1 (`receive_repayment`) | 1 (buyer → pool) | [measured](#automated-budget-benchmarks) | [measured](#automated-budget-benchmarks) | Medium |
-| `invoice::trigger_default` | 1 (`handle_default`) | 0 | — | — | Medium |
+| `invoice::repay` | 2 (escrow.release_to_pool, pool.receive_repayment_with_refund) | 2 (buyer → escrow, escrow → pool) | [measured](#automated-budget-benchmarks) | [measured](#automated-budget-benchmarks) | Medium |
+| `invoice::trigger_default` | 2 (pool.handle_default, escrow.handle_default) | 0 | — | — | Medium |
 | `pool::deposit` (before refactor) | 0 | 1 (LP → pool) | ~456,800 | ~73,400 | Low-Medium |
 | `pool::deposit` (after `mint()`) | 0 | 1 (LP → pool) | 457,992 | 73,495 | Low-Medium |
 | `pool::withdraw` (before refactor) | 0 | 1 (pool → LP) | ~450,500 | ~63,550 | Medium |
@@ -426,9 +426,9 @@ are provided where available.
 - `cargo-soroban` integration for automated WASM budget reporting — test-host
   budget harness shipped (#734, [Automated Budget Benchmarks](#automated-budget-benchmarks));
   on-network WASM fee reporting via `simulateTransaction` is still planned
-- TypeScript SDK for contract interaction
+
 - Automated fuzz testing across all four contracts
-- Smart-contract upgrade mechanism (`__constructor` + `__upgrade`)
+
 
 > **Note:** Partial repayments are supported on both paths. On the
 > **escrow** path, `escrow::release_to_pool(invoice_id, repayment_amount)`
@@ -498,6 +498,9 @@ the 2025-07-25 revision.
     the pool's token balance; shares are still never burned, preserving
     #439's no-burn property). No marker still reverts with
     `EscrowDefaultNotReleased` (#21).
+
+- **Smart-contract upgrade mechanism (`__constructor` + `__upgrade`).** Every contract now exposes `__constructor` (atomic deployment, issue #827) and `upgrade(new_wasm_hash)` (admin‑gated), so the protocol can be upgraded in place without redeploying. See issue #827.
+- **TypeScript SDK for contract interaction.** Client bindings are generated under `bindings/ts/` and verified in CI (see issue #1205).
 
 ---
 
