@@ -183,21 +183,30 @@ fn deploy_v1(v1: &WasmSet) -> Deployment {
     invoice_client.set_pool_contract(&pool);
     invoice_client.set_escrow_contract(&escrow);
     let due_date = env.ledger().timestamp() + 30 * 86_400;
-    // The baseline Wasm predates the optional `memo_hash` argument added in
-    // #1141, so invoke its 5-argument `create` directly. The candidate client
-    // is used for upgrades and post-upgrade writes below.
-    let invoice_id: BytesN<32> = env.invoke_contract(
-        &invoice,
-        &Symbol::new(&env, "create"),
-        (
-            issuer.clone(),
-            buyer.clone(),
-            FACE_VALUE,
-            due_date,
-            usdc.clone(),
-        )
-            .into_val(&env),
+    // CI uses the PR base, which can be newer than the five-argument
+    // invoice ABI. Only retry a shorter call for an arity mismatch.
+    let create = Symbol::new(&env, "create");
+    let args = (
+        issuer.clone(),
+        buyer.clone(),
+        FACE_VALUE,
+        due_date,
+        usdc.clone(),
     );
+    let mut with_memo: soroban_sdk::Vec<soroban_sdk::Val> = args.clone().into_val(&env);
+    with_memo.push_back(soroban_sdk::Val::VOID.into());
+    let invoice_id = match env
+        .try_invoke_contract::<BytesN<32>, soroban_sdk::Error>(&invoice, &create, with_memo)
+    {
+        Ok(Ok(id)) => id,
+        Err(Ok(error))
+            if error.is_type(soroban_sdk::xdr::ScErrorType::WasmVm)
+                && error.is_code(soroban_sdk::xdr::ScErrorCode::UnexpectedSize) =>
+        {
+            env.invoke_contract(&invoice, &create, args.into_val(&env))
+        }
+        other => panic!("baseline invoice creation failed: {other:?}"),
+    };
     assert_eq!(
         invoice_client.get(&invoice_id).id,
         invoice_id,
@@ -358,8 +367,7 @@ fn v1_state_survives_wasm_upgrade_and_stays_writable() {
     let escrow = EscrowContractClient::new(&d.env, &d.escrow);
     let pool = PoolContractClient::new(&d.env, &d.pool);
 
-    // The upgraded escrow must decode the pre-upgrade history entries: they
-    // predate the `sequence` field added in #1203 and surface with `0`.
+    // A lock always has release sequence zero, including on legacy layouts.
     let history = escrow.get_history(&d.invoice_id);
     assert_eq!(history.len(), 1, "upgrade lost the v1 escrow history entry");
     assert_eq!(history.get(0).unwrap().sequence, 0);
@@ -383,6 +391,14 @@ fn v1_state_survives_wasm_upgrade_and_stays_writable() {
 
     escrow.lock(&second_invoice, &LOCK_AMOUNT, &d.issuer);
     assert_eq!(escrow.get_locked(&second_invoice), LOCK_AMOUNT);
+    assert_eq!(
+        escrow
+            .get_history(&second_invoice)
+            .get(0)
+            .unwrap()
+            .ledger_sequence,
+        Some(d.env.ledger().sequence())
+    );
     assert_eq!(escrow.get_locked(&d.invoice_id), LOCK_AMOUNT);
 
     let shares_before = pool.balance(&d.lp);
