@@ -11715,6 +11715,241 @@ fn test_lifetime_repaid_volume_counts_full_amounts_including_early_repayment() {
 }
 
 // ---------------------------------------------------------------------------
+// ISSUE #1410: LIFETIME VOLUME COUNTERS ACROSS DEPOSITS, WITHDRAWALS, FAILURES
+// ---------------------------------------------------------------------------
+//
+// The deposited / withdrawn / repaid counters (#1172-#1174) must equal the sum
+// of *successful* operation amounts, be monotonic across interleaved flows,
+// survive a full withdrawal and re-deposit, ignore share transfers, and not
+// move when a call reverts.
+
+/// Snapshot of the three lifetime volume counters, so each test can assert
+/// that none of them moved (or exactly which one did).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LifetimeVolumes {
+    deposited: u128,
+    withdrawn: u128,
+    repaid: u128,
+}
+
+fn lifetime_volumes(te: &TestEnv) -> LifetimeVolumes {
+    LifetimeVolumes {
+        deposited: te.pool.get_lifetime_deposited_volume(),
+        withdrawn: te.pool.get_lifetime_withdrawn_volume(),
+        repaid: te.pool.get_lifetime_repaid_volume(),
+    }
+}
+
+fn assert_monotonic(before: LifetimeVolumes, after: LifetimeVolumes) {
+    assert!(
+        after.deposited >= before.deposited,
+        "deposited volume decreased"
+    );
+    assert!(
+        after.withdrawn >= before.withdrawn,
+        "withdrawn volume decreased"
+    );
+    assert!(after.repaid >= before.repaid, "repaid volume decreased");
+}
+
+#[test]
+fn test_lifetime_counters_equal_sums_of_successful_operations_and_are_monotonic() {
+    let te = setup();
+    let lp2 = Address::generate(&te.env);
+    fund_lp(&te.env, &te.usdc_id, &lp2);
+
+    let mut deposited = 0u128;
+    let mut withdrawn = 0u128;
+    let mut repaid = 0u128;
+    let mut last = lifetime_volumes(&te);
+    assert_eq!(
+        last,
+        LifetimeVolumes {
+            deposited: 0,
+            withdrawn: 0,
+            repaid: 0
+        }
+    );
+
+    let mut check = |te: &TestEnv, d: u128, w: u128, r: u128| {
+        let now = lifetime_volumes(te);
+        assert_monotonic(last, now);
+        assert_eq!(
+            now,
+            LifetimeVolumes {
+                deposited: d,
+                withdrawn: w,
+                repaid: r
+            }
+        );
+        last = now;
+    };
+
+    te.pool.deposit(&te.lp, &60_000_000_000);
+    deposited += 60_000_000_000;
+    check(&te, deposited, withdrawn, repaid);
+
+    te.pool.deposit(&lp2, &40_000_000_000);
+    deposited += 40_000_000_000;
+    check(&te, deposited, withdrawn, repaid);
+
+    // Funding an invoice moves liquidity but is not an LP or buyer flow.
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    check(&te, deposited, withdrawn, repaid);
+
+    withdrawn += te.pool.withdraw(&lp2, &10_000_000_000);
+    check(&te, deposited, withdrawn, repaid);
+
+    assert!(te.pool.receive_repayment(&invoice_id, &DEFAULT_FACE_VALUE));
+    repaid += DEFAULT_FACE_VALUE;
+    check(&te, deposited, withdrawn, repaid);
+
+    te.pool.deposit(&lp2, &5_000_000_000);
+    deposited += 5_000_000_000;
+    check(&te, deposited, withdrawn, repaid);
+
+    withdrawn += te.pool.withdraw(&te.lp, &20_000_000_000);
+    check(&te, deposited, withdrawn, repaid);
+
+    // Gross counters differ from the net TotalDeposits figure.
+    assert!(te.pool.get_stats().total_deposits < deposited);
+}
+
+#[test]
+fn test_lifetime_counters_survive_full_withdrawal_and_redeposit() {
+    let te = setup();
+    let first = 10_000_000_000u128;
+    te.pool.deposit(&te.lp, &first);
+    let shares = te.pool.get_lp_position(&te.lp).shares;
+    let returned = te.pool.withdraw(&te.lp, &shares);
+    assert_eq!(te.pool.get_lp_position(&te.lp).shares, 0);
+    assert_eq!(te.pool.get_stats().total_deposits, 0);
+    assert_eq!(
+        lifetime_volumes(&te),
+        LifetimeVolumes {
+            deposited: first,
+            withdrawn: returned,
+            repaid: 0
+        }
+    );
+
+    // A fresh cycle adds to, rather than resets, the lifetime totals.
+    let second = 7_000_000_000u128;
+    te.pool.deposit(&te.lp, &second);
+    let shares = te.pool.get_lp_position(&te.lp).shares;
+    let returned_again = te.pool.withdraw(&te.lp, &shares);
+    assert_eq!(
+        lifetime_volumes(&te),
+        LifetimeVolumes {
+            deposited: first + second,
+            withdrawn: returned + returned_again,
+            repaid: 0
+        }
+    );
+}
+
+#[test]
+fn test_lifetime_counters_ignore_reverted_calls() {
+    let te = setup();
+    let deposit = 100_000_000_000u128;
+    te.pool.deposit(&te.lp, &deposit);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    let before = lifetime_volumes(&te);
+
+    // Withdrawal rejected because funded liquidity is locked in the invoice.
+    let shares = te.pool.get_lp_position(&te.lp).shares;
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &shares),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::InsufficientLiquidity as u32
+        )))
+    );
+    assert_eq!(lifetime_volumes(&te), before);
+
+    // Other rejected withdrawals and deposits.
+    assert!(te.pool.try_withdraw(&te.lp, &0).is_err());
+    assert!(te.pool.try_withdraw(&te.lp, &(shares + 1)).is_err());
+    let stranger = Address::generate(&te.env);
+    assert!(te.pool.try_withdraw(&stranger, &1).is_err());
+    assert!(te.pool.try_deposit(&te.lp, &0).is_err());
+    assert_eq!(lifetime_volumes(&te), before);
+
+    // A repayment for an unknown invoice reverts without counting.
+    let unknown = BytesN::from_array(&te.env, &[7u8; 32]);
+    assert!(te
+        .pool
+        .try_receive_repayment(&unknown, &DEFAULT_FACE_VALUE)
+        .is_err());
+    assert_eq!(lifetime_volumes(&te), before);
+
+    // The settled repayment counts once; a replay reverts and does not.
+    assert!(te.pool.receive_repayment(&invoice_id, &DEFAULT_FACE_VALUE));
+    let after_repay = lifetime_volumes(&te);
+    assert_eq!(after_repay.repaid, before.repaid + DEFAULT_FACE_VALUE);
+    assert!(te
+        .pool
+        .try_receive_repayment(&invoice_id, &DEFAULT_FACE_VALUE)
+        .is_err());
+    assert_eq!(lifetime_volumes(&te), after_repay);
+
+    // Once liquidity is back, the same withdrawal succeeds and counts.
+    let returned = te.pool.withdraw(&te.lp, &shares);
+    assert_eq!(
+        lifetime_volumes(&te),
+        LifetimeVolumes {
+            withdrawn: after_repay.withdrawn + returned,
+            ..after_repay
+        }
+    );
+}
+
+#[test]
+fn test_lifetime_counters_unchanged_by_share_transfers() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let recipient = Address::generate(&te.env);
+    let spender = Address::generate(&te.env);
+    let before = lifetime_volumes(&te);
+
+    te.pool.transfer_shares(&te.lp, &recipient, &2_000_000_000);
+    assert_eq!(lifetime_volumes(&te), before);
+
+    te.pool.transfer(&te.lp, &recipient, &1_000_000_000);
+    assert_eq!(lifetime_volumes(&te), before);
+
+    te.pool.approve(
+        &te.lp,
+        &spender,
+        &1_000_000_000,
+        &(te.env.ledger().sequence() + 100),
+    );
+    te.pool
+        .transfer_from(&spender, &te.lp, &recipient, &1_000_000_000);
+    assert_eq!(lifetime_volumes(&te), before);
+
+    // A rejected transfer does not move them either.
+    assert!(te
+        .pool
+        .try_transfer(&recipient, &te.lp, &1_000_000_000_000)
+        .is_err());
+    assert_eq!(lifetime_volumes(&te), before);
+
+    // The recipient redeeming transferred shares counts as a withdrawal of
+    // exactly the amount returned, and does not touch the deposit counter.
+    let shares = te.pool.get_lp_position(&recipient).shares;
+    let returned = te.pool.withdraw(&recipient, &shares);
+    assert_eq!(
+        lifetime_volumes(&te),
+        LifetimeVolumes {
+            withdrawn: before.withdrawn + returned,
+            ..before
+        }
+    );
+}
+
+// ---------------------------------------------------------------------------
 // ISSUE #1166: SHARE PRICE AS A FIXED-POINT VIEW
 // ---------------------------------------------------------------------------
 //
