@@ -200,6 +200,11 @@ pub enum DataKey {
     LifetimeRefundVolume,
     MinRetainedLiquidity,
     LpDepositCap,
+    /// Admin-configured per-LP deposit lock period in seconds (issue #1283).
+    /// Deposits made before this duration elapses cannot be withdrawn.
+    DepositLockPeriod,
+    /// Timestamp or ledger timestamp when an LP's active deposit unlocks (issue #1283).
+    LPUnlockTime(Address),
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,

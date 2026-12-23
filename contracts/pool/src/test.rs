@@ -1138,6 +1138,96 @@ fn test_withdraw_returns_correct_usdc() {
 }
 
 #[test]
+fn test_deposit_lock_defaults_to_zero_and_allows_immediate_withdraw() {
+    let te = setup();
+    assert_eq!(te.pool.get_deposit_lock_period(), 0);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(te.pool.withdraw(&te.lp, &10_000_000_000), 10_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_blocks_withdraw_until_period_elapses() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    assert_eq!(te.pool.get_deposit_lock_period(), 500);
+
+    te.pool.deposit(&te.lp, &10_000_000_000);
+
+    te.env.ledger().set_timestamp(1_200);
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &10_000_000_000),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+
+    te.env.ledger().set_timestamp(1_500);
+    assert_eq!(te.pool.withdraw(&te.lp, &10_000_000_000), 10_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_restarts_from_the_latest_deposit() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    te.pool.deposit(&te.lp, &5_000_000_000);
+
+    te.env.ledger().set_timestamp(1_400);
+    te.pool.deposit(&te.lp, &5_000_000_000);
+
+    // The first deposit alone would be unlocked at 1_500, but the second
+    // pushes the LP's unlock time to 1_900.
+    te.env.ledger().set_timestamp(1_600);
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &1_000_000_000),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+    te.env.ledger().set_timestamp(1_900);
+    assert_eq!(te.pool.withdraw(&te.lp, &1_000_000_000), 1_000_000_000);
+}
+
+#[test]
+fn test_withdraw_with_min_amount_succeeds_when_proceeds_meet_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let out = te
+        .pool
+        .withdraw_with_min_amount(&te.lp, &5_000_000_000, &5_000_000_000);
+    assert_eq!(out, 5_000_000_000);
+}
+
+#[test]
+fn test_withdraw_with_min_amount_reverts_when_proceeds_are_below_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(
+        te.pool
+            .try_withdraw_with_min_amount(&te.lp, &5_000_000_000, &5_000_000_001),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::MinimumProceedsNotMet as u32
+        )))
+    );
+}
+
+#[test]
+fn test_withdraw_with_min_amount_still_honours_the_deposit_lock() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(
+        te.pool
+            .try_withdraw_with_min_amount(&te.lp, &1_000_000_000, &1),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #5)")]
 fn test_withdraw_fails_if_insufficient_liquidity() {
     let te = setup();
@@ -9721,6 +9811,11 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// stamp it into the history entry, so `release_to_issuer` on the funding
 /// payout path costs more than the #1296 ceilings. The flow measures
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
+///
+/// Re-pinned by #1283: the pool now carries the per-LP deposit-lock keys, and
+/// the coverage build of this flow measures cpu = 2,008,032 / mem = 451,828, so
+/// the ceilings move from 1,990,000 / 450,000 to 2,050,000 / 470,000 (about 2-4%
+/// headroom over that run).
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9734,11 +9829,11 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 1_990_000,
+        cpu < 2_050_000,
         "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 450_000,
+        mem < 470_000,
         "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
     );
 }

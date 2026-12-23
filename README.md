@@ -447,6 +447,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
 | Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
+| Registry | `batch_get_profile_roles` | `batch_get_profile_roles(addresses: Vec<Address>) -> Vec<(Address, Option<Role>)>` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
 | Registry | `batch_revoke` | `batch_revoke(addresses: Vec<Address>) -> Vec<Address>` |
@@ -503,6 +504,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `set_asset_metadata` | `set_asset_metadata(asset: Address, code: Option<String>, decimals: Option<u32>) -> ()` |
 | Invoice | `get_asset_metadata` | `get_asset_metadata(asset: Address) -> Option<AssetMetadata>` |
 | Invoice | `create` | `create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
+| Invoice | `create_with_po_hash` | `create_with_po_hash(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>, po_hash: BytesN<32>) -> BytesN<32>` |
 | Invoice | `create_with_memo` | `create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
 | Invoice | `batch_create` | `batch_create(issuer: Address, entries: Vec<(Address, u128, u64, Address)>) -> Vec<BytesN<32>>` |
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
@@ -515,6 +517,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_issuer_confirmed_at` | `get_issuer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_buyer_confirmed_at` | `get_buyer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_memo_hash` | `get_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `get_purchase_order_hash` | `get_purchase_order_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_issuer_memo_hash` | `get_issuer_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
@@ -614,6 +617,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_history_page` | `get_history_page(invoice_id: BytesN<32>, offset: u32, limit: u32) -> (Vec<EscrowEvent>, u32)` |
 | Escrow | `get_release_authorization` | `get_release_authorization(caller: Address) -> ReleaseAuthorization` |
 | Pool | `__constructor` | `__constructor(admin: Address, invoice_contract: Address, escrow_contract: Address, funding_asset: Address, registry_contract: Address, treasury: Address, min_initial_deposit: u128, share_name: String, share_symbol: String, share_decimals: u32) -> ()` |
+| Pool | `set_deposit_lock_period` | `set_deposit_lock_period(lock_period_secs: u64) -> ()` |
+| Pool | `get_deposit_lock_period` | `get_deposit_lock_period() -> u64` |
 | Pool | `get_funding_asset` | `get_funding_asset() -> Address` |
 | Pool | `get_usdc_asset` | `get_usdc_asset() -> Address` |
 | Pool | `decimals` | `decimals() -> u32` |
@@ -632,6 +637,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `preview_deposit` | `preview_deposit(usdc_amount: u128) -> u128` |
 | Pool | `preview_withdraw` | `preview_withdraw(shares: u128) -> u128` |
 | Pool | `preview_withdraw_breakdown` | `preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview` |
+| Pool | `withdraw_with_min_amount` | `withdraw_with_min_amount(lp: Address, shares: u128, min_amount: u128) -> u128` |
 | Pool | `withdraw` | `withdraw(lp: Address, shares: u128) -> u128` |
 | Pool | `transfer` | `transfer(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `transfer_shares` | `transfer_shares(from: Address, to: Address, amount: i128) -> ()` |
@@ -690,7 +696,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 268 public entry points across five deployable contracts.**
+**Total: 274 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->

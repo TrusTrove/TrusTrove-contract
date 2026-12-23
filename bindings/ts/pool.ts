@@ -49,6 +49,8 @@ export enum PoolError {
   UnderMinimumFunding = 32,
   MaxLossExceeded = 33,
   NoDonationToReconcile = 34,
+  MinimumProceedsNotMet = 35,
+  DepositLocked = 36,
 }
 
 export type FundingRejectionReason =
@@ -139,6 +141,7 @@ export interface PoolClient {
   fund_invoice(args: { invoice_id: BytesN<32> }): Promise<boolean>;
   get_admin(): Promise<Address>;
   get_asset_balance_reconciliation(): Promise<AssetBalanceReconciliation>;
+  get_deposit_lock_period(): Promise<u64>;
   get_escrow_contract(): Promise<Address>;
   get_fee_bps(): Promise<u32>;
   get_funded_amount(args: { invoice_id: BytesN<32> }): Promise<Option<u128>>;
@@ -179,6 +182,7 @@ export interface PoolClient {
   receive_repayment(args: { invoice_id: BytesN<32>; amount: u128 }): Promise<boolean>;
   receive_repayment_with_refund(args: { invoice_id: BytesN<32>; amount: u128; refund: u128; buyer: Address }): Promise<boolean>;
   reconcile_donation(): Promise<u128>;
+  set_deposit_lock_period(args: { lock_period_secs: u64 }): Promise<void>;
   set_lp_deposit_cap(args: { amount: u128 }): Promise<void>;
   set_max_invoice_exposure(args: { max_bps: u32 }): Promise<boolean>;
   set_max_loss_threshold(args: { threshold_bps: Option<u32> }): Promise<boolean>;
@@ -197,6 +201,7 @@ export interface PoolClient {
   unpause(): Promise<void>;
   upgrade(args: { new_wasm_hash: BytesN<32> }): Promise<void>;
   withdraw(args: { lp: Address; shares: u128 }): Promise<u128>;
+  withdraw_with_min_amount(args: { lp: Address; shares: u128; min_amount: u128 }): Promise<u128>;
 }
 
-export const POOL_METHODS = ["__constructor", "allowance", "approve", "backfill_cumulative_funded", "backfill_funded_invoice_buyer", "balance", "batch_fund_invoice", "decimals", "deposit", "fund_invoice", "get_admin", "get_asset_balance_reconciliation", "get_escrow_contract", "get_fee_bps", "get_funded_amount", "get_funding_asset", "get_funding_eligibility", "get_invoice_contract", "get_lifetime_deposited_volume", "get_lifetime_funded_volume", "get_lifetime_refund_volume", "get_lifetime_repaid_volume", "get_lifetime_withdrawn_volume", "get_lp_deposit_cap", "get_lp_position", "get_max_fundable_amount", "get_max_invoice_exposure_bps", "get_max_loss_threshold", "get_max_time_to_maturity", "get_min_discount_bps", "get_min_fund_principal", "get_min_retained_liquidity", "get_pool_config", "get_pool_state_hash", "get_protocol_fee_bps", "get_realized_loss_ratio_bps", "get_share_price", "get_stats", "get_suggested_discount_bps", "get_treasury", "get_treasury_address", "get_usdc_asset", "get_utilization_rate", "handle_default", "name", "pause", "preview_deposit", "preview_withdraw", "preview_withdraw_breakdown", "receive_repayment", "receive_repayment_with_refund", "reconcile_donation", "set_lp_deposit_cap", "set_max_invoice_exposure", "set_max_loss_threshold", "set_max_time_to_maturity", "set_max_utilization", "set_min_discount", "set_min_fund_principal", "set_min_retained_liquidity", "set_protocol_fee", "symbol", "total_supply", "transfer", "transfer_from", "transfer_ownership", "transfer_shares", "unpause", "upgrade", "withdraw"] as const;
+export const POOL_METHODS = ["__constructor", "allowance", "approve", "backfill_cumulative_funded", "backfill_funded_invoice_buyer", "balance", "batch_fund_invoice", "decimals", "deposit", "fund_invoice", "get_admin", "get_asset_balance_reconciliation", "get_deposit_lock_period", "get_escrow_contract", "get_fee_bps", "get_funded_amount", "get_funding_asset", "get_funding_eligibility", "get_invoice_contract", "get_lifetime_deposited_volume", "get_lifetime_funded_volume", "get_lifetime_refund_volume", "get_lifetime_repaid_volume", "get_lifetime_withdrawn_volume", "get_lp_deposit_cap", "get_lp_position", "get_max_fundable_amount", "get_max_invoice_exposure_bps", "get_max_loss_threshold", "get_max_time_to_maturity", "get_min_discount_bps", "get_min_fund_principal", "get_min_retained_liquidity", "get_pool_config", "get_pool_state_hash", "get_protocol_fee_bps", "get_realized_loss_ratio_bps", "get_share_price", "get_stats", "get_suggested_discount_bps", "get_treasury", "get_treasury_address", "get_usdc_asset", "get_utilization_rate", "handle_default", "name", "pause", "preview_deposit", "preview_withdraw", "preview_withdraw_breakdown", "receive_repayment", "receive_repayment_with_refund", "reconcile_donation", "set_deposit_lock_period", "set_lp_deposit_cap", "set_max_invoice_exposure", "set_max_loss_threshold", "set_max_time_to_maturity", "set_max_utilization", "set_min_discount", "set_min_fund_principal", "set_min_retained_liquidity", "set_protocol_fee", "symbol", "total_supply", "transfer", "transfer_from", "transfer_ownership", "transfer_shares", "unpause", "upgrade", "withdraw", "withdraw_with_min_amount"] as const;
