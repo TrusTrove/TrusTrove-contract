@@ -1518,17 +1518,18 @@ impl RegistryContract {
     /// reinstatement from a generic verification toggle.
     ///
     /// # State transition rule (#982)
-    /// Only a `Revoked` profile may be reinstated, and reinstatement always
-    /// lands in `Verified`. Calling it on a `Pending` profile (registered
-    /// but never verified) or on an already `Verified` profile is an invalid
+    /// Only a previously verified `Revoked` profile may be reinstated, and
+    /// reinstatement always lands in `Verified`. Calling it on a `Pending`
+    /// profile (registered but never verified), on a never-verified profile
+    /// that was revoked, or on an already `Verified` profile is an invalid
     /// state transition and panics with
     /// [`RegistryError::InvalidStateTransition`] without writing storage or
     /// emitting `address_reinstated`. This keeps `reinstate` from being used
-    /// as an undocumented alternate path to verify a `Pending` profile (use
-    /// `verify_profile` for that), keeps the `address_reinstated` event
-    /// honest for off-chain indexers — it is only ever emitted for an actual
-    /// un-revocation — and makes the rejected calls explicit instead of
-    /// silently succeeding.
+    /// as an undocumented alternate path to verify a `Pending` or rejected
+    /// profile (use `verify_profile` for that), keeps the `address_reinstated`
+    /// event honest for off-chain indexers — it is only ever emitted for an
+    /// actual un-revocation — and makes the rejected calls explicit instead
+    /// of silently succeeding.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -1563,11 +1564,12 @@ impl RegistryContract {
             .persistent()
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
-        if !profile.revoked() {
+        if !profile.revoked() || !Self::was_ever_verified(&env, &address) {
             panic_with_error!(&env, RegistryError::InvalidStateTransition);
         }
         profile.set_verified(true);
         profile.set_revoked(false);
+        Self::mark_ever_verified(&env, &address);
         let verified_since_key = DataKey::VerifiedSince(address.clone());
         env.storage()
             .persistent()
@@ -1607,7 +1609,9 @@ impl RegistryContract {
     ///   [`issue_verifier_permit`](Self::issue_verifier_permit)).
     /// * `address` - The registered address whose verification changes.
     /// * `verify` - `true` to verify (also clears the revoked flag), `false`
-    ///   to un-verify (also marks the profile revoked).
+    ///   to un-verify. Un-verifying a previously verified profile marks it
+    ///   revoked; rejecting a never-verified (Pending) profile leaves it
+    ///   Pending so it stays ineligible for `reinstate`.
     ///
     /// # Repeated calls
     /// Calling with the value the profile already holds is NOT an idempotent
@@ -2453,6 +2457,30 @@ impl RegistryContract {
                 .persistent()
                 .extend_ttl(&changed_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
         }
+        let ever_verified_key = DataKey::EverVerified(address.clone());
+        if env.storage().persistent().has(&ever_verified_key) {
+            env.storage()
+                .persistent()
+                .extend_ttl(&ever_verified_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+    }
+
+    /// Returns whether `address` has ever held a verified profile.
+    fn was_ever_verified(env: &Env, address: &Address) -> bool {
+        env.storage()
+            .persistent()
+            .get(&DataKey::EverVerified(address.clone()))
+            .unwrap_or(false)
+    }
+
+    /// Records that `address` has held a verified profile, retaining the
+    /// marker across revocation so `reinstate` can require prior verification.
+    fn mark_ever_verified(env: &Env, address: &Address) {
+        let key = DataKey::EverVerified(address.clone());
+        env.storage().persistent().set(&key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 
     /// Transitions `address` to `Revoked`. Returns `true` when the profile
@@ -2470,6 +2498,9 @@ impl RegistryContract {
             // Extend TTLs so repeated admin reads don't let storage age out.
             Self::extend_profile_ttls(env, &key, address);
             return false;
+        }
+        if profile.verified() {
+            Self::mark_ever_verified(env, address);
         }
         profile.set_verified(false);
         profile.set_revoked(true);
@@ -2501,11 +2532,17 @@ impl RegistryContract {
     ) {
         let flags_before = profile.packed_flags;
         let verified_since_key = DataKey::VerifiedSince(address.clone());
-        let should_be_revoked = !verify;
+        // Rejecting a never-verified profile must not turn it into a revoked
+        // one: only a profile that was previously verified (or already marked
+        // revoked by the admin) is revoked by verify_profile(_, false).
+        let previously_verified =
+            Self::was_ever_verified(env, address) || profile.verified() || profile.revoked();
+        let should_be_revoked = !verify && previously_verified;
         let status_changed = profile.verified() != verify || profile.revoked() != should_be_revoked;
         profile.set_verified(verify);
         if verify {
             profile.set_revoked(false);
+            Self::mark_ever_verified(env, address);
             env.storage()
                 .persistent()
                 .set(&verified_since_key, &env.ledger().timestamp());
@@ -2515,7 +2552,7 @@ impl RegistryContract {
                 TTL_EXTEND_TO,
             );
         } else {
-            profile.set_revoked(true);
+            profile.set_revoked(should_be_revoked);
             env.storage().persistent().remove(&verified_since_key);
         }
         if verify && status_changed && clear_expiry {
