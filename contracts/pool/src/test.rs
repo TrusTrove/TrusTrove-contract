@@ -9323,7 +9323,7 @@ fn test_batch_fund_invoice_reverts_on_unlisted_entry() {
         &None,
     );
 
-    let ids = vec![&te.env, listed, unlisted];
+    let ids = vec![&te.env, listed.clone(), unlisted.clone()];
     let before = te.pool.get_stats();
 
     let result = te.pool.try_batch_fund_invoice(&ids);
