@@ -8157,9 +8157,7 @@ fn prop_repayment_split_is_conserved_monotonic_and_consistent() {
                 prop_assert_eq!(partial_refund + expected_earned, discount);
                 prop_assert_eq!(early_refund + expected_earned, discount);
 
-                let refund_at = |elapsed: u64| {
-                    discount - discount * elapsed as u128 / term as u128
-                };
+                let refund_at = |elapsed: u64| discount - discount * elapsed as u128 / term as u128;
                 prop_assert!(refund_at(later_elapsed) <= expected_refund);
                 prop_assert_eq!(refund_at(elapsed), expected_refund);
                 Ok(())
