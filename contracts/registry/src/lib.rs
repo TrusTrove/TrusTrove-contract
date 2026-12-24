@@ -1691,6 +1691,65 @@ impl RegistryContract {
         true
     }
 
+    /// Verifies or un-verifies `address` and records a privacy-preserving
+    /// commitment to the evidence behind the decision (#1126).
+    ///
+    /// Behaves exactly like [`verify_profile`](Self::verify_profile) — same
+    /// authority rules, same storage writes, same `profile_verified` event —
+    /// and additionally stores `reason_hash` under
+    /// `DataKey::VerificationReasonHash(address)`. Only the 32-byte digest is
+    /// written on chain; the supporting documents stay off chain.
+    ///
+    /// Emits `verification_reason_recorded(address, reason_hash)` next to the
+    /// state-change event, so an indexer can pair a decision with the evidence
+    /// commitment it was made on.
+    ///
+    /// # Auth
+    /// * Same as [`verify_profile`](Self::verify_profile).
+    ///
+    /// # Panics
+    /// * Same as [`verify_profile`](Self::verify_profile).
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the profile is updated.
+    pub fn verify_profile_with_reason(
+        env: Env,
+        caller: Address,
+        address: Address,
+        verify: bool,
+        reason_hash: BytesN<32>,
+    ) -> bool {
+        Self::verify_profile(env.clone(), caller, address.clone(), verify);
+        let reason_key = DataKey::VerificationReasonHash(address.clone());
+        env.storage().persistent().set(&reason_key, &reason_hash);
+        env.storage()
+            .persistent()
+            .extend_ttl(&reason_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        events::verification_reason_recorded(&env, &address, &reason_hash);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns the commitment recorded by
+    /// [`verify_profile_with_reason`](Self::verify_profile_with_reason), if one
+    /// was supplied for `address`.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    pub fn get_verification_reason_hash(env: Env, address: Address) -> Option<BytesN<32>> {
+        Self::require_initialized(&env);
+        let reason_key = DataKey::VerificationReasonHash(address);
+        let result: Option<BytesN<32>> = env.storage().persistent().get(&reason_key);
+        if result.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&reason_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+        Self::extend_instance_ttl(&env);
+        result
+    }
+
     /// Admin-authenticated bounded batch verification for pending profiles
     /// (#1257).
     ///
