@@ -49,11 +49,16 @@ fn test_invoice_memo_edge_cases() {
 
     // Test batch_create always has None memo hash
     let invoice_id_3 = Bytes::from_array(&env, &[3u8; 32]);
-    let ids = soroban_sdk::vec![&env, invoice_id_3];
-    let issuers = soroban_sdk::vec![&env, issuer.clone()];
-    let buyers = soroban_sdk::vec![&env, buyer.clone()];
-    let amounts = soroban_sdk::vec![&env, 300i128];
-    let due_dates = soroban_sdk::vec![&env, 0u64];
+    let mut ids = soroban_sdk::Vec::new(&env);
+    ids.push_back(invoice_id_3.clone());
+    let mut issuers = soroban_sdk::Vec::new(&env);
+    issuers.push_back(issuer.clone());
+    let mut buyers = soroban_sdk::Vec::new(&env);
+    buyers.push_back(buyer.clone());
+    let mut amounts = soroban_sdk::Vec::new(&env);
+    amounts.push_back(300i128);
+    let mut due_dates = soroban_sdk::Vec::new(&env);
+    due_dates.push_back(0u64);
     client.batch_create(&ids, &issuers, &buyers, &amounts, &due_dates);
     let batch_memo_res = client.try_get_issuer_memo_hash(&invoice_id_3);
     assert!(batch_memo_res.is_err());

@@ -15,7 +15,7 @@ fn test_list_profiles_paging_boundaries() {
     for i in 0..15 {
         let b = Address::generate(&env);
         let mut meta = Map::new(&env);
-        meta.set(Symbol::new(&env, "name"), soroban_sdk::String::from_str(&env, &format!("Buyer {}", i)));
+        meta.set(Symbol::new(&env, &soroban_sdk::String::from_str(&env, "name")), soroban_sdk::String::from_str(&env, &format!("Buyer {}", i)));
         client.register_buyer(&b, &meta);
         buyer_addrs.push_back(b);
     }
@@ -24,7 +24,7 @@ fn test_list_profiles_paging_boundaries() {
     for i in 0..3 {
         let iss = Address::generate(&env);
         let mut meta = Map::new(&env);
-        meta.set(Symbol::new(&env, "name"), soroban_sdk::String::from_str(&env, &format!("Issuer {}", i)));
+        meta.set(Symbol::new(&env, &soroban_sdk::String::from_str(&env, "name")), soroban_sdk::String::from_str(&env, &format!("Issuer {}", i)));
         client.register_issuer(&iss, &meta);
         issuer_addrs.push_back(iss);
     }
@@ -81,14 +81,14 @@ fn test_metadata_key_policy_views_and_enforcement() {
     let client = RegistryContractClient::new(&env, &contract_id);
 
     // Default policy before any set should be Open (or equivalent default)
-    let default_policy = client.get_metadata_key_policy();
+    let _default_policy = client.get_metadata_key_policy();
     let allowed_keys = client.get_allowed_metadata_keys();
     assert_eq!(allowed_keys.len(), 0);
 
     // Set metadata key policy to AllowList with specific keys
     let mut keys = soroban_sdk::Vec::new(&env);
-    let allowed_key = Symbol::new(&env, "name");
-    let disallowed_key = Symbol::new(&env, "age");
+    let allowed_key = Symbol::new(&env, &soroban_sdk::String::from_str(&env, "name"));
+    let disallowed_key = Symbol::new(&env, &soroban_sdk::String::from_str(&env, "age"));
     keys.push_back(allowed_key.clone());
     client.set_metadata_key_policy(&MetadataKeyPolicy::AllowList, &keys);
 
