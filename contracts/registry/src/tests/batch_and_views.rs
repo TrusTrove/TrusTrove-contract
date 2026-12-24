@@ -1,4 +1,7 @@
 use super::*;
+soroban_sdk::contractimport!(
+    file = "../../target/wasm32-unknown-unknown/release/trusttrove_registry.wasm"
+);
 use soroban_sdk::{testutils::Address as _, Address, Env, Map, Symbol};
 
 #[test]
@@ -15,7 +18,13 @@ fn test_list_profiles_paging_boundaries() {
     for i in 0..15 {
         let b = Address::generate(&env);
         let mut meta = Map::new(&env);
-        meta.set(Symbol::new(&env, &soroban_sdk::String::from_str(&env, "name")), soroban_sdk::String::from_str(&env, &format!("Buyer {}", i)));
+        meta.set(
+            Symbol::new(
+                &env,
+                &soroban_sdk::String::from_str(&env, "name"),
+            ),
+            soroban_sdk::String::from_str(&env, &format!("Buyer {}", i)),
+        );
         client.register_buyer(&b, &meta);
         buyer_addrs.push_back(b);
     }
@@ -24,7 +33,13 @@ fn test_list_profiles_paging_boundaries() {
     for i in 0..3 {
         let iss = Address::generate(&env);
         let mut meta = Map::new(&env);
-        meta.set(Symbol::new(&env, &soroban_sdk::String::from_str(&env, "name")), soroban_sdk::String::from_str(&env, &format!("Issuer {}", i)));
+        meta.set(
+            Symbol::new(
+                &env,
+                &soroban_sdk::String::from_str(&env, "name"),
+            ),
+            soroban_sdk::String::from_str(&env, &format!("Issuer {}", i)),
+        );
         client.register_issuer(&iss, &meta);
         issuer_addrs.push_back(iss);
     }
@@ -87,44 +102,73 @@ fn test_metadata_key_policy_views_and_enforcement() {
 
     // Set metadata key policy to AllowList with specific keys
     let mut keys = soroban_sdk::Vec::new(&env);
-    let allowed_key = Symbol::new(&env, &soroban_sdk::String::from_str(&env, "name"));
-    let disallowed_key = Symbol::new(&env, &soroban_sdk::String::from_str(&env, "age"));
+    let allowed_key = Symbol::new(
+        &env,
+        &soroban_sdk::String::from_str(&env, "name"),
+    );
+    let disallowed_key = Symbol::new(
+        &env,
+        &soroban_sdk::String::from_str(&env, "age"),
+    );
     keys.push_back(allowed_key.clone());
     client.set_metadata_key_policy(&MetadataKeyPolicy::AllowList, &keys);
 
-    assert_eq!(client.get_metadata_key_policy(), MetadataKeyPolicy::AllowList);
+    assert_eq!(
+        client.get_metadata_key_policy(),
+        MetadataKeyPolicy::AllowList
+    );
     assert_eq!(client.get_allowed_metadata_keys().len(), 1);
 
     // Write paths reject disallowed key under allow-list
     let buyer = Address::generate(&env);
     let mut bad_meta = Map::new(&env);
-    bad_meta.set(disallowed_key.clone(), soroban_sdk::String::from_str(&env, "25"));
+    bad_meta.set(
+        disallowed_key.clone(),
+        soroban_sdk::String::from_str(&env, "25"),
+    );
     let res_reg = client.try_register_buyer(&buyer, &bad_meta);
     assert!(res_reg.is_err());
 
     let mut good_meta = Map::new(&env);
-    good_meta.set(allowed_key.clone(), soroban_sdk::String::from_str(&env, "Alice"));
+    good_meta.set(
+        allowed_key.clone(),
+        soroban_sdk::String::from_str(&env, "Alice"),
+    );
     client.register_buyer(&buyer, &good_meta);
 
     // update_profile rejects disallowed key
     let mut bad_update_meta = Map::new(&env);
-    bad_update_meta.set(disallowed_key.clone(), soroban_sdk::String::from_str(&env, "30"));
+    bad_update_meta.set(
+        disallowed_key.clone(),
+        soroban_sdk::String::from_str(&env, "30"),
+    );
     let res_upd = client.try_update_profile(&buyer, &Role::Buyer, &bad_update_meta);
     assert!(res_upd.is_err());
 
     // update_metadata rejects disallowed key
-    let res_meta = client.try_update_metadata(&buyer, &disallowed_key, &soroban_sdk::Val::from(10u32));
+    let res_meta = client.try_update_metadata(
+        &buyer,
+        &disallowed_key,
+        &soroban_sdk::Val::from(10u32),
+    );
     assert!(res_meta.is_err());
 
     // Switch from allow-list back to open
-    client.set_metadata_key_policy(&MetadataKeyPolicy::Open, &soroban_sdk::Vec::new(&env));
-    assert_eq!(client.get_metadata_key_policy(), MetadataKeyPolicy::Open);
+    client.set_metadata_key_policy(
+        &MetadataKeyPolicy::Open,
+        &soroban_sdk::Vec::new(&env),
+    );
+    assert_eq!(
+        client.get_metadata_key_policy(),
+        MetadataKeyPolicy::Open
+    );
 
     // Now disallowed key is accepted
     client.update_metadata(&buyer, &disallowed_key, &soroban_sdk::Val::from(10u32));
 
     // Frozen admin rule for set_metadata_key_policy
     client.freeze_admin();
-    let res_policy_frozen = client.try_set_metadata_key_policy(&MetadataKeyPolicy::AllowList, &keys);
+    let res_policy_frozen = client
+        .try_set_metadata_key_policy(&MetadataKeyPolicy::AllowList, &keys);
     assert!(res_policy_frozen.is_err());
 }

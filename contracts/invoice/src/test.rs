@@ -1,5 +1,8 @@
 use super::*;
-use soroban_sdk::{testutils::Address as _, Address, Env, Bytes};
+soroban_sdk::contractimport!(
+    file = "../../target/wasm32-unknown-unknown/release/trusttrove_invoice.wasm"
+);
+use soroban_sdk::{testutils::Address as _, Address, Bytes, Env};
 
 #[test]
 fn test_invoice_memo_edge_cases() {
