@@ -94,6 +94,14 @@ jobs:
       - name: Audit dependencies (RUSTSEC)
         run: cargo audit
 
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+
+      - name: Check dependencies (cargo-deny)
+        run: cargo deny check
+
       - name: Check prohibited production panic calls
         run: python3 scripts/check_production_panic_calls.py
 
@@ -367,6 +375,14 @@ jobs:
 
       - name: Audit dependencies (RUSTSEC)
         run: cargo audit
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+
+      - name: Check dependencies (cargo-deny)
+        run: cargo deny check
 
   readme-addresses:
     name: readme-addresses
