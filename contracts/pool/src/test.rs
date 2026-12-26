@@ -8851,6 +8851,39 @@ fn test_share_price_appreciation_after_transfer() {
     assert!(lp_b_pos.usdc_value > lp_b_pos.shares);
 }
 
+/// Issue #1373: a share transfer must move a pro-rata share of the sender's
+/// principal basis (`LPInitialDeposit`) with the shares, so withdrawal
+/// breakdowns report principal and yield correctly on both sides.
+#[test]
+fn test_share_transfer_moves_principal_basis_pro_rata() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    fund_and_repay_invoice(&te);
+
+    let lp_b = Address::generate(&te.env);
+    let half = te.pool.get_lp_position(&te.lp).shares / 2;
+    te.pool.transfer(&te.lp, &lp_b, &(half as i128));
+
+    let pre_a = te.pool.preview_withdraw_breakdown(&te.lp, &half);
+    let pre_b = te.pool.preview_withdraw_breakdown(&lp_b, &half);
+
+    assert_eq!(
+        pre_b.principal_amount, 5_000_000_000,
+        "recipient principal basis not transferred"
+    );
+    assert_eq!(
+        pre_a.principal_amount, 5_000_000_000,
+        "sender principal basis not reduced"
+    );
+    assert_eq!(
+        pre_a.principal_amount + pre_b.principal_amount,
+        10_000_000_000,
+        "total principal not conserved"
+    );
+    assert_eq!(pre_a.yield_amount, pre_b.yield_amount);
+    assert!(pre_a.yield_amount > 0);
+}
+
 //  ISSUE #844: UTILIZATION / FUNDING ACCOUNTING //
 // Invariants, across arbitrary sequences of deposit / fund_invoice /
 // receive_repayment / handle_default / withdraw with a random cap:
