@@ -12624,6 +12624,13 @@ fn test_reject_created_invoice_emits_event_and_is_terminal() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
     let invoice_id = client.create(
+#[test]
+fn test_create_with_po_hash_persists_and_exposes_hash() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let po_hash = BytesN::from_array(&env, &[7u8; 32]);
+
+    let invoice_id = client.create_with_po_hash(
         &issuer,
         &buyer,
         &DEFAULT_FACE_VALUE,
@@ -12700,6 +12707,21 @@ fn test_reject_created_invoice_emits_event_and_is_terminal() {
 fn test_reject_requires_buyer_auth_and_does_not_mutate_storage() {
     let (env, client, issuer, buyer, _, usdc) = setup();
     let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+        &po_hash,
+    );
+
+    assert_eq!(
+        client.get_purchase_order_hash(&invoice_id),
+        Some(po_hash.clone())
+    );
+    assert_eq!(client.get(&invoice_id).id, invoice_id);
+}
+
+#[test]
+fn test_create_without_po_hash_has_none() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
     let invoice_id = client.create(
         &issuer,
         &buyer,
@@ -12749,6 +12771,16 @@ fn test_reject_listed_and_missing_and_paused_invoices_fail_without_mutation() {
 
     // Listed invoice cannot be rejected.
     let listed_id = client.create(
+    assert_eq!(client.get_purchase_order_hash(&invoice_id), None);
+}
+
+#[test]
+fn test_create_with_zero_po_hash_is_rejected() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+
+    let result = client.try_create_with_po_hash(
         &issuer,
         &buyer,
         &DEFAULT_FACE_VALUE,
@@ -12785,4 +12817,14 @@ fn test_reject_listed_and_missing_and_paused_invoices_fail_without_mutation() {
     assert_eq!(client.get(&created_id).status, InvoiceStatus::Created);
     assert_eq!(client.get_counts(), counts_before_pause);
     assert_eq!(client.get_status_revision(&created_id), rev_before_pause);
+        &zero,
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_get_purchase_order_hash_unknown_invoice_panics_with_not_found() {
+    let (env, client, _, _, _, _) = setup();
+    let unknown = BytesN::from_array(&env, &[0xEEu8; 32]);
+    assert!(client.try_get_purchase_order_hash(&unknown).is_err());
 }

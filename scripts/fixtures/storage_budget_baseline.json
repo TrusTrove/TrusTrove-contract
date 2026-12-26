@@ -1,9 +1,9 @@
 {
-  "contract_data_bytes": 54864,
-  "contract_data_entries": 201,
-  "entry_count": 202,
+  "contract_data_bytes": 55428,
+  "contract_data_entries": 203,
+  "entry_count": 204,
   "schema_version": 1,
-  "serialized_bytes": 35340,
+  "serialized_bytes": 35672,
   "workload": {
     "escrow_actions": 11,
     "invoices": 5,
