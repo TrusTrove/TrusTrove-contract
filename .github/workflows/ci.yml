@@ -103,6 +103,9 @@ jobs:
       - name: Check generated contract API documentation
         run: python3 scripts/generate_contract_api.py --check
 
+      - name: Check error-code reference documentation
+        run: python3 scripts/generate_errors.py --check
+
       - name: Test contract API generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_contract_api.py'
 
