@@ -40,37 +40,62 @@
                   "map": [
                     {
                       "key": {
-                        "string": "_u"
+                        "string": "ClZ"
                       },
                       "val": {
-                        "string": "3_hR"
+                        "string": "94N3_4__VZzI1p3kbm5S"
                       }
                     },
                     {
                       "key": {
-                        "string": "db_FXIZ"
+                        "string": "H9_ZU8y9ZP"
                       },
                       "val": {
-                        "string": "eMYlC3zk6GOI8p5rmUo_"
+                        "string": "n_2a_V_hp_z"
                       }
                     },
                     {
                       "key": {
-                        "string": "g06SH_obbA"
+                        "string": "f"
                       },
                       "val": {
-                        "string": "iV1_z_S4"
+                        "string": "86cpVJ"
                       }
                     },
                     {
                       "key": {
-                        "string": "mxMh9L"
+                        "string": "hrfk_"
                       },
                       "val": {
-                        "string": "K1_OT_"
+                        "string": "_4ojyk"
                       }
                     }
                   ]
+                }
+              ]
+            }
+          },
+          "sub_invocations": []
+        }
+      ]
+    ],
+    [
+      [
+        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+        {
+          "function": {
+            "contract_fn": {
+              "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+              "function_name": "verify_profile",
+              "args": [
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                },
+                {
+                  "bool": true
                 }
               ]
             }
@@ -266,6 +291,39 @@
             "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
             "key": {
               "ledger_key_nonce": {
+                "nonce": "4270020994084947596"
+              }
+            },
+            "durability": "temporary"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+                "key": {
+                  "ledger_key_nonce": {
+                    "nonce": "4270020994084947596"
+                  }
+                },
+                "durability": "temporary",
+                "val": "void"
+              }
+            },
+            "ext": "v0"
+          },
+          6311999
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+            "key": {
+              "ledger_key_nonce": {
                 "nonce": "4837995959683129791"
               }
             },
@@ -338,34 +396,34 @@
                         "map": [
                           {
                             "key": {
-                              "string": "_u"
+                              "string": "ClZ"
                             },
                             "val": {
-                              "string": "3_hR"
+                              "string": "94N3_4__VZzI1p3kbm5S"
                             }
                           },
                           {
                             "key": {
-                              "string": "db_FXIZ"
+                              "string": "H9_ZU8y9ZP"
                             },
                             "val": {
-                              "string": "eMYlC3zk6GOI8p5rmUo_"
+                              "string": "n_2a_V_hp_z"
                             }
                           },
                           {
                             "key": {
-                              "string": "g06SH_obbA"
+                              "string": "f"
                             },
                             "val": {
-                              "string": "iV1_z_S4"
+                              "string": "86cpVJ"
                             }
                           },
                           {
                             "key": {
-                              "string": "mxMh9L"
+                              "string": "hrfk_"
                             },
                             "val": {
-                              "string": "K1_OT_"
+                              "string": "_4ojyk"
                             }
                           }
                         ]
@@ -545,6 +603,51 @@
                 "durability": "persistent",
                 "val": {
                   "u64": "3"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "VerificationChangedAt"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "VerificationChangedAt"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u64": "0"
                 }
               }
             },

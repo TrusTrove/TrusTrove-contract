@@ -65,8 +65,8 @@ All keys live in **instance** storage.
 
 | Key | Type | Written by | Meaning |
 |-----|------|------------|---------|
-| `DataKey::Admin` | `Address` | `initialize` | Factory admin. Becomes the admin **and** initial treasury of every pool it deploys. |
-| `DataKey::AssetCount` | `u32` | `initialize` (0), `record_pool` (+1) | Number of registered assets; upper bound for `AssetIndex`. |
+| `DataKey::Admin` | `Address` | set in constructor | Factory admin. Becomes the admin **and** initial treasury of every pool it deploys. |
+| `DataKey::AssetCount` | `u32` | set in constructor (0), `record_pool` (+1) | Number of registered assets; upper bound for `AssetIndex`. |
 | `DataKey::AssetIndex(u32)` | `Address` | `record_pool` | `i`-th registered asset, in registration order. Append-only. |
 | `DataKey::PoolForAsset(Address)` | `Address` | `record_pool` | The pool instance for an asset. Written once; never replaced. |
 
@@ -105,7 +105,7 @@ admin ──register_asset──▶ pool_factory
                             │          .with_current_contract(salt)
                             │          .deploy(pool_wasm_hash)
                             │ 5. registry = invoice_contract.get_registry_contract()
-                            │ 6. pool.initialize(admin, invoice_contract, escrow_contract,
+                            │ 6. pool.__constructor__(admin, invoice_contract, escrow_contract,
                             │        asset, registry, admin /*treasury*/,
                             │        DEFAULT_MIN_INITIAL_DEPOSIT,
                             │        DEFAULT_SHARE_NAME, DEFAULT_SHARE_SYMBOL,
@@ -126,7 +126,7 @@ Design points:
 - **Registry is derived, not passed.** It's read from the invoice contract so
   the pool re-verifies participants against the same registry the invoice
   contract used.
-- **Escrow must pre-exist** and be initialized for the same asset; the pool's
+- **Escrow must pre-exist** and be constructed for the same asset; the pool's
   `initialize` rejects a mismatch (`PoolError::EscrowAssetMismatch`).
 - **Per-asset decimals.** The factory always passes the 7-decimal defaults.
   For an asset with different decimals, initialize the pool directly with the
@@ -205,7 +205,7 @@ remains:
 | P4 | `constants.rs` `DEFAULT_MIN_INITIAL_DEPOSIT` (~L22, formerly `MIN_INITIAL_DEPOSIT`) and its "1 USDC = 10_000_000 stroops" comment (~L17, ~L55) | The fallback assumes 7 decimals. | Factory should take `min_initial_deposit` per asset (see F1). |
 | P5 | `constants.rs` `DEFAULT_SHARE_DECIMALS = 7` (~L62) | Same 7-decimal assumption, for instances that predate `share_decimals`. | Same as P4. |
 | P6 | `lib.rs` `fund_one` / `fund_invoice`: `invoice_asset != usdc_id` → `AssetMismatch` (~L1236–1244) | Already compares against `funding_asset()`; the only leftover is the `usdc_id` variable name. | Rename to `pool_asset`. This check is **correct and must stay**: it stops a pool funding an invoice in another asset. |
-| P7 | `lib.rs` `initialize`: calls `escrow.get_usdc_asset()` (~L160) | Depends on escrow's USDC-named getter. | Switch to `get_funding_asset` once escrow exposes it (E1). |
+| P7 | `lib.rs` `__constructor__`: calls `escrow.get_usdc_asset()` (~L160) | Depends on escrow's USDC-named getter. | Switch to `get_funding_asset` once escrow exposes it (E1). |
 | P8 | `lib.rs` `deposit` / `withdraw` / `preview_*` / refund paths: `usdc_amount`, `usdc_id`, `usdc_to_return`, `usdc_value` locals (~L566–778, ~L1488, ~L2091–2140, ~L2265) and "Deposits USDC…" rustdoc | Naming only, no behaviour. | Rename to `amount` / `asset` and update rustdoc. Argument names are part of the contract spec (they show in `stellar contract invoke --help`), so rename in a release that's allowed to change the interface. |
 
 ### 6.2 Outside `pool`: blockers for running more than one pool

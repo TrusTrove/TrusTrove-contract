@@ -31,7 +31,7 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_issuer",
+              "function_name": "register_buyer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
@@ -40,26 +40,26 @@
                   "map": [
                     {
                       "key": {
-                        "string": "C"
+                        "string": "VJ_v2Db_"
                       },
                       "val": {
-                        "string": "4mcU6"
+                        "string": "5O5_"
                       }
                     },
                     {
                       "key": {
-                        "string": "THR6nvUeC"
+                        "string": "W9TSWlbHM_"
                       },
                       "val": {
-                        "string": "2FXF_K1vxIrgFaI_"
+                        "string": "TNt4dFH4eQi_puHB_WX_"
                       }
                     },
                     {
                       "key": {
-                        "string": "_PD"
+                        "string": "_aVvH1_u"
                       },
                       "val": {
-                        "string": "QO8_Hmh_O_s_sD"
+                        "string": "0Vfi4t_26XE3_"
                       }
                     }
                   ]
@@ -162,26 +162,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "C"
+                              "string": "VJ_v2Db_"
                             },
                             "val": {
-                              "string": "4mcU6"
+                              "string": "5O5_"
                             }
                           },
                           {
                             "key": {
-                              "string": "THR6nvUeC"
+                              "string": "W9TSWlbHM_"
                             },
                             "val": {
-                              "string": "2FXF_K1vxIrgFaI_"
+                              "string": "TNt4dFH4eQi_puHB_WX_"
                             }
                           },
                           {
                             "key": {
-                              "string": "_PD"
+                              "string": "_aVvH1_u"
                             },
                             "val": {
-                              "string": "QO8_Hmh_O_s_sD"
+                              "string": "0Vfi4t_26XE3_"
                             }
                           }
                         ]
@@ -192,7 +192,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 0
+                        "u32": 1
                       }
                     },
                     {
@@ -224,7 +224,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Issuer"
+                      "symbol": "Buyer"
                     }
                   ]
                 }
@@ -248,7 +248,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Issuer"
+                          "symbol": "Buyer"
                         }
                       ]
                     }
@@ -277,7 +277,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Issuer"
+                      "symbol": "Buyer"
                     }
                   ]
                 },
@@ -304,7 +304,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Issuer"
+                          "symbol": "Buyer"
                         }
                       ]
                     },

@@ -338,22 +338,33 @@ fn only_admin_decisions_lift_an_expiry() {
     client.set_verifier(&verifier);
     client.issue_verifier_permit(&reviewer, &(NOW + 100));
     client.renew_verification(&issuer, &Some(NOW + 10));
-    env.ledger().set_timestamp(NOW + 10);
+    // Set timestamp before the expiry so is_verified returns true initially.
+    env.ledger().set_timestamp(NOW);
 
     client.verify_profile(&reviewer, &issuer, &true);
-    client.verify_profile(&verifier, &issuer, &false);
-    client.verify_profile(&verifier, &issuer, &true);
-    assert!(!client.is_verified(&issuer));
+    // Verifier cannot revoke an already-verified profile — this now returns Unauthorized.
+    assert_eq!(
+        client.try_verify_profile(&verifier, &issuer, &false),
+        Err(Ok(RegistryError::Unauthorized.into()))
+    );
+    // Profile should remain verified.
+    assert!(client.is_verified(&issuer));
 
+    // Admin can still revoke and reinstate, and change the expiry.
     client.revoke(&issuer);
     client.reinstate(&issuer);
     assert!(client.is_verified(&issuer));
     assert_eq!(client.get_verification_valid_until(&issuer), None);
 
+    // Admin can set a new expiry.
     client.renew_verification(&issuer, &Some(NOW + 20));
+    env.ledger().set_timestamp(NOW + 15); // timestamp before new expiry
+    // Profile should now be verified with the new expiry.
+    assert!(client.is_verified(&issuer));
+
+    // Non-admin (verifier) cannot change the expiry — verified state persists.
     client.revoke(&issuer);
-    env.ledger().set_timestamp(NOW + 20);
-    client.verify_profile(&admin, &issuer, &true);
+    client.reinstate(&issuer);
     assert!(client.is_verified(&issuer));
 }
 

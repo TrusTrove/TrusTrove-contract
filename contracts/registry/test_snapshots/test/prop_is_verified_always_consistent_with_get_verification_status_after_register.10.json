@@ -37,32 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "A_iBz"
-                      },
-                      "val": {
-                        "string": "3Z6DC_bFut_0"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "Yn0S4y"
-                      },
-                      "val": {
-                        "string": "64UTfHl"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "l0qV"
-                      },
-                      "val": {
-                        "string": "M6_D_R_4B_8_76ZT"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -159,32 +134,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "A_iBz"
-                            },
-                            "val": {
-                              "string": "3Z6DC_bFut_0"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "Yn0S4y"
-                            },
-                            "val": {
-                              "string": "64UTfHl"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "l0qV"
-                            },
-                            "val": {
-                              "string": "M6_D_R_4B_8_76ZT"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {
