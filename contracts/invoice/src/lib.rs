@@ -1,4 +1,8 @@
 #![no_std]
+// `create_with_po_hash` takes 8 contract arguments (issue #1142); the
+// `#[contractimpl]` expansion re-emits the signature as generated code that
+// ignores a fn-level allow, so the suppression lives at the crate root.
+#![allow(clippy::too_many_arguments)]
 
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, token,
@@ -176,21 +180,16 @@ fn settlement_summary_from_invoice(env: &Env, invoice: &Invoice) -> SettlementSu
     }
 }
 
-/// Terms snapshot of a freshly listed invoice (issue #1278). Built from the
-/// record that was just saved, so the event cannot drift from storage.
-fn listing_terms(invoice: &Invoice) -> InvoiceListingTerms {
-    InvoiceListingTerms {
-        version: LISTING_TERMS_VERSION,
-        invoice_id: invoice.id.clone(),
-        face_value: invoice.face_value,
-        funding_asset: invoice.funding_asset.clone(),
-        buyer: invoice.buyer.clone(),
-        issuer: invoice.issuer.clone(),
-        due_date: invoice.due_date,
-        discount_bps: invoice.discount_bps,
-        // Both listing paths set `listed_at` immediately before this call.
-        listed_at: invoice.listed_at.unwrap_or_default(),
+fn require_valid_attestation(env: &Env, invoice_id: &BytesN<32>) -> Attestation {
+    let attestation: Attestation = env
+        .storage()
+        .persistent()
+        .get(&DataKey::Attestation(invoice_id.clone()))
+        .unwrap_or_else(|| panic_with_error!(env, InvoiceError::VerificationRequired));
+    if env.ledger().timestamp() > attestation.valid_until {
+        panic_with_error!(env, InvoiceError::AttestationExpired);
     }
+    attestation
 }
 
 fn listing_expiry_preview(env: &Env, invoice: &Invoice) -> ListingExpiryPreview {
@@ -266,6 +265,10 @@ impl InvoiceContract {
     }
 
     /// Returns the stored admin address, or `None` if not initialized.
+    ///
+    /// Unlike registry, escrow and pool, this view retains `Option<Address>`
+    /// for compatibility with the existing invoice ABI and client bindings.
+    /// A successfully constructed invoice contract returns `Some(admin)`.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -1062,6 +1065,36 @@ impl InvoiceContract {
             due_date,
             funding_asset,
             memo_hash,
+            None,
+        )
+    }
+
+    pub fn create_with_po_hash(
+        env: Env,
+        issuer: Address,
+        buyer: Address,
+        face_value: u128,
+        due_date: u64,
+        funding_asset: Address,
+        memo_hash: Option<BytesN<32>>,
+        po_hash: BytesN<32>,
+    ) -> BytesN<32> {
+        require_not_paused(&env);
+        issuer.require_auth();
+        buyer.require_auth();
+        let is_zero = po_hash.to_array().iter().all(|byte| *byte == 0);
+        if is_zero {
+            panic_with_error!(&env, InvoiceError::InvalidConfiguration);
+        }
+        Self::create_inner(
+            &env,
+            issuer,
+            buyer,
+            face_value,
+            due_date,
+            funding_asset,
+            memo_hash,
+            Some(po_hash),
         )
     }
 
@@ -1087,6 +1120,7 @@ impl InvoiceContract {
             due_date,
             funding_asset,
             memo_hash,
+            None,
         )
     }
 
@@ -1105,6 +1139,7 @@ impl InvoiceContract {
         due_date: u64,
         funding_asset: Address,
         memo_hash: Option<BytesN<32>>,
+        po_hash: Option<BytesN<32>>,
     ) -> BytesN<32> {
         if issuer == buyer {
             panic_with_error!(env, InvoiceError::InvalidParticipants);
@@ -1243,6 +1278,17 @@ impl InvoiceContract {
             }
         }
 
+        if let Some(po) = &po_hash {
+            let is_zero = po.to_array().iter().all(|byte| *byte == 0);
+            if !is_zero {
+                let po_key = DataKey::PurchaseOrderHash(invoice_id.clone());
+                env.storage().persistent().set(&po_key, po);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&po_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            }
+        }
+
         let entry_key = DataKey::CreatedAtIndexEntry(counter as u32);
         env.storage()
             .persistent()
@@ -1258,6 +1304,8 @@ impl InvoiceContract {
         occupy_active_slot(env, &invoice_id, &issuer, &buyer);
         Self::extend_instance_ttl(env);
 
+        // The creation event keeps its original shape so indexers decode it
+        // unchanged; a purchase-order hash is read via `get_purchase_order_hash`.
         events::invoice_created(
             env,
             &invoice_id,
@@ -1444,6 +1492,7 @@ impl InvoiceContract {
                 due_date,
                 funding_asset.clone(),
                 None,
+                None,
             );
             created.push_back(invoice_id);
         }
@@ -1509,17 +1558,7 @@ impl InvoiceContract {
             .persistent()
             .get(&inv_key)
             .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
-        // A missing attestation means verification is required; a present
-        // but expired one must not unlock listing (issue #823). One read
-        // covers both checks.
-        let attestation: Attestation = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Attestation(invoice_id.clone()))
-            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::VerificationRequired));
-        if env.ledger().timestamp() > attestation.valid_until {
-            panic_with_error!(&env, InvoiceError::AttestationExpired);
-        }
+        let attestation = require_valid_attestation(&env, &invoice_id);
         invoice.issuer.require_auth();
         if invoice.status != InvoiceStatus::Created {
             panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
@@ -1944,6 +1983,9 @@ impl InvoiceContract {
     ///   address that can self-authorize could hijack an invoice's
     ///   `funding_pool` (issue #553).
     /// * `InvoiceError::InvalidStatusTransition` if invoice status is not `Listed`.
+    /// * `InvoiceError::ListingExpired` at or after the listing deadline.
+    /// * `InvoiceError::VerificationRequired` if the attestation is missing.
+    /// * `InvoiceError::AttestationExpired` after its inclusive valid-until timestamp.
     /// * `InvoiceError::UnsupportedAsset` if the asset does not match the invoice funding asset.
     /// * `InvoiceError::InvalidAmount` if `funded_amount` is zero or exceeds
     ///   the invoice's `face_value` (issue #554).
@@ -1992,6 +2034,11 @@ impl InvoiceContract {
         if asset_address != invoice.funding_asset {
             panic_with_error!(&env, InvoiceError::UnsupportedAsset);
         }
+
+        if listing_expiry_preview(&env, &invoice).is_expired {
+            panic_with_error!(&env, InvoiceError::ListingExpired);
+        }
+        require_valid_attestation(&env, &invoice_id);
 
         invoice.status = InvoiceStatus::Funded;
         invoice.funded_amount = funded_amount;
@@ -2255,6 +2302,19 @@ impl InvoiceContract {
         env.storage()
             .persistent()
             .get(&DataKey::IssuerMemoHash(invoice_id))
+    }
+
+    /// Returns the purchase-order hash recorded when the invoice was created
+    /// with [`Self::create_with_po_hash`], or `None` when none was supplied
+    /// (issue #1142).
+    ///
+    /// # Errors
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    pub fn get_purchase_order_hash(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
+        Self::get_invoice(&env, invoice_id.clone());
+        env.storage()
+            .persistent()
+            .get(&DataKey::PurchaseOrderHash(invoice_id))
     }
 
     /// Alias for [`Self::get_memo_hash`] (issue #1141).

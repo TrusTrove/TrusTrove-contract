@@ -286,6 +286,9 @@ impl PoolContract {
         env.storage()
             .instance()
             .set(&DataKey::MaxLossThresholdBps, &Option::<u32>::None);
+        env.storage()
+            .instance()
+            .set(&DataKey::DepositLockPeriod, &0u64);
         Self::extend_instance_ttl(&env);
 
         events::pool_initialized(
@@ -295,6 +298,30 @@ impl PoolContract {
             &escrow_contract,
             &funding_asset,
         );
+    }
+
+    /// Sets the admin-configurable per-LP deposit lock period in seconds (issue #1283).
+    /// Defaults to 0 (no lock).
+    ///
+    /// # Auth
+    /// Requires authorization from `admin`.
+    pub fn set_deposit_lock_period(env: Env, lock_period_secs: u64) {
+        require_not_paused(&env);
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::DepositLockPeriod, &lock_period_secs);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the admin-configured deposit lock period in seconds (issue #1283).
+    pub fn get_deposit_lock_period(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::DepositLockPeriod)
+            .unwrap_or(0)
     }
 
     /// Returns the funding asset used by the pool.
@@ -343,6 +370,51 @@ impl PoolContract {
     /// ```
     pub fn get_usdc_asset(env: Env) -> Address {
         Self::funding_asset(&env)
+    }
+
+    /// Returns the decimal precision of the pool's funding asset (issue #1187).
+    ///
+    /// Generic consumers need this to format funding-asset amounts: the pool
+    /// stores every amount (deposits, funded principal, repayments) in the
+    /// asset's base units, and only the token contract knows how many of those
+    /// units make one whole unit. The value is read live from the configured
+    /// funding asset's SEP-41 `decimals()` view; nothing is cached, so a token
+    /// upgrade that changes its precision is reflected immediately.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool has no configured funding asset.
+    /// * `InvalidAssetDecimals` if the token call fails or returns a value
+    ///   above `MAX_FUNDING_ASSET_DECIMALS`, so a malformed token response is
+    ///   never reported as a usable precision.
+    ///
+    /// # Returns
+    /// * `u32` - The funding asset's decimal precision.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // 1 whole USDC is 10^7 base units.
+    /// let decimals = client.get_funding_asset_decimals();
+    /// ```
+    pub fn get_funding_asset_decimals(env: Env) -> u32 {
+        let asset = Self::funding_asset(&env);
+        let decimals = env.try_invoke_contract::<u32, soroban_sdk::Error>(
+            &asset,
+            &Symbol::new(&env, "decimals"),
+            Vec::new(&env),
+        );
+        let Ok(Ok(decimals)) = decimals else {
+            panic_with_error!(&env, PoolError::InvalidAssetDecimals);
+        };
+        if decimals > MAX_FUNDING_ASSET_DECIMALS {
+            panic_with_error!(&env, PoolError::InvalidAssetDecimals);
+        }
+        decimals
     }
 
     /// Returns the decimal precision wallets use to render LP share balances
@@ -554,7 +626,8 @@ impl PoolContract {
         Self::extend_instance_ttl(&env);
     }
 
-    /// Returns the protocol fee in basis points.
+    /// Returns the live protocol fee in basis points, as charged on settlement.
+    /// This is a compatibility alias for `get_protocol_fee_bps`.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -564,7 +637,7 @@ impl PoolContract {
     ///
     /// # Panics
     /// * `PoolError::NotInitialized` if the contract has not been initialized
-    ///   (missing `FeeBps`).
+    ///   (missing `Admin`).
     ///
     /// # Returns
     /// * `u32` - The protocol fee in basis points.
@@ -574,10 +647,14 @@ impl PoolContract {
     /// let fee_bps = client.get_fee_bps();
     /// ```
     pub fn get_fee_bps(env: Env) -> u32 {
-        Self::fee_bps(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized))
+        if Self::admin(&env).is_none() {
+            panic_with_error!(&env, PoolError::NotInitialized);
+        }
+        Self::get_protocol_fee_bps(env)
     }
 
-    /// Returns the treasury address for protocol fee distribution.
+    /// Deprecated compatibility alias for `get_treasury`.
+    /// Prefer `get_treasury` for new integrations.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -587,7 +664,7 @@ impl PoolContract {
     ///
     /// # Panics
     /// * `PoolError::NotInitialized` if the contract has not been initialized
-    ///   (missing `TreasuryAddress`).
+    ///   (neither a treasury nor an admin is stored).
     ///
     /// # Returns
     /// * `Address` - The treasury address.
@@ -597,8 +674,7 @@ impl PoolContract {
     /// let treasury = client.get_treasury_address();
     /// ```
     pub fn get_treasury_address(env: Env) -> Address {
-        Self::treasury_address(&env)
-            .unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized))
+        Self::get_treasury(env)
     }
 
     /// Returns the invoice contract address configured for the pool.
@@ -791,6 +867,24 @@ impl PoolContract {
             .persistent()
             .extend_ttl(&lp_init_key, TTL_THRESHOLD, TTL_EXTEND_TO);
 
+        let lock_period: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::DepositLockPeriod)
+            .unwrap_or(0);
+        let unlock_time = env.ledger().timestamp() + lock_period;
+        let unlock_key = DataKey::LPUnlockTime(lp.clone());
+        let existing_unlock: u64 = env.storage().persistent().get(&unlock_key).unwrap_or(0);
+        let final_unlock = if unlock_time > existing_unlock {
+            unlock_time
+        } else {
+            existing_unlock
+        };
+        env.storage().persistent().set(&unlock_key, &final_unlock);
+        env.storage()
+            .persistent()
+            .extend_ttl(&unlock_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
         // Emit the checkpoint before the long-standing `lp_deposited` event so
         // existing consumers that read the last pool event keep seeing the
         // same event they did before #1292.
@@ -943,6 +1037,29 @@ impl PoolContract {
             yield_amount,
         }
     }
+    /// Withdraws shares from the pool and transfers funding assets to the LP,
+    /// reverting if the proceeds are below the caller-supplied minimum.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `lp` - The liquidity provider address.
+    /// * `shares` - The number of shares to withdraw.
+    /// * `min_amount` - The minimum amount of funding asset expected.
+    ///
+    /// # Auth
+    /// Requires self-authorization from `lp` (via `lp.require_auth()`).
+    ///
+    /// # Panics
+    /// * `MinimumProceedsNotMet` if the computed proceeds are below `min_amount`.
+    /// * Plus all panics from `withdraw`.
+    pub fn withdraw_with_min_amount(env: Env, lp: Address, shares: u128, min_amount: u128) -> u128 {
+        let usdc_to_return = Self::preview_withdraw(env.clone(), shares);
+        if usdc_to_return < min_amount {
+            panic_with_error!(&env, PoolError::MinimumProceedsNotMet);
+        }
+        Self::withdraw(env, lp, shares)
+    }
+
     /// Withdraws shares from the pool and transfers USDC to the LP.
     ///
     /// # Arguments
@@ -1020,6 +1137,12 @@ impl PoolContract {
             panic_with_error!(&env, PoolError::InsufficientShares);
         }
 
+        let unlock_key = DataKey::LPUnlockTime(lp.clone());
+        let unlock_time: u64 = env.storage().persistent().get(&unlock_key).unwrap_or(0);
+        if env.ledger().timestamp() < unlock_time {
+            panic_with_error!(&env, PoolError::DepositLocked);
+        }
+
         let totals = Self::totals(&env);
         let total_deposits = totals.deposits;
         let utilization_before =
@@ -1050,9 +1173,11 @@ impl PoolContract {
         if remaining_shares == 0 {
             // Full withdrawal: reset LP-scoped storage to prevent stale state
             // on re-deposit. LPInitialDeposit is zeroed below via the
-            // principal_portion calculation; LPDepositCount must be removed too.
+            // principal_portion calculation; LPDepositCount and LPUnlockTime must be removed too.
             let dep_count_key = DataKey::LPDepositCount(lp.clone());
             env.storage().persistent().remove(&dep_count_key);
+            let unlock_key = DataKey::LPUnlockTime(lp.clone());
+            env.storage().persistent().remove(&unlock_key);
         }
 
         let init_dep_key = DataKey::LPInitialDeposit(lp.clone());
@@ -1618,19 +1743,33 @@ impl PoolContract {
         // invoices funded before the maximum was set or lowered are never
         // re-checked. At the default of 0 (unrestricted) the extra invoice
         // read is skipped, so default funding costs exactly what it did.
+        // Admin-set minimum remaining time to maturity (issue #1183). Like
+        // the maximum it is an eligibility rule checked only when an invoice
+        // is newly funded, so existing positions are never re-checked. Both
+        // bounds share one `get_due_date` read: the call and the remaining
+        // time are computed once, and at the default of 0 for both the extra
+        // invoice read is skipped entirely.
         let max_time_to_maturity: u64 = env
             .storage()
             .instance()
             .get(&DataKey::MaxTimeToMaturity)
             .unwrap_or(0u64);
-        if max_time_to_maturity > 0 {
+        let min_time_to_maturity: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MinTimeToMaturity)
+            .unwrap_or(0u64);
+        if max_time_to_maturity > 0 || min_time_to_maturity > 0 {
             let mut args = Vec::new(&env);
             args.push_back(invoice_id.clone().into_val(&env));
             let due_date: u64 =
                 env.invoke_contract(&invoice_contract, &Symbol::new(&env, "get_due_date"), args);
             let remaining = due_date.saturating_sub(env.ledger().timestamp());
-            if remaining > max_time_to_maturity {
+            if max_time_to_maturity > 0 && remaining > max_time_to_maturity {
                 panic_with_error!(&env, PoolError::MaturityTooLong);
+            }
+            if min_time_to_maturity > 0 && remaining < min_time_to_maturity {
+                panic_with_error!(&env, PoolError::MaturityTooSoon);
             }
         }
         let funded_amount = face_value
@@ -1646,20 +1785,17 @@ impl PoolContract {
         // any escrow interaction happens, and it panics in both single and
         // batch mode. At the default of 0 the comparison is unreachable, so
         // existing behavior is unchanged.
-        let min_fund_principal: u128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::MinFundPrincipal)
-            .unwrap_or(0u128);
-        if funded_amount < min_fund_principal {
+        if funded_amount < Self::get_min_fund_principal(env.clone()) {
             panic_with_error!(&env, PoolError::UnderMinimumFunding);
         }
 
-        let totals = Self::totals(&env);
-        let total_deposits = totals.deposits;
-        let total_funded = totals.funded;
+        // Funding does not need share or yield totals. Read loss only when
+        // its guard is enabled to offset the invoice validity checks.
+        let storage = env.storage().instance();
+        let total_deposits: u128 = storage.get(&DataKey::TotalDeposits).unwrap_or(0);
+        let total_funded: u128 = storage.get(&DataKey::TotalFunded).unwrap_or(0);
         let utilization_before = Self::utilization_bps_or_panic(&env, total_funded, total_deposits);
-        let cumulative_funded = totals.cumulative_funded;
+        let cumulative_funded: u128 = storage.get(&DataKey::CumulativeFunded).unwrap_or(0);
 
         // Admin-set maximum realised-loss threshold (issue #1289). It is an
         // eligibility rule, so it panics in single and batch mode alike.
@@ -1668,7 +1804,7 @@ impl PoolContract {
         if let Some(threshold_bps) = Self::max_loss_threshold(&env) {
             if Self::loss_threshold_exceeded(
                 &env,
-                totals.loss_realised,
+                storage.get(&DataKey::TotalLossRealised).unwrap_or(0),
                 cumulative_funded,
                 threshold_bps,
             ) {
@@ -1683,19 +1819,8 @@ impl PoolContract {
         // and batch mode alike; already-funded invoices are never re-checked.
         // Skipped when the limit is 0 (unrestricted) or when the pool has no
         // deposits (so an empty pool still surfaces `InsufficientLiquidity`).
-        let max_invoice_exposure_bps: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::MaxInvoiceExposureBps)
-            .unwrap_or(0u32);
-        if max_invoice_exposure_bps > 0 && total_deposits > 0 {
-            let max_exposure_amount = total_deposits
-                .checked_mul(max_invoice_exposure_bps as u128)
-                .unwrap_or_else(|| panic_with_error!(&env, PoolError::Overflow))
-                / 10_000;
-            if funded_amount > max_exposure_amount {
-                panic_with_error!(&env, PoolError::InvoiceExposureLimitExceeded);
-            }
+        if funded_amount > Self::invoice_exposure_limit(&env, total_deposits) {
+            panic_with_error!(&env, PoolError::InvoiceExposureLimitExceeded);
         }
         let available = total_deposits - total_funded;
         let reserve = Self::get_min_retained_liquidity(env.clone());
@@ -1706,7 +1831,9 @@ impl PoolContract {
             panic_with_error!(&env, PoolError::InsufficientLiquidity);
         }
 
-        let max_utilization_bps = totals.max_utilization_bps;
+        let max_utilization_bps: u32 = storage
+            .get(&DataKey::MaxUtilizationBps)
+            .unwrap_or(DEFAULT_MAX_UTILIZATION_BPS);
         let new_total_funded = total_funded + funded_amount;
         let new_cumulative_funded = cumulative_funded
             .checked_add(funded_amount)
@@ -1730,7 +1857,7 @@ impl PoolContract {
         env.storage()
             .instance()
             .set(&DataKey::CumulativeFunded, &new_cumulative_funded);
-        let active_count = totals.active_invoices;
+        let active_count: u32 = storage.get(&DataKey::ActiveInvoiceCount).unwrap_or(0);
         env.storage()
             .instance()
             .set(&DataKey::ActiveInvoiceCount, &(active_count + 1));
@@ -1753,22 +1880,39 @@ impl PoolContract {
             .persistent()
             .extend_ttl(&buyer_key, TTL_THRESHOLD, TTL_EXTEND_TO);
 
+        // Persist the ledger time at which this pool advanced funds
+        // (issue #1186). It shares the funding record's lifecycle: written
+        // here with the funded entry, removed by repayment and default
+        // settlement alongside it, and readable through
+        // `get_funding_timestamp` while the funding is active.
+        let funded_at_key = DataKey::FundedInvoiceAt(invoice_id.clone());
+        env.storage()
+            .persistent()
+            .set(&funded_at_key, &env.ledger().timestamp());
+        env.storage()
+            .persistent()
+            .extend_ttl(&funded_at_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
         // --- Interactions: cross-contract calls after pool state is committed.
         let escrow_contract = Self::escrow_contract(&env)
             .unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
 
-        let mut args = Vec::new(&env);
-        args.push_back(invoice_id.clone().into_val(&env));
-        args.push_back(funded_amount.into_val(&env));
-        args.push_back(canonical_issuer.clone().into_val(&env));
+        let args = soroban_sdk::vec![
+            &env,
+            invoice_id.into_val(&env),
+            funded_amount.into_val(&env),
+            canonical_issuer.into_val(&env)
+        ];
         let _: bool = env.invoke_contract(&escrow_contract, &Symbol::new(&env, "lock"), args);
 
         let pool_address = env.current_contract_address();
-        let mut args = Vec::new(&env);
-        args.push_back(invoice_id.clone().into_val(&env));
-        args.push_back(pool_address.into_val(&env));
-        args.push_back(usdc_id.into_val(&env));
-        args.push_back(funded_amount.into_val(&env));
+        let args = soroban_sdk::vec![
+            &env,
+            invoice_id.into_val(&env),
+            pool_address.into_val(&env),
+            usdc_id.into_val(&env),
+            funded_amount.into_val(&env)
+        ];
         let _: bool =
             env.invoke_contract(&invoice_contract, &Symbol::new(&env, "mark_funded"), args);
 
@@ -1779,9 +1923,11 @@ impl PoolContract {
         // repayment path (`release_to_pool`) and the default path
         // (`handle_default` below) can tell this payout apart from an
         // out-of-band lock removal.
-        let mut args = Vec::new(&env);
-        args.push_back(invoice_id.clone().into_val(&env));
-        args.push_back(canonical_issuer.into_val(&env));
+        let args = soroban_sdk::vec![
+            &env,
+            invoice_id.into_val(&env),
+            canonical_issuer.into_val(&env)
+        ];
         let _: bool = env.invoke_contract(
             &escrow_contract,
             &Symbol::new(&env, "release_to_issuer"),
@@ -2250,6 +2396,9 @@ impl PoolContract {
             .set(&DataKey::ActiveInvoiceCount, &new_active_count);
 
         env.storage().persistent().remove(&funded_key);
+        env.storage()
+            .persistent()
+            .remove(&DataKey::FundedInvoiceAt(invoice_id.clone()));
 
         let utilization_after = Self::utilization_bps_or_panic(
             &env,
@@ -2762,7 +2911,9 @@ impl PoolContract {
     /// Returns the largest additional principal this pool can fund now.
     ///
     /// The result is limited by available liquidity after the retained reserve
-    /// and the configured utilization cap. Utilization uses the same integer-truncated basis-point
+    /// and the utilization and per-invoice exposure caps. If the remaining
+    /// capacity is below the minimum principal, no invoice can be funded.
+    /// Utilization uses the same integer-truncated basis-point
     /// calculation as `fund_invoice`; therefore the returned amount is the
     /// largest amount whose post-funding utilization does not exceed the cap.
     /// An empty pool returns `0`.
@@ -2787,16 +2938,16 @@ impl PoolContract {
         let totals = Self::totals(&env);
         Self::max_fundable_amount(
             &env,
-            totals.deposits,
-            totals.funded,
-            totals.max_utilization_bps,
+            &totals,
+            Self::get_min_fund_principal(env.clone()),
+            Self::invoice_exposure_limit(&env, totals.deposits),
         )
     }
 
     /// Reports whether an invoice can be funded and why it would be rejected.
     ///
     /// This view reads the invoice funding context and registry verification
-    /// state, and reports the pool's current liquidity and utilization limits.
+    /// state, and reports liquidity, utilization, minimum principal and exposure limits.
     /// It does not write pool storage or extend storage TTLs. Missing invoices
     /// retain the invoice contract's `NotFound` error.
     ///
@@ -2816,12 +2967,9 @@ impl PoolContract {
     pub fn get_funding_eligibility(env: Env, invoice_id: BytesN<32>) -> FundingEligibility {
         Self::require_initialized(&env);
         let totals = Self::totals(&env);
-        let max_fundable_amount = Self::max_fundable_amount(
-            &env,
-            totals.deposits,
-            totals.funded,
-            totals.max_utilization_bps,
-        );
+        let minimum = Self::get_min_fund_principal(env.clone());
+        let exposure_limit = Self::invoice_exposure_limit(&env, totals.deposits);
+        let max_fundable_amount = Self::max_fundable_amount(&env, &totals, minimum, exposure_limit);
         let utilization_rate_bps =
             Self::utilization_bps_or_panic(&env, totals.funded, totals.deposits);
         let available_liquidity = (totals.deposits - totals.funded)
@@ -2935,6 +3083,12 @@ impl PoolContract {
             }
         };
 
+        if funded_amount > 0 && funded_amount < minimum {
+            rejection_reasons.push_back(FundingRejectionReason::UnderMinimumFunding);
+        }
+        if funded_amount > exposure_limit {
+            rejection_reasons.push_back(FundingRejectionReason::InvoiceExposureLimitExceeded);
+        }
         if funded_amount > available_liquidity {
             rejection_reasons.push_back(FundingRejectionReason::InsufficientLiquidity);
         }
@@ -3054,6 +3208,55 @@ impl PoolContract {
                     .persistent()
                     .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
                 Some(amount)
+            }
+            None => None,
+        }
+    }
+
+    /// Returns the ledger timestamp at which this pool advanced funds to an
+    /// invoice (issue #1186), if that funding is still active.
+    ///
+    /// A pure read of the `DataKey::FundedInvoiceAt(invoice_id)` persistent
+    /// entry, which is written with `DataKey::FundedInvoice` and removed by
+    /// the same settlement paths (repayment and default). The lifecycle
+    /// therefore matches [`Self::get_funded_amount`] exactly:
+    /// * `None` before the invoice has been funded through this pool.
+    /// * `Some(timestamp)` while the pool holds an active funding, where
+    ///   `timestamp` is `env.ledger().timestamp()` at funding time.
+    /// * `None` again after repayment or default clears the funding record.
+    ///
+    /// The timestamp is kept in its own key rather than added to the value of
+    /// `FundedInvoice`, so existing storage written as a bare `u128` keeps
+    /// decoding unchanged. Fundings recorded before this key existed read as
+    /// `None`, which callers must treat as "unknown" rather than "not
+    /// funded" — [`Self::get_funded_amount`] stays the presence check.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to query.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    ///
+    /// # Panics
+    /// Never panics; this is a read-only storage lookup. No state is written.
+    ///
+    /// # Returns
+    /// * `Option<u64>` - The funding ledger time while the invoice is actively
+    ///   funded, or `None` when no timestamp was recorded.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let funded_at = client.get_funding_timestamp(&invoice_id);
+    /// ```
+    pub fn get_funding_timestamp(env: Env, invoice_id: BytesN<32>) -> Option<u64> {
+        let key = DataKey::FundedInvoiceAt(invoice_id);
+        match env.storage().persistent().get::<_, u64>(&key) {
+            Some(timestamp) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                Some(timestamp)
             }
             None => None,
         }
@@ -3240,6 +3443,68 @@ impl PoolContract {
         env.storage()
             .instance()
             .get(&DataKey::MaxTimeToMaturity)
+            .unwrap_or(0u64)
+    }
+
+    /// Sets the minimum remaining time to maturity, in seconds, that an
+    /// invoice must have when `fund_invoice` or `batch_fund_invoice` funds it
+    /// (issue #1183).
+    ///
+    /// A pool can use this to reject invoices that mature too soon for
+    /// operational settlement. Authorization mirrors `set_max_time_to_maturity`:
+    /// the *stored* admin must sign. `0` (the default, and the state of every
+    /// instance predating this feature) means unrestricted. The rule applies
+    /// only when an invoice is newly funded, so invoices the pool already
+    /// funded are never re-checked and their repayment or default handling is
+    /// unaffected. An invoice whose remaining time equals the minimum is
+    /// accepted; a `due_date` already in the past has `0` remaining seconds and
+    /// is therefore rejected whenever the minimum is above zero.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `min_seconds` - The new minimum `due_date - now`, in seconds. `0`
+    ///   removes the minimum.
+    ///
+    /// # Auth
+    /// Requires authorization from the stored `admin`.
+    ///
+    /// # Panics
+    /// * `NotInitialized` if the pool is not initialized.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the minimum is updated. Emits
+    ///   `min_maturity_updated` with `(old_min_seconds, new_min_seconds)`.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Only fund invoices that mature at least 24 hours from now.
+    /// client.set_min_time_to_maturity(&(24 * 60 * 60));
+    /// ```
+    pub fn set_min_time_to_maturity(env: Env, min_seconds: u64) -> bool {
+        require_not_paused(&env);
+        let admin =
+            Self::admin(&env).unwrap_or_else(|| panic_with_error!(&env, PoolError::NotInitialized));
+        admin.require_auth();
+        let old_min_seconds = env
+            .storage()
+            .instance()
+            .get(&DataKey::MinTimeToMaturity)
+            .unwrap_or(0u64);
+        env.storage()
+            .instance()
+            .set(&DataKey::MinTimeToMaturity, &min_seconds);
+        events::min_maturity_updated(&env, old_min_seconds, min_seconds);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns the minimum remaining time to maturity, in seconds, accepted
+    /// for newly funded invoices. Defaults to `0` (unrestricted) when never
+    /// set, so instances predating issue #1183 keep their behavior.
+    pub fn get_min_time_to_maturity(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MinTimeToMaturity)
             .unwrap_or(0u64)
     }
 
@@ -3705,23 +3970,41 @@ impl PoolContract {
         scaled_funded.checked_div(total_deposits).unwrap_or(0) as u32
     }
 
+    // With no deposits, liquidity alone explains why funding is unavailable.
+    fn invoice_exposure_limit(env: &Env, deposits: u128) -> u128 {
+        let bps = Self::get_max_invoice_exposure_bps(env.clone());
+        if bps == 0 || deposits == 0 {
+            return u128::MAX;
+        }
+        deposits
+            .checked_mul(u128::from(bps))
+            .unwrap_or_else(|| panic_with_error!(env, PoolError::Overflow))
+            / 10_000
+    }
+
     fn max_fundable_amount(
         env: &Env,
-        total_deposits: u128,
-        total_funded: u128,
-        max_utilization_bps: u32,
+        totals: &PoolTotals,
+        minimum: u128,
+        exposure_limit: u128,
     ) -> u128 {
-        if total_funded > total_deposits {
+        if totals.funded > totals.deposits {
             panic_with_error!(env, PoolError::Overflow);
         }
-        Self::utilization_bps_or_panic(env, total_funded, total_deposits);
+        Self::utilization_bps_or_panic(env, totals.funded, totals.deposits);
         let reserve = Self::get_min_retained_liquidity(env.clone());
-        let available = (total_deposits - total_funded).saturating_sub(reserve);
-        available.min(Self::max_fundable_at_utilization(
-            total_deposits,
-            total_funded,
-            max_utilization_bps,
-        ))
+        let available = (totals.deposits - totals.funded).saturating_sub(reserve);
+        let capacity = available
+            .min(exposure_limit)
+            .min(Self::max_fundable_at_utilization(
+                totals.deposits,
+                totals.funded,
+                totals.max_utilization_bps,
+            ));
+        if capacity < minimum {
+            return 0;
+        }
+        capacity
     }
 
     fn max_fundable_at_utilization(
@@ -3886,10 +4169,6 @@ impl PoolContract {
             .instance()
             .get(&DataKey::RegistryContract)
             .unwrap_or_else(|| panic_with_error!(env, PoolError::NotInitialized))
-    }
-
-    fn fee_bps(env: &Env) -> Option<u32> {
-        env.storage().instance().get(&DataKey::FeeBps)
     }
 
     fn treasury_address(env: &Env) -> Option<Address> {
@@ -4146,6 +4425,9 @@ impl PoolContract {
         env.storage()
             .persistent()
             .remove(&DataKey::FundedInvoiceBuyer(invoice_id.clone()));
+        env.storage()
+            .persistent()
+            .remove(&DataKey::FundedInvoiceAt(invoice_id.clone()));
 
         // The share price changed only when LPs actually received yield.
         // Emit ahead of `repayment_received` so indexers that read the last

@@ -147,6 +147,10 @@ pub struct AgentKey(Symbol);
 /// agent-registry wired up in `setup()`, unlocking it for
 /// `list_for_financing`.
 fn attest_invoice(te: &TestEnv, invoice_id: &BytesN<32>) {
+    attest_invoice_until(te, invoice_id, u64::MAX);
+}
+
+fn attest_invoice_until(te: &TestEnv, invoice_id: &BytesN<32>, valid_until: u64) {
     let payload = trusttrove_invoice::AttestationPayload {
         domain_separator: BytesN::from_array(
             &te.env,
@@ -159,7 +163,7 @@ fn attest_invoice(te: &TestEnv, invoice_id: &BytesN<32>) {
         evidence_hash: BytesN::from_array(&te.env, &[9u8; 32]),
         agent_id: test_agent_id(&te.env),
         nonce: 1,
-        valid_until: u64::MAX,
+        valid_until,
     };
     let payload_bytes = payload.to_xdr(&te.env);
     let digest = te.env.crypto().keccak256(&payload_bytes).to_array();
@@ -196,10 +200,57 @@ impl MockToken {
     pub fn balance(env: Env, addr: Address) -> i128 {
         env.storage().persistent().get(&TKey(addr)).unwrap_or(0)
     }
+
+    /// SEP-41 decimals used to test `get_funding_asset_decimals` (#1187).
+    /// Defaults to 7, the precision of the USDC pools predating the view.
+    pub fn decimals(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&Symbol::new(&env, "decimals"))
+            .unwrap_or(7u32)
+    }
+
+    pub fn set_decimals(env: Env, decimals: u32) {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "decimals"), &decimals);
+    }
 }
 
 #[contracttype]
 pub struct TKey(Address);
+
+// --------------- Mock tokens with unexpected decimals (issue #1187) ---------------
+//
+// A funding asset is untrusted configuration: it can answer `decimals` with an
+// out-of-range value or not implement it at all. The view must turn both into
+// the typed `InvalidAssetDecimals` error instead of reporting a broken value.
+
+mod decimals_too_high {
+    use soroban_sdk::{contract, contractimpl, Env};
+
+    #[contract]
+    pub struct HugeDecimalsToken;
+
+    #[contractimpl]
+    impl HugeDecimalsToken {
+        pub fn decimals(_env: Env) -> u32 {
+            39
+        }
+    }
+}
+
+mod no_decimals {
+    use soroban_sdk::{contract, contractimpl, Env};
+
+    #[contract]
+    pub struct NoDecimalsToken;
+
+    #[contractimpl]
+    impl NoDecimalsToken {
+        pub fn ping(_env: Env) {}
+    }
+}
 
 // --------------- Mock Escrow (lock failure) ---------------
 
@@ -1131,6 +1182,96 @@ fn test_withdraw_returns_correct_usdc() {
     te.pool.deposit(&te.lp, &10_000_000_000);
     let usdc = te.pool.withdraw(&te.lp, &5_000_000_000);
     assert_eq!(usdc, 5_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_defaults_to_zero_and_allows_immediate_withdraw() {
+    let te = setup();
+    assert_eq!(te.pool.get_deposit_lock_period(), 0);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(te.pool.withdraw(&te.lp, &10_000_000_000), 10_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_blocks_withdraw_until_period_elapses() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    assert_eq!(te.pool.get_deposit_lock_period(), 500);
+
+    te.pool.deposit(&te.lp, &10_000_000_000);
+
+    te.env.ledger().set_timestamp(1_200);
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &10_000_000_000),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+
+    te.env.ledger().set_timestamp(1_500);
+    assert_eq!(te.pool.withdraw(&te.lp, &10_000_000_000), 10_000_000_000);
+}
+
+#[test]
+fn test_deposit_lock_restarts_from_the_latest_deposit() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    te.pool.deposit(&te.lp, &5_000_000_000);
+
+    te.env.ledger().set_timestamp(1_400);
+    te.pool.deposit(&te.lp, &5_000_000_000);
+
+    // The first deposit alone would be unlocked at 1_500, but the second
+    // pushes the LP's unlock time to 1_900.
+    te.env.ledger().set_timestamp(1_600);
+    assert_eq!(
+        te.pool.try_withdraw(&te.lp, &1_000_000_000),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
+    te.env.ledger().set_timestamp(1_900);
+    assert_eq!(te.pool.withdraw(&te.lp, &1_000_000_000), 1_000_000_000);
+}
+
+#[test]
+fn test_withdraw_with_min_amount_succeeds_when_proceeds_meet_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    let out = te
+        .pool
+        .withdraw_with_min_amount(&te.lp, &5_000_000_000, &5_000_000_000);
+    assert_eq!(out, 5_000_000_000);
+}
+
+#[test]
+fn test_withdraw_with_min_amount_reverts_when_proceeds_are_below_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(
+        te.pool
+            .try_withdraw_with_min_amount(&te.lp, &5_000_000_000, &5_000_000_001),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::MinimumProceedsNotMet as u32
+        )))
+    );
+}
+
+#[test]
+fn test_withdraw_with_min_amount_still_honours_the_deposit_lock() {
+    let te = setup();
+    te.env.ledger().set_timestamp(1_000);
+    te.pool.set_deposit_lock_period(&500);
+    te.pool.deposit(&te.lp, &10_000_000_000);
+    assert_eq!(
+        te.pool
+            .try_withdraw_with_min_amount(&te.lp, &1_000_000_000, &1),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::DepositLocked as u32
+        )))
+    );
 }
 
 #[test]
@@ -2110,6 +2251,49 @@ fn test_max_fundable_amount_handles_empty_pool_and_exact_utilization_boundary() 
     assert_eq!(max_fundable, 85_009_999_999);
     assert_eq!((max_fundable * 10_000 / 100_000_000_000) as u32, 8500);
     assert_eq!(((max_fundable + 1) * 10_000 / 100_000_000_000) as u32, 8501);
+}
+
+#[test]
+fn principal_limits_match_funding_at_and_around_the_boundaries() {
+    // 100 billion deposited at a 25% exposure limit gives a 25 billion cap.
+    let cap = 25_000_000_000u128;
+    for (amount, reason, error) in [
+        (
+            cap - 1,
+            FundingRejectionReason::UnderMinimumFunding,
+            PoolError::UnderMinimumFunding,
+        ),
+        (
+            cap + 1,
+            FundingRejectionReason::InvoiceExposureLimitExceeded,
+            PoolError::InvoiceExposureLimitExceeded,
+        ),
+    ] {
+        let te = setup();
+        te.pool.deposit(&te.lp, &100_000_000_000);
+        te.pool.set_max_invoice_exposure(&2_500);
+        te.pool.set_min_fund_principal(&cap);
+        let id =
+            create_and_list_with_params_and_term(&te, &te.usdc_id, amount * 2, 5_000, 30 * ONE_DAY);
+        let view = te.pool.get_funding_eligibility(&id);
+        assert_eq!(view.max_fundable_amount, cap);
+        assert!(!view.is_eligible);
+        assert_eq!(view.rejection_reasons, soroban_sdk::vec![&te.env, reason]);
+        assert_eq!(te.pool.try_fund_invoice(&id), Err(Ok(error.into())));
+    }
+
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_max_invoice_exposure(&2_500);
+    let id = create_and_list_with_params_and_term(&te, &te.usdc_id, cap * 2, 5_000, 30 * ONE_DAY);
+    te.pool.set_min_fund_principal(&(cap + 1));
+    assert_eq!(te.pool.get_funding_eligibility(&id).max_fundable_amount, 0);
+    te.pool.set_min_fund_principal(&cap);
+    let view = te.pool.get_funding_eligibility(&id);
+    assert_eq!(view.max_fundable_amount, cap);
+    assert_eq!(te.pool.get_max_fundable_amount(), cap);
+    assert!(view.is_eligible);
+    assert!(te.pool.fund_invoice(&id));
 }
 
 #[test]
@@ -8486,6 +8670,57 @@ fn test_transfer_same_address_no_op_via_generic_client() {
 // for the expire_listing call only to exercise the cross-contract flow.
 
 #[test]
+fn funding_enforces_live_deadlines_without_an_expire_call() {
+    use trusttrove_invoice::InvoiceFundingRejectionReason::{AttestationExpired, ListingExpired};
+
+    for (window, validity, elapsed, rejection) in [
+        (100, 200, 100, Some(ListingExpired)),
+        (100, 200, 101, Some(ListingExpired)),
+        (200, 100, 101, Some(AttestationExpired)),
+        (200, 100, 100, None),
+    ] {
+        let te = setup();
+        te.pool.deposit(&te.lp, &100_000_000_000);
+        te.invoice.set_expiry_window(&window);
+        let now = te.env.ledger().timestamp();
+        let id = te.invoice.create(
+            &te.issuer,
+            &te.buyer,
+            &10_000_000_000,
+            &(now + ONE_DAY),
+            &te.usdc_id,
+            &None,
+        );
+        attest_invoice_until(&te, &id, now + validity);
+        te.invoice.list_for_financing(&id, &200);
+        te.env.ledger().set_timestamp(now + elapsed);
+        let view = te.invoice.get_funding_eligibility(&id);
+        assert_eq!(view.is_eligible, rejection.is_none());
+        let Some(reason) = rejection else {
+            assert!(te.pool.fund_invoice(&id));
+            continue;
+        };
+        assert_eq!(view.rejection_reasons, soroban_sdk::vec![&te.env, reason]);
+        let escrow = RealEscrowClient::new(&te.env, &te.escrow_id);
+        let token = MockTokenClient::new(&te.env, &te.usdc_id);
+        let balance = token.balance(&te.escrow_id);
+        let pool_balance = token.balance(&te.pool_id);
+        let before = te.pool.get_stats();
+        assert!(te.pool.try_fund_invoice(&id).is_err());
+        assert_eq!(te.invoice.get_status(&id), 1);
+        assert_eq!(te.pool.get_funded_amount(&id), None);
+        let after = te.pool.get_stats();
+        assert_eq!(after.total_funded, before.total_funded);
+        assert_eq!(after.active_invoice_count, before.active_invoice_count);
+        assert_eq!(after.available_liquidity, before.available_liquidity);
+        assert_eq!(token.balance(&te.pool_id), pool_balance);
+        assert_eq!(token.balance(&te.escrow_id), balance);
+        assert_eq!(escrow.get_locked(&id), 0);
+        assert!(escrow.get_history(&id).is_empty());
+    }
+}
+
+#[test]
 fn test_expire_listing_then_fund_invoice_fails_invoice_not_listed() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
@@ -8554,7 +8789,7 @@ fn test_expire_listing_then_fund_invoice_fails_invoice_not_listed() {
 }
 
 // Boundary case: at deadline - 1 second, funding succeeds and expiry is rejected.
-// This documents that funding wins at the exact deadline second (current_time < deadline).
+// The deadline itself is already expired.
 #[test]
 fn test_fund_invoice_succeeds_at_deadline_minus_one_expiry_rejected() {
     let te = setup();
@@ -9624,13 +9859,12 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// payout path costs more than the #1296 ceilings. The flow measures
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
 ///
-/// Re-pinned by #1276 / #1277: `create` now writes an `ActiveSlot` entry and
-/// two active-invoice counters. `fund_invoice` itself touches none of them,
-/// but host storage accounting grows with the number of ledger entries, so
-/// every later call in the same ledger costs a little more. Measured with the
-/// counting writes disabled the flow is cpu = 1,979,575 / mem = 444,211, and
-/// with them cpu = 2,022,331 / mem = 456,859. The ceilings below pin the latter
-/// with headroom.
+/// Re-pinned by #1283, #1186 and #1183: the pool now carries per-LP deposit-lock
+/// keys, persists the funding ledger time (`DataKey::FundedInvoiceAt`), and
+/// reads the configured minimum time to maturity (`DataKey::MinTimeToMaturity`).
+/// The funding timestamp adds one persistent write and TTL bump; the maturity
+/// policy adds one instance read. The ceilings below leave headroom for the
+/// combined flow.
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
     let te = setup();
@@ -9644,12 +9878,13 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-        cpu < 2_070_000,
-        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence) must stay within its re-pinned CPU budget: {cpu}"
+
+        cpu < 2_100_000,
+        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence + #1186 funding timestamp + #1183 min maturity) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 475_000,
-        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence) must stay within its re-pinned memory budget: {mem}"
+        mem < 480_000,
+        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence + #1186 funding timestamp + #1183 min maturity) must stay within its re-pinned memory budget: {mem}"
     );
 }
 
@@ -10296,6 +10531,296 @@ fn test_set_max_time_to_maturity_emits_event_with_old_and_new_values() {
         (30 * ONE_DAY, ONE_DAY)
     );
     assert_eq!(te.pool.get_max_time_to_maturity(), ONE_DAY);
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1183: ADMIN-SETTABLE MINIMUM TIME TO MATURITY
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_min_time_to_maturity_defaults_to_unrestricted() {
+    let te = setup();
+    assert_eq!(te.pool.get_min_time_to_maturity(), 0);
+
+    // With no minimum, an invoice maturing almost immediately still funds.
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, 1);
+    assert!(te.pool.fund_invoice(&invoice_id));
+}
+
+#[test]
+fn test_fund_invoice_at_min_time_to_maturity_boundary_accepted() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_time_to_maturity(&(30 * ONE_DAY));
+
+    let invoice_id =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, 30 * ONE_DAY);
+    assert!(te.pool.fund_invoice(&invoice_id));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #37)")]
+fn test_fund_invoice_one_second_below_min_time_to_maturity_rejected() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_time_to_maturity(&(30 * ONE_DAY));
+
+    let invoice_id = create_and_list_with_params_and_term(
+        &te,
+        &te.usdc_id,
+        10_000_000_000,
+        200,
+        30 * ONE_DAY - 1,
+    );
+    te.pool.fund_invoice(&invoice_id);
+}
+
+/// The minimum is measured from the current ledger time, so an invoice that
+/// matures too soon at funding time cannot be funded later once it is even
+/// closer to maturity.
+#[test]
+fn test_min_time_to_maturity_uses_remaining_time() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_time_to_maturity(&(2 * ONE_DAY));
+    let invoice_id =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, 3 * ONE_DAY);
+    assert!(te.pool.fund_invoice(&invoice_id));
+
+    let soon =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, 2 * ONE_DAY);
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + ONE_DAY);
+    assert!(te.pool.try_fund_invoice(&soon).is_err());
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #37)")]
+fn test_batch_fund_invoice_below_min_time_to_maturity_rejected() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_time_to_maturity(&(2 * ONE_DAY));
+    let invoice_id =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, ONE_DAY);
+    let ids = vec![&te.env, invoice_id];
+    te.pool.batch_fund_invoice(&ids);
+}
+
+/// Setting the minimum after funding cannot re-check or block an existing
+/// position: it only gates new funding, and the funded invoice still settles.
+#[test]
+fn test_min_time_to_maturity_leaves_existing_invoices_unaffected() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let funded =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, ONE_DAY);
+    assert!(te.pool.fund_invoice(&funded));
+    let funded_amount = te.pool.get_funded_amount(&funded).unwrap();
+
+    te.pool.set_min_time_to_maturity(&(30 * ONE_DAY));
+    assert_eq!(te.pool.get_funded_amount(&funded), Some(funded_amount));
+
+    let new_invoice =
+        create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, ONE_DAY);
+    assert!(te.pool.try_fund_invoice(&new_invoice).is_err());
+
+    te.invoice.mark_shipped(&funded);
+    te.invoice.confirm_delivery(&funded, &te.issuer);
+    te.invoice.confirm_delivery(&funded, &te.buyer);
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + ONE_DAY + 1);
+    te.invoice.repay(&funded);
+
+    assert_eq!(te.pool.get_funded_amount(&funded), None);
+}
+
+#[test]
+fn test_set_min_time_to_maturity_zero_removes_minimum() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_time_to_maturity(&(30 * ONE_DAY));
+    te.pool.set_min_time_to_maturity(&0);
+    assert_eq!(te.pool.get_min_time_to_maturity(), 0);
+
+    let invoice_id = create_and_list_with_params_and_term(&te, &te.usdc_id, 10_000_000_000, 200, 1);
+    assert!(te.pool.fund_invoice(&invoice_id));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn test_set_min_time_to_maturity_requires_admin_authorization() {
+    let te = setup();
+    te.env.set_auths(&[]);
+    te.pool.set_min_time_to_maturity(&ONE_DAY);
+}
+
+#[test]
+fn test_set_min_time_to_maturity_rejects_self_authorizing_non_admin() {
+    let te = setup();
+    let non_admin = Address::generate(&te.env);
+    te.env.mock_auths(&[MockAuth {
+        address: &non_admin,
+        invoke: &MockAuthInvoke {
+            contract: &te.pool_id,
+            fn_name: "set_min_time_to_maturity",
+            args: (ONE_DAY,).into_val(&te.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(te.pool.try_set_min_time_to_maturity(&ONE_DAY).is_err());
+    assert_eq!(te.pool.get_min_time_to_maturity(), 0);
+}
+
+#[test]
+fn test_set_min_time_to_maturity_emits_event_with_old_and_new_values() {
+    let te = setup();
+
+    te.pool.set_min_time_to_maturity(&(2 * ONE_DAY));
+    let events = te.env.events().all();
+    assert_eq!(events.len(), 1);
+    let (contract, topics, data) = events.get(events.len() - 1).unwrap();
+    assert_eq!(contract, te.pool_id);
+    assert_eq!(topics.len(), 1);
+    assert_eq!(
+        Symbol::try_from_val(&te.env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&te.env, "min_maturity_updated")
+    );
+    assert_eq!(
+        <(u64, u64)>::try_from_val(&te.env, &data).unwrap(),
+        (0u64, 2 * ONE_DAY)
+    );
+
+    te.pool.set_min_time_to_maturity(&ONE_DAY);
+    let events = te.env.events().all();
+    let (_contract, _topics, data) = events.get(events.len() - 1).unwrap();
+    assert_eq!(
+        <(u64, u64)>::try_from_val(&te.env, &data).unwrap(),
+        (2 * ONE_DAY, ONE_DAY)
+    );
+    assert_eq!(te.pool.get_min_time_to_maturity(), ONE_DAY);
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1186: PER-INVOICE FUNDING TIMESTAMP
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_funding_timestamp_is_none_before_funding() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    assert_eq!(te.pool.get_funding_timestamp(&invoice_id), None);
+}
+
+#[test]
+fn test_funding_timestamp_is_recorded_at_funding_time() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.env.ledger().set_timestamp(1_700_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+
+    assert!(te.pool.fund_invoice(&invoice_id));
+    assert_eq!(
+        te.pool.get_funding_timestamp(&invoice_id),
+        Some(1_700_000_000)
+    );
+    assert_eq!(
+        te.pool.get_funded_amount(&invoice_id),
+        Some(DEFAULT_FUNDED_AMOUNT)
+    );
+}
+
+#[test]
+fn test_funding_timestamp_cleared_after_repayment() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.env.ledger().set_timestamp(1_700_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+
+    te.invoice.mark_shipped(&invoice_id);
+    te.invoice.confirm_delivery(&invoice_id, &te.issuer);
+    te.invoice.confirm_delivery(&invoice_id, &te.buyer);
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + 86401);
+    te.invoice.repay(&invoice_id);
+
+    assert_eq!(te.pool.get_funding_timestamp(&invoice_id), None);
+    assert_eq!(te.pool.get_funded_amount(&invoice_id), None);
+}
+
+#[test]
+fn test_funding_timestamp_cleared_after_default() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.env.ledger().set_timestamp(1_700_000_000);
+    let invoice_id = create_and_list(&te, &te.usdc_id);
+    te.pool.fund_invoice(&invoice_id);
+    assert_eq!(
+        te.pool.get_funding_timestamp(&invoice_id),
+        Some(1_700_000_000)
+    );
+
+    te.env
+        .ledger()
+        .set_timestamp(te.env.ledger().timestamp() + 86400 + 60);
+    assert!(te.pool.handle_default(&invoice_id));
+    assert_eq!(te.pool.get_funding_timestamp(&invoice_id), None);
+}
+
+// ---------------------------------------------------------------------------
+//  ISSUE #1187: FUNDING ASSET DECIMALS VIEW
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_get_funding_asset_decimals_reads_token_precision() {
+    let te = setup();
+    assert_eq!(te.pool.get_funding_asset_decimals(), 7);
+
+    MockTokenClient::new(&te.env, &te.usdc_id).set_decimals(&6);
+    assert_eq!(te.pool.get_funding_asset_decimals(), 6);
+}
+
+#[test]
+fn test_get_funding_asset_decimals_rejects_token_without_decimals() {
+    let te = setup();
+    let token_id = te.env.register(no_decimals::NoDecimalsToken, ());
+    te.env.as_contract(&te.pool_id, || {
+        te.env
+            .storage()
+            .instance()
+            .set(&DataKey::FundingAsset, &token_id);
+    });
+
+    assert_eq!(
+        te.pool.try_get_funding_asset_decimals(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::InvalidAssetDecimals as u32
+        )))
+    );
+}
+
+#[test]
+fn test_get_funding_asset_decimals_rejects_out_of_range_response() {
+    let te = setup();
+    let token_id = te.env.register(decimals_too_high::HugeDecimalsToken, ());
+    te.env.as_contract(&te.pool_id, || {
+        te.env
+            .storage()
+            .instance()
+            .set(&DataKey::FundingAsset, &token_id);
+    });
+
+    assert_eq!(
+        te.pool.try_get_funding_asset_decimals(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            PoolError::InvalidAssetDecimals as u32
+        )))
+    );
 }
 
 // ---------------------------------------------------------------------------

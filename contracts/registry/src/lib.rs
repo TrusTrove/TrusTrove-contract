@@ -42,8 +42,7 @@ const MAX_LIST_LIMIT: u32 = 50;
 /// look up (#1127). Mirrors the 50-entry caps on batch registration and
 /// `list_profiles`, so one call performs at most 50 profile reads.
 const MAX_BATCH_METADATA_LOOKUP: u32 = 50;
-/// Maximum number of addresses a single `batch_revoke` (#1254) or
-/// `batch_verify_profiles` (#1257) call may process.
+/// Maximum entries per batch registration, revocation or verification.
 const MAX_BATCH_SIZE: u32 = 50;
 /// Minimum delay, in seconds of ledger time, between `propose_admin` and the
 /// earliest `accept_admin` (#1124). One day gives operators time to notice a
@@ -236,7 +235,7 @@ impl RegistryContract {
     /// contains skipped addresses in input encounter order.
     ///
     /// # Panics
-    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > 50`.
+    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > MAX_BATCH_SIZE`.
     /// * `RegistryError::NotInitialized` if the contract has not been
     ///   initialized.
     /// * `RegistryError::InvalidMetadata` if any supplied metadata map is
@@ -266,7 +265,8 @@ impl RegistryContract {
         entries: Vec<(Address, Map<String, String>)>,
     ) -> Vec<Address> {
         require_not_paused(&env);
-        if entries.len() > 50 {
+        Self::require_initialized(&env);
+        if entries.len() > MAX_BATCH_SIZE {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
@@ -327,7 +327,7 @@ impl RegistryContract {
     ///   batch-register buyers.
     ///
     /// # Panics
-    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > 50`.
+    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > MAX_BATCH_SIZE`.
     /// * `RegistryError::NotInitialized` if the contract admin is not set.
     ///
     /// # Returns
@@ -343,7 +343,8 @@ impl RegistryContract {
         entries: Vec<(Address, Map<String, String>)>,
     ) -> Vec<Address> {
         require_not_paused(&env);
-        if entries.len() > 50 {
+        Self::require_initialized(&env);
+        if entries.len() > MAX_BATCH_SIZE {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
@@ -1279,6 +1280,36 @@ impl RegistryContract {
         }
     }
 
+    /// Returns roles for multiple accounts (#1123).
+    ///
+    /// Returns bounded address/role pairs, with an explicit missing-profile result,
+    /// and enforces an input size limit (at most `MAX_BATCH_SIZE` addresses).
+    pub fn batch_get_profile_roles(
+        env: Env,
+        addresses: Vec<Address>,
+    ) -> Vec<(Address, Option<Role>)> {
+        Self::require_initialized(&env);
+        if addresses.len() > MAX_BATCH_SIZE {
+            panic_with_error!(&env, RegistryError::BatchSizeExceeded);
+        }
+        let mut results = Vec::new(&env);
+        for address in addresses.iter() {
+            let key = DataKey::Profile(address.clone());
+            let role = match env.storage().persistent().get::<_, Profile>(&key) {
+                Some(profile) => {
+                    env.storage()
+                        .persistent()
+                        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                    Some(profile.role())
+                }
+                None => None,
+            };
+            results.push_back((address, role));
+        }
+        Self::extend_instance_ttl(&env);
+        results
+    }
+
     /// Returns a page of registered addresses for `role`, in index order.
     ///
     /// That is registration order until a pending registration is withdrawn:
@@ -1650,6 +1681,10 @@ impl RegistryContract {
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
         if authority == VerificationAuthority::Permit && (!verify || profile.revoked()) {
+            panic_with_error!(&env, RegistryError::Unauthorized);
+        }
+        // Verifier may not revoke already-verified profiles; only admin can.
+        if authority == VerificationAuthority::Verifier && !verify && profile.verified() {
             panic_with_error!(&env, RegistryError::Unauthorized);
         }
         // A fresh admin verification starts without an expiry. Other callers

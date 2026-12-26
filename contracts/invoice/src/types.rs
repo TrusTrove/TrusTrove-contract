@@ -167,23 +167,11 @@ pub enum DataKey {
     /// existing serialized `Invoice` records keep decoding unchanged while
     /// cumulative extensions remain bounded against the original due date.
     OriginalDueDate(BytesN<32>),
-    /// Admin-configured maximum number of nonterminal invoices one issuer may
-    /// hold (issue #1276). Instance storage; absent or `0` means unlimited.
-    IssuerInvoiceCap,
-    /// Number of nonterminal invoices currently counted against an issuer
-    /// (issue #1276). Persistent `u32`; absent means `0`.
-    IssuerActiveCount(Address),
-    /// Present while an invoice is counted as active, holding the
-    /// `(issuer, buyer)` whose counts it occupies (issues #1276, #1277). Written by `create`, removed
-    /// on the terminal transition. Invoices created before counting existed
-    /// have no entry, so finishing them releases nothing.
-    ActiveSlot(BytesN<32>),
-    /// Admin-configured maximum number of nonterminal invoices one buyer may
-    /// hold (issue #1277). Instance storage; absent or `0` means unlimited.
-    BuyerInvoiceCap,
-    /// Number of nonterminal invoices currently counted against a buyer
-    /// (issue #1277). Persistent `u32`; absent means `0`.
-    BuyerActiveCount(Address),
+    /// Optional 32-byte purchase-order hash supplied at creation (issue #1142).
+    /// The inner `BytesN<32>` is the invoice ID. Value type: `BytesN<32>`, read
+    /// with `get_purchase_order_hash`. Absent when the buyer/issuer passed `None`
+    /// or the all-zero hash, so old invoice records without an entry decode unchanged.
+    PurchaseOrderHash(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
