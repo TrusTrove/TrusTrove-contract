@@ -58,7 +58,7 @@ All contracts follow a consistent TTL extension pattern:
 
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
-| `Admin` | `Address` | Contract admin address | `initialize()` |
+| `Admin` | `Address` | Contract admin address | set in constructor |
 | `Verifier` | `Address` | Optional verifier role | `set_verifier()` |
 | `Guardian` | `Address` | Optional emergency guardian (#1125) | `set_guardian()` |
 | `AdminFrozen` | `bool` | `true` while the guardian has frozen admin-only writes | `freeze_admin()` / `unfreeze_admin()` |
@@ -317,9 +317,9 @@ let status = if !profile_exists {
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin | `initialize()` |
-| `RegistryContract` | `Address` | Registry contract address | `initialize()` |
+| `RegistryContract` | `Address` | Registry contract address | set in constructor |
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
-| `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
+| `Counter` | `u64` | Monotonically increasing invoice counter | set in constructor, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
@@ -467,9 +467,9 @@ Cancelled = 8   // issuer cancelled before listing
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin | `initialize()` |
-| `PoolContract` | `Address` | Authorised pool contract | `initialize()` |
-| `InvoiceContract` | `Address` | Invoice contract address | `initialize()` |
-| `UsdcAsset` | `Address` | USDC token contract address | `initialize()` |
+| `PoolContract` | `Address` | Authorised pool contract | set in constructor |
+| `InvoiceContract` | `Address` | Invoice contract address | set in constructor |
+| `UsdcAsset` | `Address` | USDC token contract address | set in constructor |
 | `Paused` | `bool` | Emergency circuit-breaker flag, via `trusttrove_pause::PauseState::Paused` (issue #716). Absent means not paused. | `pause()` / `unpause()` |
 | `TimeoutWindow` | `u64` | Seconds after `locked_at` before `release_after_timeout` may permissionlessly return a lock to the pool. Absent means the 30-day default; capped at 365 days. | `set_timeout_window()` |
 | `MinLockAmount` | `u128` | Minimum amount accepted by future `lock` calls (#1297). Absent means `0`, preserving the previous any-non-zero-amount behaviour. Applies only to new locks; existing locks stay releasable. | `set_min_lock_amount()` |
@@ -593,10 +593,10 @@ The `History` vector entries are never removed — they form an append-only log 
 
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
-| `Admin` | `Address` | Contract admin | `initialize()` |
-| `InvoiceContract` | `Address` | Invoice contract address | `initialize()` |
-| `EscrowContract` | `Address` | Escrow contract address | `initialize()` |
-| `FundingAsset` | `Address` | Asset this pool instance funds invoices with | `initialize()` |
+| `Admin` | `Address` | Contract admin | set in constructor |
+| `InvoiceContract` | `Address` | Invoice contract address | set in constructor |
+| `EscrowContract` | `Address` | Escrow contract address | set in constructor |
+| `FundingAsset` | `Address` | Asset this pool instance funds invoices with | set in constructor |
 | `TotalShares` | `u128` | Total LP shares outstanding | `initialize() = 0` |
 | `TotalDeposits` | `u128` | Total USDC principal deposited | `initialize() = 0` |
 | `TotalFunded` | `u128` | Total USDC deployed to invoices | `initialize() = 0` |
@@ -605,10 +605,10 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MaxUtilizationBps` | `u32` | Max utilization cap (bps) | `initialize() = 8500` |
 | `ProtocolFeeBps` | `u32` | Protocol fee in basis points (max 2000 bps = 20%) | `initialize() = 0` |
 | `TreasuryAddress` | `Address` | Protocol treasury destination for fee cuts | `initialize() = treasury (may equal admin)` |
-| `MinInitialDeposit` | `u128` | Minimum first deposit an empty pool accepts, in `FundingAsset` stroops | `initialize()` |
-| `ShareName` | `String` | SEP-41 `name()` of this pool's LP share token | `initialize()` |
-| `ShareSymbol` | `String` | SEP-41 `symbol()` of this pool's LP share token | `initialize()` |
-| `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | `initialize()` |
+| `MinInitialDeposit` | `u128` | Minimum first deposit an empty pool accepts, in `FundingAsset` stroops | set in constructor |
+| `ShareName` | `String` | SEP-41 `name()` of this pool's LP share token | set in constructor |
+| `ShareSymbol` | `String` | SEP-41 `symbol()` of this pool's LP share token | set in constructor |
+| `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | set in constructor |
 | `MinDiscountBps` | `u32` | Admin-settable minimum invoice discount (yield floor, in bps) enforced by `fund_invoice`; max 5000 bps, `0` disables the check (issue #829) | `initialize() = 0` |
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |

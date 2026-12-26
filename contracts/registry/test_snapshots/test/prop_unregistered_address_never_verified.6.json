@@ -37,24 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "S03_qf4UV_"
-                      },
-                      "val": {
-                        "string": "_q___oH_H"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "d2d9fy8"
-                      },
-                      "val": {
-                        "string": "aAPz1"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -151,24 +134,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "S03_qf4UV_"
-                            },
-                            "val": {
-                              "string": "_q___oH_H"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "d2d9fy8"
-                            },
-                            "val": {
-                              "string": "aAPz1"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {

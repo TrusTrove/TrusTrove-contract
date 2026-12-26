@@ -71,7 +71,7 @@ Run any script from the repo root, e.g. `bash scripts/maintainer/create-contract
 Tracks verified SME issuers and buyers.
 
 ```
-initialize(admin)
+__constructor(admin) — sets admin, initial treasury, and default parameters
 register_issuer(address, metadata) → bool
 register_buyer(address, metadata) → bool
 batch_register_issuers(entries) → Vec<Address>   ← admin only, max 50, returns skipped
@@ -364,7 +364,7 @@ Read-only views (`get_locked`, `get_lock_record`, `get_lock_expiration`, `has_lo
 
 ### pool_contract
 
-When upgrading a pool that predates the lifetime funding counter, the admin must call `backfill_cumulative_funded` once with the sum of successful `invoice_funded` event amounts before relying on the realized-loss ratio. Fresh pools initialize the counter automatically.
+When upgrading a pool that predates the lifetime funding counter, the admin must call `backfill_cumulative_funded` once with the sum of successful `invoice_funded` event amounts before relying on the realized-loss ratio. Fresh pools set the counter in the constructor automatically.
 
 USDC liquidity pool where LP shares are a SEP-41 transferable token. Share price grows as invoices repay.
 
@@ -395,9 +395,9 @@ transfer_shares(from, to, amount) → ()      ← non-standard legacy alias of t
 approve(from, spender, amount, expiration_ledger) → ()   ← SEP-41 grant
 allowance(from, spender) → i128                          ← 0 when spent/expired
 transfer_from(spender, from, to, amount) → ()            ← spender auth, spends grant
-decimals() → u32                     ← per-instance, set at initialize
-name() → String                      ← set at initialize()
-symbol() → String                    ← set at initialize()
+decimals() → u32                     ← per-instance, set in constructor
+name() → String                      ← set in constructor
+symbol() → String                    ← set in constructor
 ```
 
 The funding preflight views are permissionless and read-only. The maximum
@@ -1027,7 +1027,7 @@ TrusTrove is in active development on Stellar testnet. Several centralization tr
 
 ### Admin key controls critical operations
 
-The deployer wallet that calls `initialize()` on each contract becomes its `admin`. That single key currently controls:
+The deployer wallet that deploys each contract with the admin key set in the constructor becomes its `admin`. That single key currently controls:
 
 - Registering and revoking verified issuers/buyers (`registry_contract`)
 - Emergency pausing of all four contracts (the escrow circuit breaker landed in issue #716)
@@ -1069,7 +1069,7 @@ If you want to contribute to governance design, open an issue tagged `complexity
 
 All four contracts — `pool`, `invoice`, `registry`, and `escrow` — expose admin-gated `pause() / unpause()` entry points backed by the shared [`trusttrove-pause`](contracts/pause) crate (issues #713, #714, #715, #716). While paused, every state-changing call reverts with `ContractPaused` while read-only views remain live.
 
-The escrow covers `initialize`, `lock`, `release_to_issuer`, `release_to_pool`, and `handle_default`, so a compromised escrow admin or a stuck release path can be frozen without touching funds already locked — `get_locked` stays readable throughout.
+The escrow's `__constructor__` sets `initialize`, `lock`, `release_to_issuer`, `release_to_pool`, and `handle_default`, so a compromised escrow admin or a stuck release path can be frozen without touching funds already locked — `get_locked` stays readable throughout.
 
 **Roadmap:** Back the admin key with a multi-sig.
 
@@ -1120,7 +1120,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 
 | Code | Variant | Description |
 |:---:|---|---|
-| 1 | `AlreadyInitialized` | Contract has already been initialized |
+| 1 | `AlreadyInitialized` | Contract has already been constructed (via `__constructor`)
 | 2 | `NotFound` | Invoice record or configuration key was not found |
 | 3 | `NotAuthorized` | Caller lacks required authorization |
 | 4 | `IssuerNotVerified` | Issuer is not verified in the registry contract |
@@ -1139,7 +1139,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 | 17 | `CounterOverflow` | Internal invoice ID counter exceeded limit |
 | 18 | `InvalidExpiryWindow` | Expiry window parameter is invalid |
 | 19 | `InvalidParticipants` | Issuer and buyer cannot be the same address |
-| 20 | `NotInitialized` | Contract has not been initialized |
+| 20 | `NotInitialized` | Contract has not been constructed (no `__constructor` call)
 | 21 | `UntrustedSigner` | Attestation signer does not match a verified agent |
 | 22 | `AlreadyAttested` | Invoice already has an attestation recorded |
 | 23 | `VerificationRequired` | Listing requires a valid underwriting attestation |
