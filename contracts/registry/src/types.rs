@@ -100,8 +100,8 @@ pub enum DataKey {
     /// (`register_issuer`, `register_buyer`, `batch_register_issuers` and
     /// `batch_register_buyers`) so the registry can be enumerated without an
     /// off-chain replay of the `issuer_registered` / `buyer_registered` event
-    /// stream. Entries are append-only: the registry has no deregistration
-    /// path, so an index slot is never rewritten or freed.
+    /// stream. Slots stay contiguous: `withdraw_registration` (#1263) moves
+    /// the role's last address into the withdrawn slot and frees the last one.
     ProfileIndex(Role, u32),
     /// Number of populated `ProfileIndex` slots for `role`.
     ///
@@ -146,10 +146,17 @@ pub enum DataKey {
     /// Ledger timestamp of the most recent verification-status change (#1117).
     /// Stored separately from [`Profile`] so existing profile storage decoding
     /// is preserved.
-    ///
-    /// Keep this variant last so the serialized discriminants of existing
-    /// storage keys remain unchanged.
     VerificationChangedAt(Address),
+    /// Optional ledger timestamp from which a verification is stale (#1260).
+    /// Absent means the verification does not expire. Stored separately from
+    /// [`Profile`] so existing profile storage decoding is preserved.
+    VerificationValidUntil(Address),
+    /// Ledger timestamp from which the address's temporary verifier permit is
+    /// no longer usable (#1259). Absent means no permit.
+    ///
+    /// Append new variants after this one so existing storage keys remain
+    /// unchanged.
+    VerifierPermit(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).

@@ -74,4 +74,6 @@ pub enum InvoiceError {
     /// `extend_due_date` requested a due date beyond the maximum allowed
     /// extension from the invoice's original due date (issue #1266).
     DueDateExtensionExceeded = 38,
+    /// Funding was attempted at or after the listing deadline.
+    ListingExpired = 39,
 }

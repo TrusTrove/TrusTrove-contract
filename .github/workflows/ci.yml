@@ -112,6 +112,15 @@ jobs:
       - name: Test event schema checker
         run: python3 -m unittest discover -s scripts -p 'test_check_event_schema.py'
 
+      # Issue #1016: fail when a public Soroban entry point is added,
+      # removed, or re-signed without the reviewed manifest being
+      # regenerated (and a review note added to the PR).
+      - name: Check public Soroban API surface snapshot
+        run: python3 scripts/check_api_surface.py --check
+
+      - name: Test API surface checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_api_surface.py'
+
       - name: Test TypeScript bindings generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_ts_bindings.py'
 
@@ -279,6 +288,7 @@ jobs:
         run: |
           cargo tarpaulin --workspace \
             --engine llvm \
+            --fail-under 96.94 \
             --out lcov --out html --out xml \
             --output-dir coverage \
             --timeout 300

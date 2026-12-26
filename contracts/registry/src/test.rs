@@ -18,6 +18,120 @@ use soroban_sdk::{
     vec, Address, BytesN, Env, IntoVal, String, Symbol, TryFromVal, TryIntoVal, Val, Vec,
 };
 
+#[test]
+fn test_batch_get_profile_roles() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    client.register_issuer(&issuer, &map![&env]);
+    client.register_buyer(&buyer, &map![&env]);
+
+    // Successful path and duplicate case
+    let addresses = vec![
+        &env,
+        issuer.clone(),
+        unknown.clone(),
+        buyer.clone(),
+        issuer.clone(),
+    ];
+    let roles = client.batch_get_profile_roles(&addresses);
+
+    assert_eq!(roles.len(), 4);
+    assert_eq!(roles.get(0).unwrap(), (issuer.clone(), Some(Role::Issuer)));
+    assert_eq!(roles.get(1).unwrap(), (unknown.clone(), None));
+    assert_eq!(roles.get(2).unwrap(), (buyer.clone(), Some(Role::Buyer)));
+    assert_eq!(roles.get(3).unwrap(), (issuer.clone(), Some(Role::Issuer)));
+
+    // Boundary case: empty vector
+    let empty_addresses: Vec<Address> = vec![&env];
+    let empty_roles = client.batch_get_profile_roles(&empty_addresses);
+    assert_eq!(empty_roles.len(), 0);
+}
+
+#[test]
+#[should_panic]
+fn test_batch_get_profile_roles_exceeded() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(RegistryContract, (&admin,));
+    let client = RegistryContractClient::new(&env, &contract_id);
+
+    let mut addrs = vec![&env];
+    for _ in 0..51 {
+        addrs.push_back(Address::generate(&env));
+    }
+    client.batch_get_profile_roles(&addrs);
+}
+
+#[test]
+#[should_panic]
+fn test_batch_get_profile_roles_uninitialized() {
+    let env = Env::default();
+    let contract_id = env.register(RegistryContract, ());
+    let client = RegistryContractClient::new(&env, &contract_id);
+    let addrs = vec![&env, Address::generate(&env)];
+    client.batch_get_profile_roles(&addrs);
+}
+#[test]
+fn test_batch_get_profile_role() {
+    let (env, _admin, client) = setup();
+    let issuer = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    client.register_issuer(&issuer, &map![&env]);
+    client.register_buyer(&buyer, &map![&env]);
+
+    // Successful path and duplicate case
+    let addresses = vec![
+        &env,
+        issuer.clone(),
+        unknown.clone(),
+        buyer.clone(),
+        issuer.clone(),
+    ];
+    let roles = client.batch_get_profile_roles(&addresses);
+
+    assert_eq!(roles.len(), 4);
+    assert_eq!(roles.get(0).unwrap(), (issuer.clone(), Some(Role::Issuer)));
+    assert_eq!(roles.get(1).unwrap(), (unknown.clone(), None));
+    assert_eq!(roles.get(2).unwrap(), (buyer.clone(), Some(Role::Buyer)));
+    assert_eq!(roles.get(3).unwrap(), (issuer.clone(), Some(Role::Issuer)));
+
+    // Boundary case: empty vector
+    let empty_addresses: Vec<Address> = vec![&env];
+    let empty_roles = client.batch_get_profile_roles(&empty_addresses);
+    assert_eq!(empty_roles.len(), 0);
+}
+
+#[test]
+#[should_panic]
+fn test_batch_get_profile_role_exceeded() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(RegistryContract, (&admin,));
+    let client = RegistryContractClient::new(&env, &contract_id);
+
+    let mut addrs = vec![&env];
+    for _ in 0..51 {
+        addrs.push_back(Address::generate(&env));
+    }
+    client.batch_get_profile_roles(&addrs);
+}
+
+#[test]
+#[should_panic]
+fn test_batch_get_profile_role_uninitialized() {
+    let env = Env::default();
+    let contract_id = env.register(RegistryContract, ());
+    let client = RegistryContractClient::new(&env, &contract_id);
+    let addrs = vec![&env, Address::generate(&env)];
+    client.batch_get_profile_roles(&addrs);
+}
 fn setup() -> (Env, Address, RegistryContractClient<'static>) {
     let env = Env::default();
     env.mock_all_auths();
@@ -964,7 +1078,12 @@ fn test_update_profile_happy_path() {
             (
                 client.address.clone(),
                 (Symbol::new(&env, "profile_updated"), issuer.clone()).into_val(&env),
-                ().into_val(&env),
+                vec![
+                    &env,
+                    String::from_str(&env, "name"),
+                    String::from_str(&env, "tax_id"),
+                ]
+                .into_val(&env),
             ),
             (
                 client.address.clone(),
@@ -4146,6 +4265,7 @@ fn test_verifier_can_verify_and_unverify_profile() {
     assert!(client.verify_profile(&verifier, &issuer, &true));
     assert!(client.is_verified(&issuer));
 
+    // Verifier cannot revoke an already-verified profile.
     env.mock_auths(&[soroban_sdk::testutils::MockAuth {
         address: &verifier,
         invoke: &soroban_sdk::testutils::MockAuthInvoke {
@@ -4155,8 +4275,12 @@ fn test_verifier_can_verify_and_unverify_profile() {
             sub_invokes: &[],
         },
     }]);
-    assert!(client.verify_profile(&verifier, &issuer, &false));
-    assert!(!client.is_verified(&issuer));
+    assert_eq!(
+        client.try_verify_profile(&verifier, &issuer, &false),
+        Err(Ok(RegistryError::Unauthorized.into()))
+    );
+    // Profile should remain verified.
+    assert!(client.is_verified(&issuer));
 }
 
 #[test]

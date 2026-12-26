@@ -50,4 +50,13 @@ pub enum RegistryError {
     /// A batch operation received a duplicate address when unique inputs are
     /// required (#1257).
     DuplicateAddress = 18,
+    /// `renew_verification` was given a `valid_until` that is not strictly
+    /// after the current ledger timestamp (#1260).
+    InvalidVerificationExpiry = 19,
+    /// `issue_verifier_permit` was given an `expires_at` that is not strictly
+    /// after the current ledger timestamp (#1259).
+    InvalidPermitExpiry = 20,
+    /// `withdraw_registration` was given an `index` whose enumeration slot
+    /// does not hold the withdrawing address (#1263).
+    InvalidProfileIndex = 21,
 }

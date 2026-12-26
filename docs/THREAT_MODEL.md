@@ -90,6 +90,8 @@ Only the stored admin address may call this function.
 | `revoke`, `batch_revoke` | Registry | Prevents unauthorised removal of profiles |
 | `reinstate` | Registry | Kept admin-only (not delegated to the verifier role, #732) |
 | `set_verifier`, `remove_verifier` | Registry | Assigning the verifier role is an admin decision (#732) |
+| `issue_verifier_permit`, `revoke_verifier_permit` | Registry | Granting temporary verification authority is an admin decision (#1259) |
+| `renew_verification` | Registry | Verification expiry is admin policy; verifiers cannot lift it (#1260) |
 | `batch_register_issuers`, `batch_register_buyers` | Registry | Batch operations gated by admin |
 | `batch_verify_profiles` | Registry | Cohort batch verification gated by admin (#1257) |
 | `set_pool_contract` | Invoice | Wiring a new pool changes fund flows |
@@ -113,6 +115,12 @@ to an operational key without exposing admin powers (#732).
 > dedicated `revoke` / `reinstate` entry points (and their `address_revoked` /
 > `address_reinstated` events) stay admin-only, and the admin can remove a
 > misbehaving verifier at any time with `remove_verifier`.
+
+> **Temporary permits (#1259):** an address holding an unexpired
+> `DataKey::VerifierPermit` may also call `verify_profile`, but only with
+> `verify = true` on a non-revoked profile. It can neither revoke a profile nor
+> undo a revocation. Expiry uses ledger time and `revoke_verifier_permit` takes
+> effect immediately.
 
 ### Pattern C — Cross-Contract Auth (`contract.require_auth()`)
 
@@ -229,14 +237,16 @@ is the pre-registration state rather than a profile state.
 |------|-------------|----|---------------|
 | `Unregistered` | [`register_issuer`](../contracts/registry/src/lib.rs) / [`register_buyer`](../contracts/registry/src/lib.rs) | `Pending` | The registered address itself (self-auth) |
 | `Unregistered` | `batch_register_issuers` / `batch_register_buyers` | `Pending` | Admin only |
-| `Pending` | `verify_profile(caller, address, true)` | `Verified` | Admin or verifier (#732) |
+| `Pending` | `withdraw_registration(address, index)` | `Unregistered` (#1263) | The registered address itself (self-auth) |
+| `Pending` | `verify_profile(caller, address, true)` | `Verified` | Admin, verifier (#732) or permit holder (#1259) |
 | `Pending` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
 | `Pending` | `revoke` | `Pending` (no-op — a never-verified profile is untouched) | Admin only |
 | `Pending` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated; use `verify_profile` to verify a `Pending` profile | Admin only |
 | `Verified` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated | Admin only |
 | `Verified` | `revoke` | `Revoked` | Admin only |
 | `Verified` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
-| `Verified` | `verify_profile(caller, address, true)` | `Verified` (no state change, but a `profile_verified` event is re-emitted per call, #987) | Admin or verifier (#732) |
+| `Verified` | `verify_profile(caller, address, true)` | `Verified` (no state change, but a `profile_verified` event is re-emitted per call, #987) | Admin, verifier (#732) or permit holder (#1259) |
+| `Verified` | `renew_verification` | `Verified`; sets or removes the time from which `is_verified` returns `false` (#1260) | Admin only |
 | `Revoked` | `reinstate` | `Verified` | Admin only |
 | `Revoked` | `verify_profile(caller, address, true)` | `Verified` | Admin or verifier (#732) |
 | `Revoked` | `revoke` | `Revoked` (idempotent no-op, no event re-emitted) | Admin only |

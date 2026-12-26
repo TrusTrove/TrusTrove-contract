@@ -5961,6 +5961,73 @@ fn test_discount_bps_boundaries_1_5000_5001() {
     }
 }
 
+/// Issue #1018: `create` takes a `u128` face value that downstream flows
+/// (pool funding math, invoice repayment) forward to token calls as `i128`.
+/// Values across the representable and non-representable ranges must either
+/// be stored exactly or be rejected with the typed error for their band —
+/// `InvalidFaceValue` below `MIN_FACE_VALUE` (zero included) and
+/// `InvalidAmount` above `MAX_FACE_VALUE` — without creating any invoice.
+#[test]
+fn prop_create_face_value_boundaries_store_exactly_or_reject_without_creating() {
+    let i128_max = i128::MAX as u128;
+    // Selector-tuple strategy (this file's `soroban_sdk::vec` import shadows
+    // the `vec!` macro `prop_oneof!` expands to): band 0 is the below-minimum
+    // range, band 1 the accepted small range, band 2 the exact boundary
+    // values, and band 3 the above-maximum (non-representable) range.
+    let boundaries = [
+        0u128,
+        MIN_FACE_VALUE - 1,
+        MIN_FACE_VALUE,
+        MAX_FACE_VALUE,
+        MAX_FACE_VALUE + 1,
+        i128_max,
+        i128_max + 1,
+        u128::MAX,
+    ];
+    let face_values = (0u8..4, any::<u128>()).prop_map(move |(band, raw)| match band {
+        0 => raw % MIN_FACE_VALUE,
+        1 => MIN_FACE_VALUE + raw % (1_000_000_000_000_001u128 - MIN_FACE_VALUE),
+        2 => boundaries[(raw % boundaries.len() as u128) as usize],
+        _ => MAX_FACE_VALUE + 1 + raw % (u128::MAX - MAX_FACE_VALUE),
+    });
+    let mut runner = TestRunner::new(ProptestConfig::with_cases(10));
+    runner
+        .run(&face_values, |face_value| {
+            let (env, client, issuer, buyer, _, usdc) = setup();
+            let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+            let counts_before = client.get_counts();
+
+            let result = client.try_create(&issuer, &buyer, &face_value, &due_date, &usdc, &None);
+            if face_value < MIN_FACE_VALUE {
+                prop_assert_eq!(
+                    result.err().and_then(|e| e.ok()),
+                    Some(soroban_sdk::Error::from(InvoiceError::InvalidFaceValue))
+                );
+                prop_assert_eq!(client.get_counts(), counts_before);
+            } else if face_value > MAX_FACE_VALUE {
+                prop_assert_eq!(
+                    result.err().and_then(|e| e.ok()),
+                    Some(soroban_sdk::Error::from(InvoiceError::InvalidAmount))
+                );
+                prop_assert_eq!(client.get_counts(), counts_before);
+            } else {
+                // Accepted band: every value here is also `<= i128::MAX`
+                // (`MAX_FACE_VALUE` is far below it), so the exact amount is
+                // representable for the downstream `as i128` token calls.
+                prop_assert!(face_value <= i128_max);
+                prop_assert!(matches!(result, Ok(Ok(_))));
+                let invoice_id = result.unwrap().unwrap();
+                let inv = client.get(&invoice_id);
+                prop_assert_eq!(inv.face_value, face_value);
+                prop_assert_eq!(inv.remaining_balance, face_value);
+                prop_assert_eq!(inv.funded_amount, 0);
+                prop_assert_eq!(inv.status, InvoiceStatus::Created);
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
 #[test]
 fn prop_invoice_id_is_deterministic_for_same_inputs() {
     // Same issuer, buyer, face_value, due_date, asset at the same ledger
@@ -10178,6 +10245,8 @@ fn test_read_views_require_no_authorization() {
 #[test]
 fn test_get_lifecycle_timestamps_reports_each_transition() {
     let f = status_fixture();
+    // Funding follows listing by 1,000 seconds in this timeline.
+    f.client.set_expiry_window(&1_001);
     f.env.ledger().set_timestamp(1_000);
     let id = f.client.create(
         &f.issuer,
@@ -10246,6 +10315,8 @@ fn test_get_lifecycle_timestamps_reports_each_transition() {
 #[test]
 fn test_get_lifecycle_timestamps_orders_confirmations_by_time_not_role() {
     let f = status_fixture();
+    // Funding follows listing by 1,000 seconds in this timeline.
+    f.client.set_expiry_window(&1_001);
     f.env.ledger().set_timestamp(1_000);
     let id = f.client.create(
         &f.issuer,
@@ -10654,6 +10725,12 @@ fn test_invoice_funding_eligibility_reports_checks_and_expiry() {
             crate::InvoiceFundingRejectionReason::UnsupportedAsset,
         ]
     );
+    let pool = Address::generate(&env);
+    client.set_pool_contract(&pool);
+    assert_eq!(
+        client.try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT),
+        Err(Ok(InvoiceError::ListingExpired.into()))
+    );
 }
 
 #[test]
@@ -10688,6 +10765,12 @@ fn test_invoice_funding_eligibility_uses_attestation_expiry_boundary() {
             &env,
             crate::InvoiceFundingRejectionReason::AttestationExpired,
         ]
+    );
+    let pool = Address::generate(&env);
+    client.set_pool_contract(&pool);
+    assert_eq!(
+        client.try_mark_funded(&invoice_id, &pool, &usdc, &DEFAULT_FUNDED_AMOUNT),
+        Err(Ok(InvoiceError::AttestationExpired.into()))
     );
 }
 
@@ -12522,4 +12605,69 @@ fn test_repayment_receipt_not_emitted_on_failed_repay_and_no_balance_or_storage_
     assert_eq!(unchanged.repaid_amount, 0);
     assert_eq!(unchanged.remaining_balance, inv.face_value);
     assert_eq!(unchanged.repaid_at, None);
+}
+
+#[test]
+fn test_create_with_po_hash_persists_and_exposes_hash() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let po_hash = BytesN::from_array(&env, &[7u8; 32]);
+
+    let invoice_id = client.create_with_po_hash(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+        &po_hash,
+    );
+
+    assert_eq!(
+        client.get_purchase_order_hash(&invoice_id),
+        Some(po_hash.clone())
+    );
+    assert_eq!(client.get(&invoice_id).id, invoice_id);
+}
+
+#[test]
+fn test_create_without_po_hash_has_none() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+
+    let invoice_id = client.create(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+    );
+
+    assert_eq!(client.get_purchase_order_hash(&invoice_id), None);
+}
+
+#[test]
+fn test_create_with_zero_po_hash_is_rejected() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+
+    let result = client.try_create_with_po_hash(
+        &issuer,
+        &buyer,
+        &DEFAULT_FACE_VALUE,
+        &due_date,
+        &usdc,
+        &None,
+        &zero,
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_get_purchase_order_hash_unknown_invoice_panics_with_not_found() {
+    let (env, client, _, _, _, _) = setup();
+    let unknown = BytesN::from_array(&env, &[0xEEu8; 32]);
+    assert!(client.try_get_purchase_order_hash(&unknown).is_err());
 }

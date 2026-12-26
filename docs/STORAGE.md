@@ -58,7 +58,7 @@ All contracts follow a consistent TTL extension pattern:
 
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
-| `Admin` | `Address` | Contract admin address | `initialize()` |
+| `Admin` | `Address` | Contract admin address | set in constructor |
 | `Verifier` | `Address` | Optional verifier role | `set_verifier()` |
 | `Guardian` | `Address` | Optional emergency guardian (#1125) | `set_guardian()` |
 | `AdminFrozen` | `bool` | `true` while the guardian has frozen admin-only writes | `freeze_admin()` / `unfreeze_admin()` |
@@ -85,11 +85,23 @@ All contracts follow a consistent TTL extension pattern:
   stored profile. Profiles registered before #1128 have no entry and report
   `0` until their first change.
 
+#### Verification Expiry and Verifier Permits (#1260, #1259)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `VerificationValidUntil(Address)` | `u64` | Ledger timestamp from which `is_verified` returns `false`; absent means no expiry |
+| `VerifierPermit(Address)` | `u64` | Ledger timestamp from which the holder's temporary verify permit is unusable; absent means no permit |
+
+- Both are separate persistent keys, so existing `Profile` entries decode
+  unchanged and existing verifications do not expire.
+- Both bounds are exclusive: the verification or permit is valid while the
+  ledger timestamp is below the stored value.
+
 #### Profile Enumeration Index
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order |
+| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order until a withdrawal reorders it |
 | `ProfileCount(Role)` | `u32` | Number of populated `ProfileIndex` slots for that role |
 
 Both keys are written by **every** registration path (`register_issuer`,
@@ -276,9 +288,11 @@ let status = if !profile_exists {
   above it, so a single call can never walk the whole index. Pages are
   contiguous and non-overlapping: page `n` is
   `list_profiles(role, n * limit, limit)`.
-- The index is append-only. The registry has no deregistration path —
-  `revoke` only flips the profile's verification flags — so a slot is never
-  rewritten or freed, and revoked profiles stay enumerated.
+- `withdraw_registration(address, index)` (#1263) is the only path that frees
+  a slot, and only for `Pending` profiles. It moves the role's last address
+  into slot `index` and decrements `ProfileCount(role)`, so the index stays
+  contiguous. `revoke` only flips the profile's verification flags, so revoked
+  profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
 - `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
@@ -303,9 +317,9 @@ let status = if !profile_exists {
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin | `initialize()` |
-| `RegistryContract` | `Address` | Registry contract address | `initialize()` |
+| `RegistryContract` | `Address` | Registry contract address | set in constructor |
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
-| `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
+| `Counter` | `u64` | Monotonically increasing invoice counter | set in constructor, incremented on `create()` |
 | `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
 | `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
@@ -453,9 +467,9 @@ Cancelled = 8   // issuer cancelled before listing
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin | `initialize()` |
-| `PoolContract` | `Address` | Authorised pool contract | `initialize()` |
-| `InvoiceContract` | `Address` | Invoice contract address | `initialize()` |
-| `UsdcAsset` | `Address` | USDC token contract address | `initialize()` |
+| `PoolContract` | `Address` | Authorised pool contract | set in constructor |
+| `InvoiceContract` | `Address` | Invoice contract address | set in constructor |
+| `UsdcAsset` | `Address` | USDC token contract address | set in constructor |
 | `Paused` | `bool` | Emergency circuit-breaker flag, via `trusttrove_pause::PauseState::Paused` (issue #716). Absent means not paused. | `pause()` / `unpause()` |
 | `TimeoutWindow` | `u64` | Seconds after `locked_at` before `release_after_timeout` may permissionlessly return a lock to the pool. Absent means the 30-day default; capped at 365 days. | `set_timeout_window()` |
 | `MinLockAmount` | `u128` | Minimum amount accepted by future `lock` calls (#1297). Absent means `0`, preserving the previous any-non-zero-amount behaviour. Applies only to new locks; existing locks stay releasable. | `set_min_lock_amount()` |
@@ -579,10 +593,10 @@ The `History` vector entries are never removed — they form an append-only log 
 
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
-| `Admin` | `Address` | Contract admin | `initialize()` |
-| `InvoiceContract` | `Address` | Invoice contract address | `initialize()` |
-| `EscrowContract` | `Address` | Escrow contract address | `initialize()` |
-| `FundingAsset` | `Address` | Asset this pool instance funds invoices with | `initialize()` |
+| `Admin` | `Address` | Contract admin | set in constructor |
+| `InvoiceContract` | `Address` | Invoice contract address | set in constructor |
+| `EscrowContract` | `Address` | Escrow contract address | set in constructor |
+| `FundingAsset` | `Address` | Asset this pool instance funds invoices with | set in constructor |
 | `TotalShares` | `u128` | Total LP shares outstanding | `initialize() = 0` |
 | `TotalDeposits` | `u128` | Total USDC principal deposited | `initialize() = 0` |
 | `TotalFunded` | `u128` | Total USDC deployed to invoices | `initialize() = 0` |
@@ -591,15 +605,18 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MaxUtilizationBps` | `u32` | Max utilization cap (bps) | `initialize() = 8500` |
 | `ProtocolFeeBps` | `u32` | Protocol fee in basis points (max 2000 bps = 20%) | `initialize() = 0` |
 | `TreasuryAddress` | `Address` | Protocol treasury destination for fee cuts | `initialize() = treasury (may equal admin)` |
-| `MinInitialDeposit` | `u128` | Minimum first deposit an empty pool accepts, in `FundingAsset` stroops | `initialize()` |
-| `ShareName` | `String` | SEP-41 `name()` of this pool's LP share token | `initialize()` |
-| `ShareSymbol` | `String` | SEP-41 `symbol()` of this pool's LP share token | `initialize()` |
-| `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | `initialize()` |
+| `MinInitialDeposit` | `u128` | Minimum first deposit an empty pool accepts, in `FundingAsset` stroops | set in constructor |
+| `ShareName` | `String` | SEP-41 `name()` of this pool's LP share token | set in constructor |
+| `ShareSymbol` | `String` | SEP-41 `symbol()` of this pool's LP share token | set in constructor |
+| `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | set in constructor |
 | `MinDiscountBps` | `u32` | Admin-settable minimum invoice discount (yield floor, in bps) enforced by `fund_invoice`; max 5000 bps, `0` disables the check (issue #829) | `initialize() = 0` |
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
 | `MinFundPrincipal` | `u128` | Admin-settable minimum discounted principal, in `FundingAsset` base units, that `fund_invoice` and `batch_fund_invoice` will advance; `0` means no floor (issue #1293) | not set (reads as `0`) |
 | `MaxLossThresholdBps` | `Option<u32>` | Optional maximum realised-loss threshold in basis points (loss / cumulative funded volume) that gates new funding; `None` disables the check (issue #1289) | `initialize() = None` |
+| `CumulativeFunded` | `u128` | Lifetime funded principal; repayment and default do not reduce it (issue #1175) | `initialize() = 0` |
+| `MinRetainedLiquidity` | `u128` | Admin-set minimum liquidity remaining after new funding; zero disables the floor (issue #1177) | not set (reads as `0`) |
+| `LpDepositCap` | `u128` | Admin-set maximum LP position value plus an incoming deposit; zero means unlimited (issue #1178) | not set (reads as `0`) |
 | `LastAccountingUpdateLedger` | `u32` | Ledger sequence of the last successful deposit, withdrawal, funding, repayment, or default; older instances read `0` | written by those successful operations |
 
 ### Persistent Storage
@@ -611,10 +628,18 @@ The `History` vector entries are never removed — they form an append-only log 
 | `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` increments it and withdrawals never reduce it (issue #1172) |
 | `LifetimeWithdrawnVolume` | `u128` | Lifetime gross `FundingAsset` base units returned by LP withdrawals; failed calls and internal funding transfers do not increment it (issue #1173) |
 | `LifetimeRepaidVolume` | `u128` | Lifetime gross `FundingAsset` base units received from successful buyer repayments, including early repayments and before any refund (issue #1174) |
+| `LifetimeRefundVolume` | `u128` | Lifetime funding-asset units successfully refunded to buyers; ordinary repayments do not increment it (issue #1176) |
 
 Each counter is created on its first successful operation and reads as `0`
 before that. They are persistent rather than instance keys so adding them does
 not grow the instance entry that every pool call reads.
+
+The fixed storage-budget workload includes early repayments with refunds. The
+refund counter deliberately introduces one persistent contract-data entry when
+first used. The measured workload grows from 201 to 202 ledger entries and
+35,224 to 35,340 serialized bytes (contract data: 200 to 201 entries,
+54,664 to 54,864 bytes). The baseline fixture records these measured values,
+without changing the workload or its exact comparison.
 
 #### Per-Invoice Funding Pause
 

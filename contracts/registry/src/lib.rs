@@ -16,6 +16,9 @@ mod test_batch_and_views;
 #[cfg(test)]
 #[path = "tests/governance.rs"]
 mod test_governance;
+#[cfg(test)]
+#[path = "tests/verification.rs"]
+mod test_verification;
 mod types;
 
 pub use constants::*;
@@ -39,8 +42,7 @@ const MAX_LIST_LIMIT: u32 = 50;
 /// look up (#1127). Mirrors the 50-entry caps on batch registration and
 /// `list_profiles`, so one call performs at most 50 profile reads.
 const MAX_BATCH_METADATA_LOOKUP: u32 = 50;
-/// Maximum number of addresses a single `batch_revoke` (#1254) or
-/// `batch_verify_profiles` (#1257) call may process.
+/// Maximum entries per batch registration, revocation or verification.
 const MAX_BATCH_SIZE: u32 = 50;
 /// Minimum delay, in seconds of ledger time, between `propose_admin` and the
 /// earliest `accept_admin` (#1124). One day gives operators time to notice a
@@ -80,6 +82,14 @@ pub const METADATA_KEYS_V1: [&str; 12] = [
     "description",
     "logo_url",
 ];
+
+/// Why a `verify_profile` caller was accepted.
+#[derive(Clone, Copy, PartialEq)]
+enum VerificationAuthority {
+    Admin,
+    Verifier,
+    Permit,
+}
 
 #[contract]
 pub struct RegistryContract;
@@ -225,7 +235,7 @@ impl RegistryContract {
     /// contains skipped addresses in input encounter order.
     ///
     /// # Panics
-    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > 50`.
+    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > MAX_BATCH_SIZE`.
     /// * `RegistryError::NotInitialized` if the contract has not been
     ///   initialized.
     /// * `RegistryError::InvalidMetadata` if any supplied metadata map is
@@ -255,7 +265,8 @@ impl RegistryContract {
         entries: Vec<(Address, Map<String, String>)>,
     ) -> Vec<Address> {
         require_not_paused(&env);
-        if entries.len() > 50 {
+        Self::require_initialized(&env);
+        if entries.len() > MAX_BATCH_SIZE {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
@@ -316,7 +327,7 @@ impl RegistryContract {
     ///   batch-register buyers.
     ///
     /// # Panics
-    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > 50`.
+    /// * `RegistryError::BatchSizeExceeded` if `entries.len() > MAX_BATCH_SIZE`.
     /// * `RegistryError::NotInitialized` if the contract admin is not set.
     ///
     /// # Returns
@@ -332,7 +343,8 @@ impl RegistryContract {
         entries: Vec<(Address, Map<String, String>)>,
     ) -> Vec<Address> {
         require_not_paused(&env);
-        if entries.len() > 50 {
+        Self::require_initialized(&env);
+        if entries.len() > MAX_BATCH_SIZE {
             panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
 
@@ -438,6 +450,10 @@ impl RegistryContract {
     /// Both issuer and buyer profiles can be updated through this single
     /// function — they share the same storage key (`DataKey::Profile`).
     ///
+    /// Emits `profile_updated(address) -> Vec<String>` with the names of the
+    /// added, removed and changed keys, never their values (#1258).
+    /// Re-submitting identical metadata succeeds without emitting an event.
+    ///
     /// # Arguments
     /// * `env` - The Soroban environment.
     /// * `address` - The profile owner whose metadata should be replaced.
@@ -473,14 +489,16 @@ impl RegistryContract {
             .persistent()
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotRegistered));
-        let changed = profile.metadata != metadata;
-        profile.metadata = metadata;
-        env.storage().persistent().set(&key, &profile);
+        let changed_keys = Self::changed_metadata_keys(&env, &profile.metadata, &metadata);
+        if !changed_keys.is_empty() {
+            profile.metadata = metadata;
+            env.storage().persistent().set(&key, &profile);
+        }
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        events::profile_updated(&env, &address);
-        if changed {
+        if !changed_keys.is_empty() {
+            events::profile_updated(&env, &address, &changed_keys);
             Self::bump_profile_version(&env, &address);
         }
         Self::extend_instance_ttl(&env);
@@ -488,6 +506,10 @@ impl RegistryContract {
     }
 
     /// Updates the metadata for an existing registered profile.
+    ///
+    /// Emits `profile_updated(address) -> Vec<String>` with the names of the
+    /// added, removed and changed keys, never their values (#1258).
+    /// Re-submitting identical metadata succeeds without emitting an event.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -520,16 +542,73 @@ impl RegistryContract {
             .persistent()
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotRegistered));
-        let changed = profile.metadata != metadata;
-        profile.metadata = metadata;
-        env.storage().persistent().set(&key, &profile);
+        let changed_keys = Self::changed_metadata_keys(&env, &profile.metadata, &metadata);
+        if !changed_keys.is_empty() {
+            profile.metadata = metadata;
+            env.storage().persistent().set(&key, &profile);
+        }
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        events::profile_updated(&env, &address);
-        if changed {
+        if !changed_keys.is_empty() {
+            events::profile_updated(&env, &address, &changed_keys);
             Self::bump_profile_version(&env, &address);
         }
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Withdraws `address`'s own registration while it is still `Pending`
+    /// (#1263), so a wrong role or wrong metadata can be corrected by
+    /// registering again.
+    ///
+    /// Removes the profile, its version counter and its enumeration slot. To
+    /// keep the index contiguous, the last address registered for the role
+    /// moves into the freed slot, so the slot order may change.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `address` - The profile owner withdrawing its registration.
+    /// * `index` - The address's current position in
+    ///   [`list_profiles`](Self::list_profiles) for its role. Passing it in
+    ///   keeps the call constant-cost however large the registry is. Another
+    ///   withdrawal can move the address; look the position up again and
+    ///   retry on `InvalidProfileIndex`.
+    ///
+    /// # Auth
+    /// * Requires `address.require_auth()`.
+    ///
+    /// # Panics
+    /// * `ContractPaused` while paused.
+    /// * `RegistryError::NotRegistered` if no profile exists for `address`.
+    /// * `RegistryError::InvalidStateTransition` if the profile is `Verified`
+    ///   (including an expired verification) or `Revoked`.
+    /// * `RegistryError::InvalidProfileIndex` if slot `index` does not hold
+    ///   `address`.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the registration is withdrawn.
+    ///
+    /// Emits `registration_withdrawn(address) -> role`.
+    pub fn withdraw_registration(env: Env, address: Address, index: u32) -> bool {
+        require_not_paused(&env);
+        address.require_auth();
+        let key = DataKey::Profile(address.clone());
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotRegistered));
+        if profile.verified() || profile.revoked() {
+            panic_with_error!(&env, RegistryError::InvalidStateTransition);
+        }
+        let role = profile.role();
+        Self::unindex_profile(&env, &role, &address, index);
+        env.storage().persistent().remove(&key);
+        env.storage()
+            .persistent()
+            .remove(&DataKey::ProfileVersion(address.clone()));
+        events::registration_withdrawn(&env, &address, role);
         Self::extend_instance_ttl(&env);
         true
     }
@@ -859,8 +938,12 @@ impl RegistryContract {
 
     /// Checks whether a registered profile is verified.
     ///
-    /// Returns `false` for addresses that have never been registered as well
-    /// as for addresses whose profile has had verification revoked. When the
+    /// Returns `false` for addresses that have never been registered, for
+    /// addresses whose profile has had verification revoked, and from the
+    /// moment the ledger timestamp reaches the profile's optional
+    /// valid-until time (#1260). Expiry does not change the recorded status:
+    /// [`get_verification_status`](Self::get_verification_status) still
+    /// reports `Verified` for audit. When the
     /// entry exists, its TTL is extended using the same threshold and target
     /// duration as the write path.
     ///
@@ -876,16 +959,26 @@ impl RegistryContract {
     ///   `false` rather than as an error.
     ///
     /// # Returns
-    /// * `bool` - `true` if the address is registered and verified.
+    /// * `bool` - `true` if the address is registered, verified and its
+    ///   verification has not expired.
     ///
     /// # Example
     /// ```ignore
     /// let verified = client.is_verified(&issuer);
     /// ```
     pub fn is_verified(env: Env, address: Address) -> bool {
-        Self::read_profile_with_ttl(&env, address)
-            .map(|profile| profile.verified())
-            .unwrap_or(false)
+        let key = DataKey::Profile(address.clone());
+        match env.storage().persistent().get::<_, Profile>(&key) {
+            Some(profile) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                profile.verified()
+                    && Self::read_valid_until(&env, &address)
+                        .is_none_or(|valid_until| env.ledger().timestamp() < valid_until)
+            }
+            None => false,
+        }
     }
 
     /// Checks whether `address` has a currently verified profile with the
@@ -893,7 +986,7 @@ impl RegistryContract {
     ///
     /// Decodes the existing `Profile.packed_flags` bitmask on-chain without
     /// changing storage format. Returns `false` for missing (unregistered),
-    /// pending, revoked, or role-mismatched profiles, and `true` only when the
+    /// pending, revoked, expired (#1260) or role-mismatched profiles, and `true` only when the
     /// stored profile is active (`verified() && !revoked()`) and has
     /// `role() == role`.
     ///
@@ -920,9 +1013,11 @@ impl RegistryContract {
     /// let ok = client.is_verified_for_role(&issuer, &Role::Issuer);
     /// ```
     pub fn is_verified_for_role(env: Env, address: Address, role: Role) -> bool {
-        Self::read_profile_with_ttl(&env, address)
+        Self::read_profile_with_ttl(&env, address.clone())
             .map(|profile| profile.verified() && !profile.revoked() && profile.role() == role)
             .unwrap_or(false)
+            && Self::read_valid_until(&env, &address)
+                .is_none_or(|valid_until| env.ledger().timestamp() < valid_until)
     }
 
     /// Returns the ledger timestamp when `address` became currently verified.
@@ -1001,6 +1096,83 @@ impl RegistryContract {
         changed_at
     }
 
+    /// Renews a verification, setting or removing its expiry (#1260).
+    ///
+    /// With `Some(valid_until)`, [`is_verified`](Self::is_verified) returns
+    /// `false` once the ledger timestamp reaches `valid_until`. With `None`
+    /// the verification no longer expires, which is also the default for
+    /// profiles that were never given an expiry. An already expired
+    /// verification can be renewed.
+    ///
+    /// The expiry is an admin-only policy: `verify_profile` called by the
+    /// verifier or a permit holder never changes it. It is cleared when the
+    /// admin moves a profile to `Verified` through `verify_profile` or
+    /// `reinstate`.
+    ///
+    /// # Auth
+    /// * Requires admin authorization and unfrozen admin writes.
+    ///
+    /// # Panics
+    /// * `ContractPaused` while paused.
+    /// * `RegistryError::AdminFrozen` while admin writes are frozen.
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    /// * `RegistryError::InvalidStateTransition` if the recorded status is
+    ///   not `Verified`.
+    /// * `RegistryError::InvalidVerificationExpiry` if `valid_until` is not
+    ///   strictly after the current ledger timestamp.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the verification is renewed.
+    ///
+    /// Emits `verification_renewed(address) -> Option<u64>`.
+    pub fn renew_verification(env: Env, address: Address, valid_until: Option<u64>) -> bool {
+        require_not_paused(&env);
+        Self::require_admin_auth(&env);
+        let profile_key = DataKey::Profile(address.clone());
+        let profile: Profile = env
+            .storage()
+            .persistent()
+            .get(&profile_key)
+            .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
+        if !profile.verified() {
+            panic_with_error!(&env, RegistryError::InvalidStateTransition);
+        }
+        let key = DataKey::VerificationValidUntil(address.clone());
+        match valid_until {
+            Some(timestamp) => {
+                if timestamp <= env.ledger().timestamp() {
+                    panic_with_error!(&env, RegistryError::InvalidVerificationExpiry);
+                }
+                env.storage().persistent().set(&key, &timestamp);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            }
+            None => env.storage().persistent().remove(&key),
+        }
+        env.storage()
+            .persistent()
+            .extend_ttl(&profile_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        events::verification_renewed(&env, &address, valid_until);
+        Self::extend_instance_ttl(&env);
+        true
+    }
+
+    /// Returns the stored verification expiry for `address` (#1260), even if
+    /// it has already passed, or `None` when there is no expiry.
+    ///
+    /// # Auth
+    /// No authorization is required.
+    pub fn get_verification_valid_until(env: Env, address: Address) -> Option<u64> {
+        Self::read_valid_until(&env, &address)
+    }
+
+    /// Returns the recorded verification status of `address`.
+    ///
+    /// This is the audit view: a verification whose valid-until time has
+    /// passed (#1260) is still reported as `Verified`. Use
+    /// [`is_verified`](Self::is_verified) to decide whether an address may
+    /// act.
     pub fn get_verification_status(env: Env, address: Address) -> VerificationStatus {
         let key = DataKey::Profile(address);
         match env.storage().persistent().get::<_, Profile>(&key) {
@@ -1108,8 +1280,42 @@ impl RegistryContract {
         }
     }
 
-    /// Returns a page of registered addresses for `role`, in registration
-    /// order.
+    /// Returns roles for multiple accounts (#1123).
+    ///
+    /// Returns bounded address/role pairs, with an explicit missing-profile result,
+    /// and enforces an input size limit (at most `MAX_BATCH_SIZE` addresses).
+    pub fn batch_get_profile_roles(
+        env: Env,
+        addresses: Vec<Address>,
+    ) -> Vec<(Address, Option<Role>)> {
+        Self::require_initialized(&env);
+        if addresses.len() > MAX_BATCH_SIZE {
+            panic_with_error!(&env, RegistryError::BatchSizeExceeded);
+        }
+        let mut results = Vec::new(&env);
+        for address in addresses.iter() {
+            let key = DataKey::Profile(address.clone());
+            let role = match env.storage().persistent().get::<_, Profile>(&key) {
+                Some(profile) => {
+                    env.storage()
+                        .persistent()
+                        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                    Some(profile.role())
+                }
+                None => None,
+            };
+            results.push_back((address, role));
+        }
+        Self::extend_instance_ttl(&env);
+        results
+    }
+
+    /// Returns a page of registered addresses for `role`, in index order.
+    ///
+    /// That is registration order until a pending registration is withdrawn:
+    /// `withdraw_registration` (#1263) moves the role's last address into the
+    /// freed slot. A walk that spans several ledgers can therefore miss a
+    /// moved address; watch for `registration_withdrawn` and restart.
     ///
     /// Together with [`get_profile_count`](Self::get_profile_count) this
     /// replaces "replay `issuer_registered` / `buyer_registered` from genesis"
@@ -1138,7 +1344,7 @@ impl RegistryContract {
     ///
     /// # Returns
     /// * `Vec<Address>` - Up to `limit` registered addresses for `role`,
-    ///   starting at index `start`, in registration order.
+    ///   starting at index `start`, in index order.
     ///
     /// # Cost
     /// Bounded by `limit`: at most `limit` storage reads plus TTL extensions,
@@ -1410,6 +1616,10 @@ impl RegistryContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        // A reinstatement is a fresh admin decision, so an old expiry lapses.
+        env.storage()
+            .persistent()
+            .remove(&DataKey::VerificationValidUntil(address.clone()));
         events::address_reinstated(&env, &address);
         Self::bump_profile_version(&env, &address);
         Self::extend_instance_ttl(&env);
@@ -1422,7 +1632,9 @@ impl RegistryContract {
     /// * `env` - The Soroban environment.
     /// * `caller` - The address authorizing the call. Must be either the
     ///   stored admin (`DataKey::Admin`) or the stored verifier
-    ///   (`DataKey::Verifier`, see [`set_verifier`](Self::set_verifier)).
+    ///   (`DataKey::Verifier`, see [`set_verifier`](Self::set_verifier)), or
+    ///   hold an unexpired permit (see
+    ///   [`issue_verifier_permit`](Self::issue_verifier_permit)).
     /// * `address` - The registered address whose verification changes.
     /// * `verify` - `true` to verify (also clears the revoked flag), `false`
     ///   to un-verify (also marks the profile revoked).
@@ -1438,12 +1650,16 @@ impl RegistryContract {
     /// * Requires `caller.require_auth()`, where `caller` is the admin or the
     ///   verifier (#732). This lets day-to-day KYC decisions be delegated to an
     ///   operational key without handing out admin control.
+    /// * A permit holder (#1259) may only verify: `verify = false` and
+    ///   verifying a `Revoked` profile are rejected, so a permit can neither
+    ///   revoke a profile nor undo a revocation.
     ///
     /// # Panics
     /// * `RegistryError::NotInitialized` if the contract has not been
     ///   initialized.
     /// * `RegistryError::Unauthorized` if `caller` is neither the admin nor
-    ///   the verifier.
+    ///   the verifier and has no unexpired permit, or if a permit holder
+    ///   attempts anything but verifying a non-revoked profile.
     /// * `RegistryError::NotFound` if no profile is stored for `address`.
     ///
     /// # Returns
@@ -1456,7 +1672,7 @@ impl RegistryContract {
     pub fn verify_profile(env: Env, caller: Address, address: Address, verify: bool) -> bool {
         require_not_paused(&env);
         Self::require_not_frozen(&env);
-        Self::require_admin_or_verifier(&env, &caller);
+        let authority = Self::require_verification_authority(&env, &caller);
         caller.require_auth();
         let key = DataKey::Profile(address.clone());
         let mut profile: Profile = env
@@ -1464,7 +1680,17 @@ impl RegistryContract {
             .persistent()
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
-        Self::apply_verification(&env, &key, &address, &mut profile, verify);
+        if authority == VerificationAuthority::Permit && (!verify || profile.revoked()) {
+            panic_with_error!(&env, RegistryError::Unauthorized);
+        }
+        // Verifier may not revoke already-verified profiles; only admin can.
+        if authority == VerificationAuthority::Verifier && !verify && profile.verified() {
+            panic_with_error!(&env, RegistryError::Unauthorized);
+        }
+        // A fresh admin verification starts without an expiry. Other callers
+        // must not be able to lift one the admin imposed (#1260).
+        let clear_expiry = authority == VerificationAuthority::Admin;
+        Self::apply_verification(&env, &key, &address, &mut profile, verify, clear_expiry);
         Self::extend_instance_ttl(&env);
         true
     }
@@ -1541,7 +1767,7 @@ impl RegistryContract {
                         Self::extend_profile_ttls(&env, &key, &address);
                         BatchVerifyStatus::Revoked
                     } else {
-                        Self::apply_verification(&env, &key, &address, &mut profile, true);
+                        Self::apply_verification(&env, &key, &address, &mut profile, true, true);
                         BatchVerifyStatus::Verified
                     }
                 }
@@ -1676,6 +1902,80 @@ impl RegistryContract {
     /// * No `require_auth()` call is made — this is a read-only view.
     pub fn get_verifier(env: Env) -> Option<Address> {
         env.storage().instance().get(&DataKey::Verifier)
+    }
+
+    /// Issues `verifier` a temporary permit to verify profiles (#1259),
+    /// replacing any permit it already holds.
+    ///
+    /// Until the ledger timestamp reaches `expires_at`, the holder may call
+    /// [`verify_profile`](Self::verify_profile) with `verify = true` on
+    /// profiles that are not revoked. The permit grants nothing else: it
+    /// cannot revoke or reinstate profiles, transfer admin/ownership, pause,
+    /// renew a verification or issue permits. Several addresses can hold
+    /// permits at once, independently of the standing verifier role. Like
+    /// that role, permits survive an admin transfer until they expire or the
+    /// new admin revokes them.
+    ///
+    /// # Auth
+    /// * Requires admin authorization and unfrozen admin writes.
+    ///
+    /// # Panics
+    /// * `ContractPaused` while paused.
+    /// * `RegistryError::AdminFrozen` while admin writes are frozen.
+    /// * `RegistryError::InvalidPermitExpiry` if `expires_at` is not strictly
+    ///   after the current ledger timestamp.
+    ///
+    /// Emits `verifier_permit_issued(verifier) -> expires_at`.
+    pub fn issue_verifier_permit(env: Env, verifier: Address, expires_at: u64) {
+        require_not_paused(&env);
+        Self::require_admin_auth(&env);
+        if expires_at <= env.ledger().timestamp() {
+            panic_with_error!(&env, RegistryError::InvalidPermitExpiry);
+        }
+        let key = DataKey::VerifierPermit(verifier.clone());
+        env.storage().persistent().set(&key, &expires_at);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        events::verifier_permit_issued(&env, &verifier, expires_at);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Revokes `verifier`'s temporary permit with immediate effect (#1259).
+    ///
+    /// Idempotent: without a stored permit nothing changes and no event is
+    /// emitted. The standing verifier role is not affected; use
+    /// [`remove_verifier`](Self::remove_verifier) for that.
+    ///
+    /// # Auth
+    /// * Requires admin authorization and unfrozen admin writes.
+    ///
+    /// # Panics
+    /// * `ContractPaused` while paused.
+    /// * `RegistryError::AdminFrozen` while admin writes are frozen.
+    ///
+    /// Emits `verifier_permit_revoked(verifier)`.
+    pub fn revoke_verifier_permit(env: Env, verifier: Address) {
+        require_not_paused(&env);
+        Self::require_admin_auth(&env);
+        let key = DataKey::VerifierPermit(verifier.clone());
+        if env.storage().persistent().has(&key) {
+            env.storage().persistent().remove(&key);
+            events::verifier_permit_revoked(&env, &verifier);
+        }
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the stored expiry timestamp of `verifier`'s permit (#1259),
+    /// or `None` without one. The permit is usable only while the ledger
+    /// timestamp is below the returned value.
+    ///
+    /// # Auth
+    /// * No `require_auth()` call is made — this is a read-only view.
+    pub fn get_verifier_permit(env: Env, verifier: Address) -> Option<u64> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::VerifierPermit(verifier))
     }
 
     /// Engages the emergency circuit breaker.
@@ -1917,8 +2217,9 @@ impl RegistryContract {
     /// Freezes every admin-only write (guardian only).
     ///
     /// While frozen, `upgrade`, `batch_register_*`, `revoke`, `batch_revoke`,
-    /// `reinstate`, `verify_profile` (admin and verifier),
-    /// `batch_verify_profiles`, `transfer_ownership`,
+    /// `reinstate`, `verify_profile` (admin, verifier and permit holders),
+    /// `batch_verify_profiles`, `renew_verification`,
+    /// `issue_verifier_permit`, `revoke_verifier_permit`, `transfer_ownership`,
     /// `transfer_admin`, `propose_admin`, `accept_admin`, `set_verifier`,
     /// `remove_verifier`, `set_guardian`, `remove_guardian`,
     /// `set_metadata_key_policy`, `pause` and `unpause` revert with
@@ -2090,17 +2391,61 @@ impl RegistryContract {
             .unwrap_or_else(|| panic_with_error!(env, RegistryError::NotInitialized))
     }
 
-    /// Panics with `Unauthorized` unless `caller` is the stored admin or the
-    /// stored verifier. Does not call `require_auth` — the caller does that.
-    fn require_admin_or_verifier(env: &Env, caller: &Address) {
+    /// Returns the authority under which `caller` may call `verify_profile`,
+    /// or panics with `Unauthorized`. Does not call `require_auth` — the
+    /// caller does that.
+    fn require_verification_authority(env: &Env, caller: &Address) -> VerificationAuthority {
         let admin = Self::require_admin(env);
         if *caller == admin {
-            return;
+            return VerificationAuthority::Admin;
         }
         let verifier: Option<Address> = env.storage().instance().get(&DataKey::Verifier);
-        if verifier.as_ref() != Some(caller) {
+        if verifier.as_ref() == Some(caller) {
+            return VerificationAuthority::Verifier;
+        }
+        let expires_at: Option<u64> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::VerifierPermit(caller.clone()));
+        if expires_at.is_none_or(|expires_at| env.ledger().timestamp() >= expires_at) {
             panic_with_error!(env, RegistryError::Unauthorized);
         }
+        VerificationAuthority::Permit
+    }
+
+    /// Reads the verification expiry, extending its TTL when present.
+    fn read_valid_until(env: &Env, address: &Address) -> Option<u64> {
+        let key = DataKey::VerificationValidUntil(address.clone());
+        let valid_until: Option<u64> = env.storage().persistent().get(&key);
+        if valid_until.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+        valid_until
+    }
+
+    /// Names of the keys added, removed or given a new value between `old`
+    /// and `new`, in ascending order. Both maps hold at most
+    /// `MAX_METADATA_SIZE` entries, so the result holds at most twice that.
+    fn changed_metadata_keys(
+        env: &Env,
+        old: &Map<String, String>,
+        new: &Map<String, String>,
+    ) -> Vec<String> {
+        // A map keyed by name keeps the result sorted.
+        let mut changed: Map<String, ()> = Map::new(env);
+        for (key, value) in new.iter() {
+            if old.get(key.clone()) != Some(value) {
+                changed.set(key, ());
+            }
+        }
+        for key in old.keys().iter() {
+            if !new.contains_key(key.clone()) {
+                changed.set(key, ());
+            }
+        }
+        changed.keys()
     }
 
     fn require_initialized(env: &Env) {
@@ -2186,6 +2531,7 @@ impl RegistryContract {
         address: &Address,
         profile: &mut Profile,
         verify: bool,
+        clear_expiry: bool,
     ) {
         let flags_before = profile.packed_flags;
         let verified_since_key = DataKey::VerifiedSince(address.clone());
@@ -2205,6 +2551,11 @@ impl RegistryContract {
         } else {
             profile.set_revoked(true);
             env.storage().persistent().remove(&verified_since_key);
+        }
+        if verify && status_changed && clear_expiry {
+            env.storage()
+                .persistent()
+                .remove(&DataKey::VerificationValidUntil(address.clone()));
         }
         if status_changed {
             let changed_at_key = DataKey::VerificationChangedAt(address.clone());
@@ -2348,5 +2699,33 @@ impl RegistryContract {
         env.storage()
             .persistent()
             .extend_ttl(&count_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    /// Removes `address` from slot `index` of `role`'s enumeration index.
+    ///
+    /// The last slot's address moves into the freed slot, so the index stays
+    /// contiguous and the counter stays equal to the number of slots. Panics
+    /// with `InvalidProfileIndex` if the slot does not hold `address`.
+    fn unindex_profile(env: &Env, role: &Role, address: &Address, index: u32) {
+        let storage = env.storage().persistent();
+        let count_key = DataKey::ProfileCount(role.clone());
+        let count: u32 = storage.get(&count_key).unwrap_or(0);
+        let slot_key = DataKey::ProfileIndex(role.clone(), index);
+        let occupant: Option<Address> = storage.get(&slot_key);
+        if index >= count || occupant.as_ref() != Some(address) {
+            panic_with_error!(env, RegistryError::InvalidProfileIndex);
+        }
+
+        let last = count.saturating_sub(1);
+        let last_key = DataKey::ProfileIndex(role.clone(), last);
+        if index != last {
+            if let Some(moved) = storage.get::<_, Address>(&last_key) {
+                storage.set(&slot_key, &moved);
+                storage.extend_ttl(&slot_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            }
+        }
+        storage.remove(&last_key);
+        storage.set(&count_key, &last);
+        storage.extend_ttl(&count_key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 }
