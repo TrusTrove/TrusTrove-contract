@@ -359,7 +359,7 @@ fn only_admin_decisions_lift_an_expiry() {
     // Admin can set a new expiry.
     client.renew_verification(&issuer, &Some(NOW + 20));
     env.ledger().set_timestamp(NOW + 15); // timestamp before new expiry
-    // Profile should now be verified with the new expiry.
+                                          // Profile should now be verified with the new expiry.
     assert!(client.is_verified(&issuer));
 
     // Non-admin (verifier) cannot change the expiry — verified state persists.

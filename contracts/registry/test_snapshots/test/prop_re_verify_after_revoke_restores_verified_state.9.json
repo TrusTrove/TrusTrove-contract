@@ -40,34 +40,26 @@
                   "map": [
                     {
                       "key": {
-                        "string": "JHAnYz4wz_"
+                        "string": "CGRd9cISXJ"
                       },
                       "val": {
-                        "string": "_gf"
+                        "string": "g_GDw_4uf9C"
                       }
                     },
                     {
                       "key": {
-                        "string": "K"
+                        "string": "_CFt_KAm"
                       },
                       "val": {
-                        "string": "_9ha6Z_iS"
+                        "string": "Spw6e"
                       }
                     },
                     {
                       "key": {
-                        "string": "N3rF_8Ar_8"
+                        "string": "g_NzfGzc4"
                       },
                       "val": {
-                        "string": "yni4aMBBN5G0pBz"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "Ns4cS"
-                      },
-                      "val": {
-                        "string": "em"
+                        "string": "AF_Fyz3"
                       }
                     }
                   ]
@@ -104,53 +96,6 @@
         }
       ]
     ],
-    [
-      [
-        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-        {
-          "function": {
-            "contract_fn": {
-              "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "revoke",
-              "args": [
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            }
-          },
-          "sub_invocations": []
-        }
-      ]
-    ],
-    [],
-    [
-      [
-        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-        {
-          "function": {
-            "contract_fn": {
-              "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "verify_profile",
-              "args": [
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                },
-                {
-                  "bool": true
-                }
-              ]
-            }
-          },
-          "sub_invocations": []
-        }
-      ]
-    ],
-    [],
-    [],
     [
       [
         "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
@@ -427,72 +372,6 @@
             "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
             "key": {
               "ledger_key_nonce": {
-                "nonce": "5806905060045992000"
-              }
-            },
-            "durability": "temporary"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-                "key": {
-                  "ledger_key_nonce": {
-                    "nonce": "5806905060045992000"
-                  }
-                },
-                "durability": "temporary",
-                "val": "void"
-              }
-            },
-            "ext": "v0"
-          },
-          6311999
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-            "key": {
-              "ledger_key_nonce": {
-                "nonce": "6277191135259896685"
-              }
-            },
-            "durability": "temporary"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-                "key": {
-                  "ledger_key_nonce": {
-                    "nonce": "6277191135259896685"
-                  }
-                },
-                "durability": "temporary",
-                "val": "void"
-              }
-            },
-            "ext": "v0"
-          },
-          6311999
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-            "key": {
-              "ledger_key_nonce": {
                 "nonce": "8370022561469687789"
               }
             },
@@ -565,34 +444,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "JHAnYz4wz_"
+                              "string": "CGRd9cISXJ"
                             },
                             "val": {
-                              "string": "_gf"
+                              "string": "g_GDw_4uf9C"
                             }
                           },
                           {
                             "key": {
-                              "string": "K"
+                              "string": "_CFt_KAm"
                             },
                             "val": {
-                              "string": "_9ha6Z_iS"
+                              "string": "Spw6e"
                             }
                           },
                           {
                             "key": {
-                              "string": "N3rF_8Ar_8"
+                              "string": "g_NzfGzc4"
                             },
                             "val": {
-                              "string": "yni4aMBBN5G0pBz"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "Ns4cS"
-                            },
-                            "val": {
-                              "string": "em"
+                              "string": "AF_Fyz3"
                             }
                           }
                         ]
@@ -771,7 +642,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "u64": "8"
+                  "u64": "6"
                 }
               }
             },

@@ -40,62 +40,29 @@
                   "map": [
                     {
                       "key": {
-                        "string": "ClZ"
+                        "string": "_4_6_7"
                       },
                       "val": {
-                        "string": "94N3_4__VZzI1p3kbm5S"
+                        "string": "_E4jIS__ClU0pj7"
                       }
                     },
                     {
                       "key": {
-                        "string": "H9_ZU8y9ZP"
+                        "string": "x71S9SME"
                       },
                       "val": {
-                        "string": "n_2a_V_hp_z"
+                        "string": "dDZ43BR4z__"
                       }
                     },
                     {
                       "key": {
-                        "string": "f"
+                        "string": "zP_JukNA__"
                       },
                       "val": {
-                        "string": "86cpVJ"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "hrfk_"
-                      },
-                      "val": {
-                        "string": "_4ojyk"
+                        "string": "0T9NrI"
                       }
                     }
                   ]
-                }
-              ]
-            }
-          },
-          "sub_invocations": []
-        }
-      ]
-    ],
-    [
-      [
-        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-        {
-          "function": {
-            "contract_fn": {
-              "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "verify_profile",
-              "args": [
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                },
-                {
-                  "bool": true
                 }
               ]
             }
@@ -291,39 +258,6 @@
             "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
             "key": {
               "ledger_key_nonce": {
-                "nonce": "4270020994084947596"
-              }
-            },
-            "durability": "temporary"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-                "key": {
-                  "ledger_key_nonce": {
-                    "nonce": "4270020994084947596"
-                  }
-                },
-                "durability": "temporary",
-                "val": "void"
-              }
-            },
-            "ext": "v0"
-          },
-          6311999
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-            "key": {
-              "ledger_key_nonce": {
                 "nonce": "4837995959683129791"
               }
             },
@@ -396,34 +330,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "ClZ"
+                              "string": "_4_6_7"
                             },
                             "val": {
-                              "string": "94N3_4__VZzI1p3kbm5S"
+                              "string": "_E4jIS__ClU0pj7"
                             }
                           },
                           {
                             "key": {
-                              "string": "H9_ZU8y9ZP"
+                              "string": "x71S9SME"
                             },
                             "val": {
-                              "string": "n_2a_V_hp_z"
+                              "string": "dDZ43BR4z__"
                             }
                           },
                           {
                             "key": {
-                              "string": "f"
+                              "string": "zP_JukNA__"
                             },
                             "val": {
-                              "string": "86cpVJ"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "hrfk_"
-                            },
-                            "val": {
-                              "string": "_4ojyk"
+                              "string": "0T9NrI"
                             }
                           }
                         ]
