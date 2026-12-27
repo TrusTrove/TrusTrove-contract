@@ -37,7 +37,40 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "_Hxq"
+                      },
+                      "val": {
+                        "string": "AsxpP"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "fFvd2N"
+                      },
+                      "val": {
+                        "string": "7_30_80a6Hnw28N_w"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "pi"
+                      },
+                      "val": {
+                        "string": "KuNl6fsNV391_U8jf"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "t"
+                      },
+                      "val": {
+                        "string": "hc"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -302,7 +335,40 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "_Hxq"
+                            },
+                            "val": {
+                              "string": "AsxpP"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "fFvd2N"
+                            },
+                            "val": {
+                              "string": "7_30_80a6Hnw28N_w"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "pi"
+                            },
+                            "val": {
+                              "string": "KuNl6fsNV391_U8jf"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "t"
+                            },
+                            "val": {
+                              "string": "hc"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
@@ -434,6 +500,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

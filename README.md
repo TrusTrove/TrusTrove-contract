@@ -83,6 +83,7 @@ get_profile_count(role) → u32                    ← issuers/buyers registered
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
 revoke(address) → bool
 get_profile_version(address) → u64               ← per-profile update sequence number
+get_profile_schema_version(address) → u32        ← profile record schema version, default 1
 propose_admin(new_admin, delay) → u64            ← delayed admin change, delay ≥ 1 day
 accept_admin() / cancel_admin_transfer(caller)
 set_guardian(guardian) / freeze_admin() / unfreeze_admin()
@@ -107,6 +108,14 @@ set_metadata_key_policy(policy)                  ← Unrestricted (default) | Al
 - **Profile sequence numbers (#1128).** `get_profile_version(address)` starts
   at `1` on registration and increases by one per actual profile change, with
   a matching `profile_version` event, so consumers can detect missed updates.
+- **Profile schema version (#1121).** `get_profile_schema_version(address)`
+  returns the layout version of the stored profile record. Newly registered
+  profiles (single or batch, issuer or buyer) are stamped with `1`, the
+  current `Profile` layout. Profiles registered before the marker existed have
+  no stored marker and read back as `1`. The marker lives in its own
+  `ProfileSchemaVersion(address)` key, so existing `Profile` entries decode
+  unchanged. Reading a missing or unregistered profile panics with
+  `NotFound`.
 - **Metadata key policy (#1120).** `set_metadata_key_policy(AllowlistV1)`
   restricts registration and update metadata to the documented keys `name`,
   `legal_name`, `email`, `phone`, `website`, `country`, `jurisdiction`,
@@ -480,6 +489,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_metadata_key_policy` | `get_metadata_key_policy() -> MetadataKeyPolicy` |
 | Registry | `get_allowed_metadata_keys` | `get_allowed_metadata_keys() -> Option<Vec<String>>` |
 | Registry | `get_profile_version` | `get_profile_version(address: Address) -> u64` |
+| Registry | `get_profile_schema_version` | `get_profile_schema_version(address: Address) -> u32` |
 | Registry | `get_admin` | `get_admin() -> Address` |
 | Invoice | `__constructor` | `__constructor(admin: Address, registry_contract: Address) -> ()` |
 | Invoice | `get_admin` | `get_admin() -> Option<Address>` |
