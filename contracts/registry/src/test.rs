@@ -5303,16 +5303,10 @@ fn test_verify_profile_with_reason_overwrites_on_repeat() {
     let first = BytesN::from_array(&env, &[0x01; 32]);
     let second = BytesN::from_array(&env, &[0x02; 32]);
     assert!(client.verify_profile_with_reason(&admin, &issuer, &true, &first));
-    assert_eq!(
-        client.get_verification_reason_hash(&issuer),
-        Some(first)
-    );
+    assert_eq!(client.get_verification_reason_hash(&issuer), Some(first));
 
     assert!(client.verify_profile_with_reason(&admin, &issuer, &true, &second));
-    assert_eq!(
-        client.get_verification_reason_hash(&issuer),
-        Some(second)
-    );
+    assert_eq!(client.get_verification_reason_hash(&issuer), Some(second));
     assert!(client.is_verified(&issuer));
 }
 
