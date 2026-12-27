@@ -238,6 +238,7 @@ get_registered_at(address: Address) -> u64
 get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>
 get_role(address: Address) -> Role
 get_verification_changed_at(address: Address) -> Option<u64>
+get_verification_reason_hash(address: Address) -> Option<BytesN<32>>
 get_verification_status(address: Address) -> VerificationStatus
 get_verification_valid_until(address: Address) -> Option<u64>
 get_verified_since(address: Address) -> Option<u64>
@@ -272,4 +273,5 @@ update_metadata(address: Address, metadata: Map<String, String>) -> bool
 update_profile(address: Address, metadata: Map<String, String>) -> bool
 upgrade(new_wasm_hash: BytesN<32>) -> ()
 verify_profile(caller: Address, address: Address, verify: bool) -> bool
+verify_profile_with_reason(caller: Address, address: Address, verify: bool, reason_hash: BytesN<32>) -> bool
 withdraw_registration(address: Address, index: u32) -> bool
