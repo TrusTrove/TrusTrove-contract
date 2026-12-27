@@ -572,9 +572,10 @@ pool event. Failed calls revert and emit nothing.
 
 ### `donation_reconciled`
 
-Emitted by `reconcile_donation` when unsolicited funding-asset tokens held by
-the pool are recognised as a donation to existing LPs (issue #1291). The
-donated amount is measured from the live token balance, credited to
+Emitted when unsolicited funding-asset tokens held by the pool are recognised
+as a donation to existing LPs (issue #1291). This happens through
+`reconcile_donation()` or automatically before `deposit()` prices new LP shares.
+The donated amount is measured from the live token balance, credited to
 `TotalDeposits`, and never mints LP shares.
 
 | Field | Type | Description |
@@ -583,7 +584,7 @@ donated amount is measured from the live token balance, credited to
 | `topic[0]` | `Symbol` | `"donation_reconciled"` |
 | **Data** | `(u128, u128)` | `(donated, total_deposits)` |
 
-**Emitted by:** `reconcile_donation()` in `contracts/pool/src/lib.rs`  
+**Emitted by:** `reconcile_donation()` and `deposit()` in `contracts/pool/src/lib.rs`
 **Source:** `contracts/pool/src/events.rs`
 
 ---
