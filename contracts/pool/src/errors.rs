@@ -89,4 +89,14 @@ pub enum PoolError {
     /// Returned when an LP attempts to withdraw before their per-deposit lock
     /// period has elapsed (`withdraw` or `withdraw_with_min_amount`, issue #1283).
     DepositLocked = 36,
+    /// The invoice's remaining time to maturity (`due_date - now`) is shorter
+    /// than the admin-configured minimum (`DataKey::MinTimeToMaturity`, set
+    /// via `set_min_time_to_maturity`). Only checked when an invoice is newly
+    /// funded, and never while the minimum is at its default of `0`
+    /// (unrestricted) (issue #1183).
+    MaturityTooSoon = 37,
+    /// `get_funding_asset_decimals` could not obtain a usable `decimals()`
+    /// answer from the configured funding asset: the token call failed or
+    /// returned a value above `MAX_FUNDING_ASSET_DECIMALS` (issue #1187).
+    InvalidAssetDecimals = 38,
 }

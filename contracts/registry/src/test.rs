@@ -4265,6 +4265,7 @@ fn test_verifier_can_verify_and_unverify_profile() {
     assert!(client.verify_profile(&verifier, &issuer, &true));
     assert!(client.is_verified(&issuer));
 
+    // Verifier cannot revoke an already-verified profile.
     env.mock_auths(&[soroban_sdk::testutils::MockAuth {
         address: &verifier,
         invoke: &soroban_sdk::testutils::MockAuthInvoke {
@@ -4274,8 +4275,12 @@ fn test_verifier_can_verify_and_unverify_profile() {
             sub_invokes: &[],
         },
     }]);
-    assert!(client.verify_profile(&verifier, &issuer, &false));
-    assert!(!client.is_verified(&issuer));
+    assert_eq!(
+        client.try_verify_profile(&verifier, &issuer, &false),
+        Err(Ok(RegistryError::Unauthorized.into()))
+    );
+    // Profile should remain verified.
+    assert!(client.is_verified(&issuer));
 }
 
 #[test]

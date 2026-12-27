@@ -205,6 +205,16 @@ pub enum DataKey {
     DepositLockPeriod,
     /// Timestamp or ledger timestamp when an LP's active deposit unlocks (issue #1283).
     LPUnlockTime(Address),
+    /// Admin-configured minimum remaining time to maturity, in seconds, that
+    /// an invoice must have when `fund_invoice` funds it (issue #1183).
+    /// `0` (the default when never set) means unrestricted. Appended after
+    /// the previously added pool policy keys to keep existing discriminants stable.
+    MinTimeToMaturity,
+    /// Ledger timestamp at which this pool advanced funds to an invoice
+    /// (issue #1186). Written together with `FundedInvoice` and removed when
+    /// the active funding record is settled or defaulted. Appended after
+    /// `MinTimeToMaturity` to keep existing discriminants stable.
+    FundedInvoiceAt(BytesN<32>),
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,

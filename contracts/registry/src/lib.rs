@@ -1683,6 +1683,10 @@ impl RegistryContract {
         if authority == VerificationAuthority::Permit && (!verify || profile.revoked()) {
             panic_with_error!(&env, RegistryError::Unauthorized);
         }
+        // Verifier may not revoke already-verified profiles; only admin can.
+        if authority == VerificationAuthority::Verifier && !verify && profile.verified() {
+            panic_with_error!(&env, RegistryError::Unauthorized);
+        }
         // A fresh admin verification starts without an expiry. Other callers
         // must not be able to lift one the admin imposed (#1260).
         let clear_expiry = authority == VerificationAuthority::Admin;
