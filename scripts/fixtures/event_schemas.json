@@ -952,6 +952,15 @@
         "(Symbol::new(env,\"upgraded\"),wasm_hash.clone()),()"
       ]
     },
+    "verification_reason_recorded": {
+      "params": [
+        "address:&Address",
+        "reason_hash:&soroban_sdk::BytesN<32>"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"verification_reason_recorded\"),address.clone(),),reason_hash.clone(),"
+      ]
+    },
     "verification_renewed": {
       "params": [
         "address:&Address",

@@ -455,6 +455,8 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
+| Registry | `verify_profile_with_reason` | `verify_profile_with_reason(caller: Address, address: Address, verify: bool, reason_hash: BytesN<32>) -> bool` |
+| Registry | `get_verification_reason_hash` | `get_verification_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `batch_verify_profiles` | `batch_verify_profiles(addresses: Vec<Address>) -> Vec<BatchVerifyOutcome>` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Registry | `transfer_admin` | `transfer_admin(new_admin: Address) -> ()` |
@@ -701,7 +703,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 279 public entry points across five deployable contracts.**
+**Total: 281 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
