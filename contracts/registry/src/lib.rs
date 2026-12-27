@@ -1280,6 +1280,36 @@ impl RegistryContract {
         }
     }
 
+    /// Returns roles for multiple accounts (#1123).
+    ///
+    /// Returns bounded address/role pairs, with an explicit missing-profile result,
+    /// and enforces an input size limit (at most `MAX_BATCH_SIZE` addresses).
+    pub fn batch_get_profile_roles(
+        env: Env,
+        addresses: Vec<Address>,
+    ) -> Vec<(Address, Option<Role>)> {
+        Self::require_initialized(&env);
+        if addresses.len() > MAX_BATCH_SIZE {
+            panic_with_error!(&env, RegistryError::BatchSizeExceeded);
+        }
+        let mut results = Vec::new(&env);
+        for address in addresses.iter() {
+            let key = DataKey::Profile(address.clone());
+            let role = match env.storage().persistent().get::<_, Profile>(&key) {
+                Some(profile) => {
+                    env.storage()
+                        .persistent()
+                        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                    Some(profile.role())
+                }
+                None => None,
+            };
+            results.push_back((address, role));
+        }
+        Self::extend_instance_ttl(&env);
+        results
+    }
+
     /// Returns a page of registered addresses for `role`, in index order.
     ///
     /// That is registration order until a pending registration is withdrawn:
@@ -1651,6 +1681,10 @@ impl RegistryContract {
             .get(&key)
             .unwrap_or_else(|| panic_with_error!(&env, RegistryError::NotFound));
         if authority == VerificationAuthority::Permit && (!verify || profile.revoked()) {
+            panic_with_error!(&env, RegistryError::Unauthorized);
+        }
+        // Verifier may not revoke already-verified profiles; only admin can.
+        if authority == VerificationAuthority::Verifier && !verify && profile.verified() {
             panic_with_error!(&env, RegistryError::Unauthorized);
         }
         // A fresh admin verification starts without an expiry. Other callers

@@ -37,7 +37,32 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "_PXA7"
+                      },
+                      "val": {
+                        "string": "qEkLwM_9V"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "__Yn"
+                      },
+                      "val": {
+                        "string": "Qr27_fnm_wICUyZtJdQ"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "nQf6oW"
+                      },
+                      "val": {
+                        "string": "__W_zf51El__i"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -302,7 +327,32 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "_PXA7"
+                            },
+                            "val": {
+                              "string": "qEkLwM_9V"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "__Yn"
+                            },
+                            "val": {
+                              "string": "Qr27_fnm_wICUyZtJdQ"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "nQf6oW"
+                            },
+                            "val": {
+                              "string": "__W_zf51El__i"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
@@ -479,6 +529,51 @@
                 "durability": "persistent",
                 "val": {
                   "u64": "3"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "VerificationChangedAt"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "VerificationChangedAt"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u64": "0"
                 }
               }
             },

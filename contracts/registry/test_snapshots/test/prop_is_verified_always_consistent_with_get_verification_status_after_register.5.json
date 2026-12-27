@@ -37,16 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "i_yl_M96_0"
-                      },
-                      "val": {
-                        "string": "__Z1PF48Ts_P"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -143,16 +134,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "i_yl_M96_0"
-                            },
-                            "val": {
-                              "string": "__Z1PF48Ts_P"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {
