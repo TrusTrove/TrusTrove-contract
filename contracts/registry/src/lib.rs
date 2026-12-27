@@ -17,11 +17,11 @@ mod test_batch_and_views;
 #[path = "tests/governance.rs"]
 mod test_governance;
 #[cfg(test)]
-#[path = "tests/verification.rs"]
-mod test_verification;
-#[cfg(test)]
 #[path = "tests/schema_version.rs"]
 mod test_schema_version;
+#[cfg(test)]
+#[path = "tests/verification.rs"]
+mod test_verification;
 mod types;
 
 pub use constants::*;

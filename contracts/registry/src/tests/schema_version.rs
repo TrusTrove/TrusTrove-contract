@@ -8,10 +8,7 @@ use crate::{
 };
 use soroban_sdk::{
     map,
-    testutils::{
-        storage::Persistent as _,
-        Address as _, Ledger,
-    },
+    testutils::{storage::Persistent as _, Address as _, Ledger},
     vec, Address, Env, Map, String,
 };
 
