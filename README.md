@@ -81,6 +81,7 @@ get_profile(address) → Profile
 has_profile(address) → bool                         ← true regardless of verification status
 get_profile_count(role) → u32                    ← issuers/buyers registered, O(1)
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
+get_verification_status_batch(addresses) → Vec<VerificationStatus> ← ordered results, max 50
 revoke(address) → bool
 get_profile_version(address) → u64               ← per-profile update sequence number
 get_profile_schema_version(address) → u32        ← profile record schema version, default 1
@@ -134,6 +135,16 @@ then page through `list_profiles(role, start, limit)` with `limit ≤ 50`
 are never indexed twice, pages are contiguous and non-overlapping, and revoked
 profiles remain enumerated (revocation flips verification, it does not
 deregister the profile).
+
+**Client dashboards can batch verification status reads.**
+`get_verification_status_batch(addresses)` accepts up to 50 addresses and
+returns one `VerificationStatus` per input address in the same order, so a
+dashboard does not need one RPC call per counterparty. Missing profiles are
+reported as `Unregistered` without failing the batch, duplicate addresses
+produce repeated results, and an existing profile's TTL is extended as on the
+single-address view. The view requires no authorization, emits no events, and
+writes no new storage; more than 50 addresses is rejected with
+`BatchSizeExceeded`.
 
 **Revocation is prospective, not retroactive.** `is_verified()` is re-checked
 at every point where new business gets committed — `invoice.create()`,
@@ -454,6 +465,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `renew_verification` | `renew_verification(address: Address, valid_until: Option<u64>) -> bool` |
 | Registry | `get_verification_valid_until` | `get_verification_valid_until(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
+| Registry | `get_verification_status_batch` | `get_verification_status_batch(addresses: Vec<Address>) -> Vec<VerificationStatus>` |
 | Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `batch_get_profile_roles` | `batch_get_profile_roles(addresses: Vec<Address>) -> Vec<(Address, Option<Role>)>` |

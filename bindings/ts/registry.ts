@@ -104,6 +104,7 @@ export interface RegistryClient {
   get_role(args: { address: Address }): Promise<Role>;
   get_verification_changed_at(args: { address: Address }): Promise<Option<u64>>;
   get_verification_status(args: { address: Address }): Promise<VerificationStatus>;
+  get_verification_status_batch(args: { addresses: Array<Address> }): Promise<Array<VerificationStatus>>;
   get_verification_valid_until(args: { address: Address }): Promise<Option<u64>>;
   get_verified_since(args: { address: Address }): Promise<Option<u64>>;
   get_verifier(): Promise<Option<Address>>;

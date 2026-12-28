@@ -14,6 +14,9 @@ mod test;
 #[path = "tests/batch_and_views.rs"]
 mod test_batch_and_views;
 #[cfg(test)]
+#[path = "tests/batch_verification_status.rs"]
+mod test_batch_verification_status;
+#[cfg(test)]
 #[path = "tests/governance.rs"]
 mod test_governance;
 #[cfg(test)]
@@ -47,6 +50,9 @@ const MAX_LIST_LIMIT: u32 = 50;
 const MAX_BATCH_METADATA_LOOKUP: u32 = 50;
 /// Maximum entries per batch registration, revocation or verification.
 const MAX_BATCH_SIZE: u32 = 50;
+/// Maximum number of addresses a single `get_verification_status_batch` call
+/// may inspect (#1122). Mirrors the 50-entry caps on the other batch views.
+const MAX_STATUS_BATCH_SIZE: u32 = 50;
 /// Minimum delay, in seconds of ledger time, between `propose_admin` and the
 /// earliest `accept_admin` (#1124). One day gives operators time to notice a
 /// proposal made with a compromised key and cancel it (or have the guardian
@@ -1191,22 +1197,63 @@ impl RegistryContract {
     /// [`is_verified`](Self::is_verified) to decide whether an address may
     /// act.
     pub fn get_verification_status(env: Env, address: Address) -> VerificationStatus {
-        let key = DataKey::Profile(address);
-        match env.storage().persistent().get::<_, Profile>(&key) {
-            None => VerificationStatus::Unregistered,
-            Some(profile) => {
-                env.storage()
-                    .persistent()
-                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-                if profile.verified() {
-                    VerificationStatus::Verified
-                } else if profile.revoked() {
-                    VerificationStatus::Revoked
-                } else {
-                    VerificationStatus::Pending
-                }
-            }
+        Self::verification_status(&env, &address)
+    }
+
+    /// Returns recorded verification statuses for up to 50 addresses (#1122).
+    ///
+    /// Read-only batch companion to
+    /// [`get_verification_status`](Self::get_verification_status) for client
+    /// dashboards that would otherwise need one RPC call per counterparty.
+    /// Each result has the same semantics as the single-address view:
+    /// `Unregistered` for an address without a stored profile, `Pending` for a
+    /// registered but unverified profile, `Verified` for a verified profile
+    /// (including one whose optional expiry has passed, because this is the
+    /// audit view), and `Revoked` for a revoked profile.
+    ///
+    /// Results are returned in input order, one per supplied address.
+    /// Missing profiles are reported as `Unregistered` and do not fail the
+    /// batch. Repeated addresses produce repeated results. Existing profiles
+    /// have their TTL extended as on the single-address view; missing entries
+    /// do not create storage.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `addresses` - Up to `MAX_STATUS_BATCH_SIZE` (50) addresses to inspect.
+    ///   An empty vector returns an empty vector.
+    ///
+    /// # Auth
+    /// * No `require_auth()` call is made — this is a read-only view. It also
+    ///   works while the contract is paused.
+    ///
+    /// # Panics
+    /// * `RegistryError::BatchSizeExceeded` if `addresses.len() > 50`.
+    ///
+    /// # Returns
+    /// * `Vec<VerificationStatus>` - One status per input address, preserving
+    ///   the input order.
+    ///
+    /// # Cost
+    /// Bounded by `MAX_STATUS_BATCH_SIZE`: at most 50 profile reads and TTL
+    /// extensions, and no storage writes.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let statuses = client.get_verification_status_batch(&vec![&env, issuer, buyer]);
+    /// ```
+    pub fn get_verification_status_batch(
+        env: Env,
+        addresses: Vec<Address>,
+    ) -> Vec<VerificationStatus> {
+        if addresses.len() > MAX_STATUS_BATCH_SIZE {
+            panic_with_error!(&env, RegistryError::BatchSizeExceeded);
         }
+
+        let mut statuses = Vec::new(&env);
+        for address in addresses.iter() {
+            statuses.push_back(Self::verification_status(&env, &address));
+        }
+        statuses
     }
 
     /// Returns the decoded [`Role`] of a registered address.
@@ -2533,6 +2580,28 @@ impl RegistryContract {
         env.storage()
             .instance()
             .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    /// Reads and decodes the status of one profile, extending its TTL when
+    /// the profile exists. Shared by `get_verification_status` and
+    /// `get_verification_status_batch`.
+    fn verification_status(env: &Env, address: &Address) -> VerificationStatus {
+        let key = DataKey::Profile(address.clone());
+        match env.storage().persistent().get::<_, Profile>(&key) {
+            None => VerificationStatus::Unregistered,
+            Some(profile) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                if profile.verified() {
+                    VerificationStatus::Verified
+                } else if profile.revoked() {
+                    VerificationStatus::Revoked
+                } else {
+                    VerificationStatus::Pending
+                }
+            }
+        }
     }
 
     fn read_profile_with_ttl(env: &Env, address: Address) -> Option<Profile> {
