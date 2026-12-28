@@ -40,34 +40,50 @@
                   "map": [
                     {
                       "key": {
-                        "string": "key_0"
+                        "string": "Sd_"
                       },
                       "val": {
-                        "string": "value_0"
+                        "string": "__U35wkU_LN8f__"
                       }
                     },
                     {
                       "key": {
-                        "string": "key_1"
+                        "string": "U_Ygvl"
                       },
                       "val": {
-                        "string": "value_1"
+                        "string": "_z__l7v_Yf_7KW2R_Jv"
                       }
                     },
                     {
                       "key": {
-                        "string": "key_2"
+                        "string": "_XN_Cr3"
                       },
                       "val": {
-                        "string": "value_2"
+                        "string": "__Dg_72v_W__EV8"
                       }
                     },
                     {
                       "key": {
-                        "string": "key_3"
+                        "string": "h"
                       },
                       "val": {
-                        "string": "value_3"
+                        "string": "B8tSJ09_a_72"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "key_4"
+                      },
+                      "val": {
+                        "string": "value_4"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "key_5"
+                      },
+                      "val": {
+                        "string": "value_5"
                       }
                     }
                   ]
@@ -169,34 +185,50 @@
                         "map": [
                           {
                             "key": {
-                              "string": "key_0"
+                              "string": "Sd_"
                             },
                             "val": {
-                              "string": "value_0"
+                              "string": "__U35wkU_LN8f__"
                             }
                           },
                           {
                             "key": {
-                              "string": "key_1"
+                              "string": "U_Ygvl"
                             },
                             "val": {
-                              "string": "value_1"
+                              "string": "_z__l7v_Yf_7KW2R_Jv"
                             }
                           },
                           {
                             "key": {
-                              "string": "key_2"
+                              "string": "_XN_Cr3"
                             },
                             "val": {
-                              "string": "value_2"
+                              "string": "__Dg_72v_W__EV8"
                             }
                           },
                           {
                             "key": {
-                              "string": "key_3"
+                              "string": "h"
                             },
                             "val": {
-                              "string": "value_3"
+                              "string": "B8tSJ09_a_72"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "key_4"
+                            },
+                            "val": {
+                              "string": "value_4"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "key_5"
+                            },
+                            "val": {
+                              "string": "value_5"
                             }
                           }
                         ]
@@ -331,6 +363,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },
