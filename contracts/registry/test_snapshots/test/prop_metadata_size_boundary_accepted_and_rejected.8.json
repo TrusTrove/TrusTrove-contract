@@ -37,7 +37,40 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "Vmf"
+                      },
+                      "val": {
+                        "string": "cWF0EGBCvf_Q"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "b"
+                      },
+                      "val": {
+                        "string": "_EY7ODMz_dev86a"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "key_3"
+                      },
+                      "val": {
+                        "string": "value_3"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "ni7nhNi0Bq"
+                      },
+                      "val": {
+                        "string": "2C_R_"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -133,7 +166,40 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "Vmf"
+                            },
+                            "val": {
+                              "string": "cWF0EGBCvf_Q"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "b"
+                            },
+                            "val": {
+                              "string": "_EY7ODMz_dev86a"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "key_3"
+                            },
+                            "val": {
+                              "string": "value_3"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "ni7nhNi0Bq"
+                            },
+                            "val": {
+                              "string": "2C_R_"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
@@ -265,6 +331,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

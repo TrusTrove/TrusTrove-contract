@@ -85,6 +85,20 @@ All contracts follow a consistent TTL extension pattern:
   stored profile. Profiles registered before #1128 have no entry and report
   `0` until their first change.
 
+#### Profile Schema Version Marker (#1121)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `ProfileSchemaVersion(Address)` | `u32` | Profile record layout version, read with `get_profile_schema_version(address)` |
+
+- Stored beside `Profile(Address)`, not inside it, so existing `Profile`
+  entries decode unchanged after the upgrade.
+- Set to `1` (`PROFILE_SCHEMA_VERSION_V1`) on every registration path and
+  removed by `withdraw_registration`. Profiles registered before #1121 have
+  no entry and read back as `1`.
+- Reading an unregistered address panics with `NotFound`; a read does not
+  write a marker for legacy records.
+
 #### Verification Expiry and Verifier Permits (#1260, #1259)
 
 | DataKey | Type | Description |
@@ -325,8 +339,9 @@ let status = if !profile_exists {
 
 ### Storage Key Count
 
-**Approximately 3 keys per registered address** — one `Profile` record, one
-`ProfileIndex(role, n)` slot and one `ProfileVersion(address)` counter —
+**Approximately 4 keys per registered address** — one `Profile` record, one
+`ProfileIndex(role, n)` slot, one `ProfileVersion(address)` counter and one
+`ProfileSchemaVersion(address)` marker —
 **plus 2 constant `ProfileCount(role)` keys**
 (one per role) that exist once the first profile of that role is registered.
 

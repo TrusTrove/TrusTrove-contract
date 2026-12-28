@@ -40,18 +40,26 @@
                   "map": [
                     {
                       "key": {
-                        "string": "T8V0baZ"
+                        "string": "Z6_O6axq"
                       },
                       "val": {
-                        "string": "9WIQ_Qxo_9S_p6L_"
+                        "string": "4WXSSUXydX46LP"
                       }
                     },
                     {
                       "key": {
-                        "string": "l7qMnLEYem"
+                        "string": "_"
                       },
                       "val": {
-                        "string": "c_39Tx0uZV__9cC76"
+                        "string": "48_YNG2l1iQi_W_"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "_9i_V"
+                      },
+                      "val": {
+                        "string": "3Z"
                       }
                     }
                   ]
@@ -154,18 +162,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "T8V0baZ"
+                              "string": "Z6_O6axq"
                             },
                             "val": {
-                              "string": "9WIQ_Qxo_9S_p6L_"
+                              "string": "4WXSSUXydX46LP"
                             }
                           },
                           {
                             "key": {
-                              "string": "l7qMnLEYem"
+                              "string": "_"
                             },
                             "val": {
-                              "string": "c_39Tx0uZV__9cC76"
+                              "string": "48_YNG2l1iQi_W_"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "_9i_V"
+                            },
+                            "val": {
+                              "string": "3Z"
                             }
                           }
                         ]
@@ -300,6 +316,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

@@ -20,6 +20,9 @@ mod test_batch_verification_status;
 #[path = "tests/governance.rs"]
 mod test_governance;
 #[cfg(test)]
+#[path = "tests/schema_version.rs"]
+mod test_schema_version;
+#[cfg(test)]
 #[path = "tests/verification.rs"]
 mod test_verification;
 mod types;
@@ -55,6 +58,13 @@ const MAX_STATUS_BATCH_SIZE: u32 = 50;
 /// proposal made with a compromised key and cancel it (or have the guardian
 /// freeze admin writes) before it can take effect.
 pub const MIN_ADMIN_TRANSFER_DELAY: u64 = 86_400;
+/// Schema version stamped on newly registered profiles (#1121).
+///
+/// Version 1 describes the current `Profile` layout (`packed_flags`,
+/// `registered_at`, `metadata`). Records written before the marker existed
+/// have no stored marker and read back as this version.
+pub const PROFILE_SCHEMA_VERSION_V1: u32 = 1;
+
 /// Metadata keys accepted under [`MetadataKeyPolicy::AllowlistV1`] (#1120).
 ///
 /// | Key | Intended content |
@@ -219,6 +229,7 @@ impl RegistryContract {
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
         Self::index_profile(&env, &Role::Issuer, &address);
         events::issuer_registered(&env, &address);
+        Self::write_profile_schema_version(&env, &address);
         Self::bump_profile_version(&env, &address);
         Self::extend_instance_ttl(&env);
         true
@@ -305,6 +316,7 @@ impl RegistryContract {
                 .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
             Self::index_profile(&env, &Role::Issuer, &address);
             events::issuer_registered(&env, &address);
+            Self::write_profile_schema_version(&env, &address);
             Self::bump_profile_version(&env, &address);
             registered += 1;
         }
@@ -377,6 +389,7 @@ impl RegistryContract {
                 .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
             Self::index_profile(&env, &Role::Buyer, &address);
             events::buyer_registered(&env, &address);
+            Self::write_profile_schema_version(&env, &address);
             Self::bump_profile_version(&env, &address);
             registered += 1;
         }
@@ -445,6 +458,7 @@ impl RegistryContract {
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
         Self::index_profile(&env, &Role::Buyer, &address);
         events::buyer_registered(&env, &address);
+        Self::write_profile_schema_version(&env, &address);
         Self::bump_profile_version(&env, &address);
         Self::extend_instance_ttl(&env);
         true
@@ -614,6 +628,9 @@ impl RegistryContract {
         env.storage()
             .persistent()
             .remove(&DataKey::ProfileVersion(address.clone()));
+        env.storage()
+            .persistent()
+            .remove(&DataKey::ProfileSchemaVersion(address.clone()));
         events::registration_withdrawn(&env, &address, role);
         Self::extend_instance_ttl(&env);
         true
@@ -2394,6 +2411,64 @@ impl RegistryContract {
         }
     }
 
+    /// Returns the schema version marker of `address`'s profile (#1121).
+    ///
+    /// Off-chain readers use this marker to know which layout the stored
+    /// `Profile` record follows as the schema changes over time. Newly
+    /// registered profiles (single or batch, issuer or buyer) are stamped
+    /// with [`PROFILE_SCHEMA_VERSION_V1`] (`1`). Profiles registered before
+    /// the marker existed have no stored marker and read back as `1`, because
+    /// their `Profile` layout is the v1 layout.
+    ///
+    /// The marker is stored under `DataKey::ProfileSchemaVersion(address)`,
+    /// beside `DataKey::Profile(address)` rather than inside it, so existing
+    /// `Profile` entries keep decoding unchanged. Reading extends the TTL of
+    /// the profile entry, the marker entry when present, and the contract
+    /// instance.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `address` - The registered profile address to query.
+    ///
+    /// # Auth
+    /// * No `require_auth()` call is made — this is a read-only view.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been
+    ///   initialized.
+    /// * `RegistryError::NotFound` if no profile is stored for `address`.
+    ///
+    /// # Returns
+    /// * `u32` - The stored schema version, or `1` when no marker is stored.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let schema_version = client.get_profile_schema_version(&issuer);
+    /// assert_eq!(schema_version, 1);
+    /// ```
+    pub fn get_profile_schema_version(env: Env, address: Address) -> u32 {
+        Self::require_initialized(&env);
+        let profile_key = DataKey::Profile(address.clone());
+        if !env.storage().persistent().has(&profile_key) {
+            panic_with_error!(&env, RegistryError::NotFound);
+        }
+        env.storage()
+            .persistent()
+            .extend_ttl(&profile_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        let version_key = DataKey::ProfileSchemaVersion(address);
+        let version = match env.storage().persistent().get::<_, u32>(&version_key) {
+            Some(version) => {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&version_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                version
+            }
+            None => PROFILE_SCHEMA_VERSION_V1,
+        };
+        Self::extend_instance_ttl(&env);
+        version
+    }
+
     /// Returns the stored contract admin address.
     ///
     /// Reads the admin entry from instance storage, extends its TTL using
@@ -2716,6 +2791,18 @@ impl RegistryContract {
             .instance()
             .get(&DataKey::Guardian)
             .unwrap_or_else(|| panic_with_error!(env, RegistryError::GuardianNotSet))
+    }
+
+    /// Stamps a newly registered profile with the current schema version and
+    /// extends the marker's TTL (#1121). Called by every registration path.
+    fn write_profile_schema_version(env: &Env, address: &Address) {
+        let key = DataKey::ProfileSchemaVersion(address.clone());
+        env.storage()
+            .persistent()
+            .set(&key, &PROFILE_SCHEMA_VERSION_V1);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 
     /// Increments `address`'s update sequence number, extends its TTL and
