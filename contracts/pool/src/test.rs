@@ -12201,6 +12201,67 @@ fn test_set_min_fund_principal_rejects_self_authorizing_non_admin() {
 }
 
 #[test]
+fn test_set_protocol_fee_rejects_self_authorizing_non_admin() {
+    let te = setup();
+    let non_admin = Address::generate(&te.env);
+    let treasury = Address::generate(&te.env);
+    te.env.mock_auths(&[MockAuth {
+        address: &non_admin,
+        invoke: &MockAuthInvoke {
+            contract: &te.pool_id,
+            fn_name: "set_protocol_fee",
+            args: (500u32, treasury.clone()).into_val(&te.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(te.pool.try_set_protocol_fee(&500, &treasury).is_err());
+    assert_eq!(te.pool.get_protocol_fee_bps(), 0);
+    assert_ne!(te.pool.get_treasury(), treasury);
+}
+
+#[test]
+fn test_set_max_loss_threshold_rejects_self_authorizing_non_admin() {
+    let te = setup();
+    let non_admin = Address::generate(&te.env);
+    te.env.mock_auths(&[MockAuth {
+        address: &non_admin,
+        invoke: &MockAuthInvoke {
+            contract: &te.pool_id,
+            fn_name: "set_max_loss_threshold",
+            args: (Some(500u32),).into_val(&te.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(te.pool.try_set_max_loss_threshold(&Some(500)).is_err());
+    assert_eq!(te.pool.get_max_loss_threshold(), None);
+}
+
+#[test]
+fn test_backfill_cumulative_funded_rejects_self_authorizing_non_admin() {
+    let te = setup();
+    te.env.as_contract(&te.pool_id, || {
+        te.env
+            .storage()
+            .instance()
+            .remove(&DataKey::CumulativeFunded);
+    });
+    let non_admin = Address::generate(&te.env);
+    te.env.mock_auths(&[MockAuth {
+        address: &non_admin,
+        invoke: &MockAuthInvoke {
+            contract: &te.pool_id,
+            fn_name: "backfill_cumulative_funded",
+            args: (500u128,).into_val(&te.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(te.pool.try_backfill_cumulative_funded(&500).is_err());
+    te.env.as_contract(&te.pool_id, || {
+        assert!(!te.env.storage().instance().has(&DataKey::CumulativeFunded));
+    });
+}
+
+#[test]
 fn test_fund_invoice_below_min_fund_principal_rejected_before_escrow() {
     let te = setup();
     te.pool.deposit(&te.lp, &100_000_000_000);
