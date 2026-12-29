@@ -110,8 +110,10 @@ to an operational key without exposing admin powers (#732).
 |----------|----------|-----|
 | `verify_profile` | Registry | Day-to-day verification; the verifier cannot transfer admin/ownership, pause, revoke, reinstate or reassign the role |
 
-> **Note:** `verify_profile(caller, address, false)` also marks a profile
-> revoked, so a verifier *can* un-verify a profile through this path. The
+> **Note:** `verify_profile(caller, address, false)` marks a previously
+> verified profile revoked, so a verifier *can* un-verify a profile through
+> this path. Rejecting a `Pending` profile leaves it `Pending` and never makes
+> it eligible for `reinstate`. The
 > dedicated `revoke` / `reinstate` entry points (and their `address_revoked` /
 > `address_reinstated` events) stay admin-only, and the admin can remove a
 > misbehaving verifier at any time with `remove_verifier`.
@@ -239,15 +241,15 @@ is the pre-registration state rather than a profile state.
 | `Unregistered` | `batch_register_issuers` / `batch_register_buyers` | `Pending` | Admin only |
 | `Pending` | `withdraw_registration(address, index)` | `Unregistered` (#1263) | The registered address itself (self-auth) |
 | `Pending` | `verify_profile(caller, address, true)` | `Verified` | Admin, verifier (#732) or permit holder (#1259) |
-| `Pending` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
-| `Pending` | `revoke` | `Pending` (no-op — a never-verified profile is untouched) | Admin only |
-| `Pending` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated; use `verify_profile` to verify a `Pending` profile | Admin only |
-| `Verified` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated | Admin only |
+| `Pending` | `verify_profile(caller, address, false)` | `Pending` (rejected, still unverified) | Admin or verifier (#732) |
+| `Pending` | `revoke` | `Revoked` (never-verified; not eligible for `reinstate`) | Admin only |
+| `Pending` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only a previously verified `Revoked` profile may be reinstated; use `verify_profile` to verify a `Pending` profile | Admin only |
+| `Verified` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only a previously verified `Revoked` profile may be reinstated | Admin only |
 | `Verified` | `revoke` | `Revoked` | Admin only |
 | `Verified` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
 | `Verified` | `verify_profile(caller, address, true)` | `Verified` (no state change, but a `profile_verified` event is re-emitted per call, #987) | Admin, verifier (#732) or permit holder (#1259) |
 | `Verified` | `renew_verification` | `Verified`; sets or removes the time from which `is_verified` returns `false` (#1260) | Admin only |
-| `Revoked` | `reinstate` | `Verified` | Admin only |
+| `Revoked` | `reinstate` | `Verified` (previously verified profiles only; never-verified revoked profiles are rejected with `InvalidStateTransition`) | Admin only |
 | `Revoked` | `verify_profile(caller, address, true)` | `Verified` | Admin or verifier (#732) |
 | `Revoked` | `revoke` | `Revoked` (idempotent no-op, no event re-emitted) | Admin only |
 

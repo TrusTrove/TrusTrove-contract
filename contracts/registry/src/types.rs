@@ -157,6 +157,9 @@ pub enum DataKey {
     /// Append new variants after this one so existing storage keys remain
     /// unchanged.
     VerifierPermit(Address),
+    /// `true` once `address` has ever held a verified profile. Retained across
+    /// revocation so `reinstate` only restores previously verified profiles.
+    EverVerified(Address),
     /// Schema version marker for the address's profile record (#1121), read
     /// with
     /// [`RegistryContract::get_profile_schema_version`](crate::RegistryContract::get_profile_schema_version).
