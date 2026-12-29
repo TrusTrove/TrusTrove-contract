@@ -187,6 +187,11 @@ pub enum DataKey {
     /// one write-once slot. The legacy `DeliveryEvidence(BytesN<32>)` key is
     /// still read and treated as the issuer's/first entry.
     DeliveryEvidenceByParty(BytesN<32>, RegistryRole),
+    /// Optional 32-byte purchase-order hash supplied at creation (issue #1142).
+    /// The inner `BytesN<32>` is the invoice ID. Value type: `BytesN<32>`, read
+    /// with `get_purchase_order_hash`. Absent when the buyer/issuer passed `None`
+    /// or the all-zero hash, so old invoice records without an entry decode unchanged.
+    PurchaseOrderHash(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).

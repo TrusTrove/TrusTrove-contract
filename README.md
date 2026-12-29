@@ -71,7 +71,7 @@ Run any script from the repo root, e.g. `bash scripts/maintainer/create-contract
 Tracks verified SME issuers and buyers.
 
 ```
-initialize(admin)
+__constructor(admin) — sets admin, initial treasury, and default parameters
 register_issuer(address, metadata) → bool
 register_buyer(address, metadata) → bool
 batch_register_issuers(entries) → Vec<Address>   ← admin only, max 50, returns skipped
@@ -81,8 +81,10 @@ get_profile(address) → Profile
 has_profile(address) → bool                         ← true regardless of verification status
 get_profile_count(role) → u32                    ← issuers/buyers registered, O(1)
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
+get_verification_status_batch(addresses) → Vec<VerificationStatus> ← ordered results, max 50
 revoke(address) → bool
 get_profile_version(address) → u64               ← per-profile update sequence number
+get_profile_schema_version(address) → u32        ← profile record schema version, default 1
 propose_admin(new_admin, delay) → u64            ← delayed admin change, delay ≥ 1 day
 accept_admin() / cancel_admin_transfer(caller)
 set_guardian(guardian) / freeze_admin() / unfreeze_admin()
@@ -107,6 +109,14 @@ set_metadata_key_policy(policy)                  ← Unrestricted (default) | Al
 - **Profile sequence numbers (#1128).** `get_profile_version(address)` starts
   at `1` on registration and increases by one per actual profile change, with
   a matching `profile_version` event, so consumers can detect missed updates.
+- **Profile schema version (#1121).** `get_profile_schema_version(address)`
+  returns the layout version of the stored profile record. Newly registered
+  profiles (single or batch, issuer or buyer) are stamped with `1`, the
+  current `Profile` layout. Profiles registered before the marker existed have
+  no stored marker and read back as `1`. The marker lives in its own
+  `ProfileSchemaVersion(address)` key, so existing `Profile` entries decode
+  unchanged. Reading a missing or unregistered profile panics with
+  `NotFound`.
 - **Metadata key policy (#1120).** `set_metadata_key_policy(AllowlistV1)`
   restricts registration and update metadata to the documented keys `name`,
   `legal_name`, `email`, `phone`, `website`, `country`, `jurisdiction`,
@@ -125,6 +135,16 @@ then page through `list_profiles(role, start, limit)` with `limit ≤ 50`
 are never indexed twice, pages are contiguous and non-overlapping, and revoked
 profiles remain enumerated (revocation flips verification, it does not
 deregister the profile).
+
+**Client dashboards can batch verification status reads.**
+`get_verification_status_batch(addresses)` accepts up to 50 addresses and
+returns one `VerificationStatus` per input address in the same order, so a
+dashboard does not need one RPC call per counterparty. Missing profiles are
+reported as `Unregistered` without failing the batch, duplicate addresses
+produce repeated results, and an existing profile's TTL is extended as on the
+single-address view. The view requires no authorization, emits no events, and
+writes no new storage; more than 50 addresses is rejected with
+`BatchSizeExceeded`.
 
 **Revocation is prospective, not retroactive.** `is_verified()` is re-checked
 at every point where new business gets committed — `invoice.create()`,
@@ -364,7 +384,7 @@ Read-only views (`get_locked`, `get_lock_record`, `get_lock_expiration`, `has_lo
 
 ### pool_contract
 
-When upgrading a pool that predates the lifetime funding counter, the admin must call `backfill_cumulative_funded` once with the sum of successful `invoice_funded` event amounts before relying on the realized-loss ratio. Fresh pools initialize the counter automatically.
+When upgrading a pool that predates the lifetime funding counter, the admin must call `backfill_cumulative_funded` once with the sum of successful `invoice_funded` event amounts before relying on the realized-loss ratio. Fresh pools set the counter in the constructor automatically.
 
 USDC liquidity pool where LP shares are a SEP-41 transferable token. Share price grows as invoices repay.
 
@@ -396,9 +416,9 @@ transfer_shares(from, to, amount) → ()      ← non-standard legacy alias of t
 approve(from, spender, amount, expiration_ledger) → ()   ← SEP-41 grant
 allowance(from, spender) → i128                          ← 0 when spent/expired
 transfer_from(spender, from, to, amount) → ()            ← spender auth, spends grant
-decimals() → u32                     ← per-instance, set at initialize
-name() → String                      ← set at initialize()
-symbol() → String                    ← set at initialize()
+decimals() → u32                     ← per-instance, set in constructor
+name() → String                      ← set in constructor
+symbol() → String                    ← set in constructor
 ```
 
 The funding preflight views are permissionless and read-only. The maximum
@@ -452,8 +472,10 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `renew_verification` | `renew_verification(address: Address, valid_until: Option<u64>) -> bool` |
 | Registry | `get_verification_valid_until` | `get_verification_valid_until(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
+| Registry | `get_verification_status_batch` | `get_verification_status_batch(addresses: Vec<Address>) -> Vec<VerificationStatus>` |
 | Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
+| Registry | `batch_get_profile_roles` | `batch_get_profile_roles(addresses: Vec<Address>) -> Vec<(Address, Option<Role>)>` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
 | Registry | `batch_revoke` | `batch_revoke(addresses: Vec<Address>) -> Vec<Address>` |
@@ -486,6 +508,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_metadata_key_policy` | `get_metadata_key_policy() -> MetadataKeyPolicy` |
 | Registry | `get_allowed_metadata_keys` | `get_allowed_metadata_keys() -> Option<Vec<String>>` |
 | Registry | `get_profile_version` | `get_profile_version(address: Address) -> u64` |
+| Registry | `get_profile_schema_version` | `get_profile_schema_version(address: Address) -> u32` |
 | Registry | `get_admin` | `get_admin() -> Address` |
 | Invoice | `__constructor` | `__constructor(admin: Address, registry_contract: Address) -> ()` |
 | Invoice | `get_admin` | `get_admin() -> Option<Address>` |
@@ -510,6 +533,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `set_asset_metadata` | `set_asset_metadata(asset: Address, code: Option<String>, decimals: Option<u32>) -> ()` |
 | Invoice | `get_asset_metadata` | `get_asset_metadata(asset: Address) -> Option<AssetMetadata>` |
 | Invoice | `create` | `create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
+| Invoice | `create_with_po_hash` | `create_with_po_hash(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>, po_hash: BytesN<32>) -> BytesN<32>` |
 | Invoice | `create_with_memo` | `create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
 | Invoice | `batch_create` | `batch_create(issuer: Address, entries: Vec<(Address, u128, u64, Address)>) -> Vec<BytesN<32>>` |
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
@@ -522,6 +546,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_issuer_confirmed_at` | `get_issuer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_buyer_confirmed_at` | `get_buyer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_memo_hash` | `get_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `get_purchase_order_hash` | `get_purchase_order_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_issuer_memo_hash` | `get_issuer_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
@@ -603,6 +628,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_min_lock_amount` | `get_min_lock_amount() -> u128` |
 | Escrow | `get_last_release_recipient` | `get_last_release_recipient(invoice_id: BytesN<32>) -> Option<Address>` |
 | Escrow | `get_custody_coverage` | `get_custody_coverage(invoice_id: BytesN<32>) -> CustodyCoverage` |
+| Escrow | `get_release_to_issuer_preview` | `get_release_to_issuer_preview(invoice_id: BytesN<32>, recipient: Address) -> ReleaseToIssuerPreview` |
 | Escrow | `release_after_timeout` | `release_after_timeout(invoice_id: BytesN<32>) -> bool` |
 | Escrow | `pause` | `pause() -> ()` |
 | Escrow | `unpause` | `unpause() -> ()` |
@@ -623,8 +649,11 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_history_page` | `get_history_page(invoice_id: BytesN<32>, offset: u32, limit: u32) -> (Vec<EscrowEvent>, u32)` |
 | Escrow | `get_release_authorization` | `get_release_authorization(caller: Address) -> ReleaseAuthorization` |
 | Pool | `__constructor` | `__constructor(admin: Address, invoice_contract: Address, escrow_contract: Address, funding_asset: Address, registry_contract: Address, treasury: Address, min_initial_deposit: u128, share_name: String, share_symbol: String, share_decimals: u32) -> ()` |
+| Pool | `set_deposit_lock_period` | `set_deposit_lock_period(lock_period_secs: u64) -> ()` |
+| Pool | `get_deposit_lock_period` | `get_deposit_lock_period() -> u64` |
 | Pool | `get_funding_asset` | `get_funding_asset() -> Address` |
 | Pool | `get_usdc_asset` | `get_usdc_asset() -> Address` |
+| Pool | `get_funding_asset_decimals` | `get_funding_asset_decimals() -> u32` |
 | Pool | `decimals` | `decimals() -> u32` |
 | Pool | `name` | `name() -> String` |
 | Pool | `symbol` | `symbol() -> String` |
@@ -641,6 +670,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `preview_deposit` | `preview_deposit(usdc_amount: u128) -> u128` |
 | Pool | `preview_withdraw` | `preview_withdraw(shares: u128) -> u128` |
 | Pool | `preview_withdraw_breakdown` | `preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview` |
+| Pool | `withdraw_with_min_amount` | `withdraw_with_min_amount(lp: Address, shares: u128, min_amount: u128) -> u128` |
 | Pool | `withdraw` | `withdraw(lp: Address, shares: u128) -> u128` |
 | Pool | `transfer` | `transfer(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `transfer_shares` | `transfer_shares(from: Address, to: Address, amount: i128) -> ()` |
@@ -676,12 +706,15 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_funding_eligibility` | `get_funding_eligibility(invoice_id: BytesN<32>) -> FundingEligibility` |
 | Pool | `get_suggested_discount_bps` | `get_suggested_discount_bps() -> u32` |
 | Pool | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> Option<u128>` |
+| Pool | `get_funding_timestamp` | `get_funding_timestamp(invoice_id: BytesN<32>) -> Option<u64>` |
 | Pool | `set_max_utilization` | `set_max_utilization(admin: Address, new_cap_bps: u32) -> bool` |
 | Pool | `set_protocol_fee` | `set_protocol_fee(fee_bps: u32, treasury: Address) -> bool` |
 | Pool | `get_protocol_fee_bps` | `get_protocol_fee_bps() -> u32` |
 | Pool | `get_treasury` | `get_treasury() -> Address` |
 | Pool | `set_max_time_to_maturity` | `set_max_time_to_maturity(max_seconds: u64) -> bool` |
 | Pool | `get_max_time_to_maturity` | `get_max_time_to_maturity() -> u64` |
+| Pool | `set_min_time_to_maturity` | `set_min_time_to_maturity(min_seconds: u64) -> bool` |
+| Pool | `get_min_time_to_maturity` | `get_min_time_to_maturity() -> u64` |
 | Pool | `set_max_invoice_exposure` | `set_max_invoice_exposure(max_bps: u32) -> bool` |
 | Pool | `get_max_invoice_exposure_bps` | `get_max_invoice_exposure_bps() -> u32` |
 | Pool | `set_max_loss_threshold` | `set_max_loss_threshold(threshold_bps: Option<u32>) -> bool` |
@@ -700,7 +733,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 271 public entry points across five deployable contracts.**
+**Total: 284 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
@@ -1031,7 +1064,7 @@ TrusTrove is in active development on Stellar testnet. Several centralization tr
 
 ### Admin key controls critical operations
 
-The deployer wallet that calls `initialize()` on each contract becomes its `admin`. That single key currently controls:
+The deployer wallet that deploys each contract with the admin key set in the constructor becomes its `admin`. That single key currently controls:
 
 - Registering and revoking verified issuers/buyers (`registry_contract`)
 - Emergency pausing of all four contracts (the escrow circuit breaker landed in issue #716)
@@ -1073,7 +1106,7 @@ If you want to contribute to governance design, open an issue tagged `complexity
 
 All four contracts — `pool`, `invoice`, `registry`, and `escrow` — expose admin-gated `pause() / unpause()` entry points backed by the shared [`trusttrove-pause`](contracts/pause) crate (issues #713, #714, #715, #716). While paused, every state-changing call reverts with `ContractPaused` while read-only views remain live.
 
-The escrow covers `initialize`, `lock`, `release_to_issuer`, `release_to_pool`, and `handle_default`, so a compromised escrow admin or a stuck release path can be frozen without touching funds already locked — `get_locked` stays readable throughout.
+The escrow's `__constructor__` sets `initialize`, `lock`, `release_to_issuer`, `release_to_pool`, and `handle_default`, so a compromised escrow admin or a stuck release path can be frozen without touching funds already locked — `get_locked` stays readable throughout.
 
 **Roadmap:** Back the admin key with a multi-sig.
 
@@ -1124,7 +1157,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 
 | Code | Variant | Description |
 |:---:|---|---|
-| 1 | `AlreadyInitialized` | Contract has already been initialized |
+| 1 | `AlreadyInitialized` | Contract has already been constructed (via `__constructor`)
 | 2 | `NotFound` | Invoice record or configuration key was not found |
 | 3 | `NotAuthorized` | Caller lacks required authorization |
 | 4 | `IssuerNotVerified` | Issuer is not verified in the registry contract |
@@ -1143,7 +1176,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 | 17 | `CounterOverflow` | Internal invoice ID counter exceeded limit |
 | 18 | `InvalidExpiryWindow` | Expiry window parameter is invalid |
 | 19 | `InvalidParticipants` | Issuer and buyer cannot be the same address |
-| 20 | `NotInitialized` | Contract has not been initialized |
+| 20 | `NotInitialized` | Contract has not been constructed (no `__constructor` call)
 | 21 | `UntrustedSigner` | Attestation signer does not match a verified agent |
 | 22 | `AlreadyAttested` | Invoice already has an attestation recorded |
 | 23 | `VerificationRequired` | Listing requires a valid underwriting attestation |
