@@ -9496,6 +9496,111 @@ fn test_batch_fund_invoice_allows_exactly_max_batch_size() {
     assert_eq!(te.pool.get_stats().active_invoice_count, MAX_BATCH_SIZE);
 }
 
+/// Tolerant batch funding: eligible entries are funded, each ineligible entry
+/// is skipped with a reason, and skipped entries leave no pool or escrow state.
+#[test]
+fn test_batch_fund_invoice_tolerant_funds_eligible_and_reports_skipped() {
+    let te = setup();
+    te.pool.deposit(&te.lp, &100_000_000_000);
+    te.pool.set_min_discount(&300);
+
+    let eligible_1 = create_and_list_with_params(&te, &te.usdc_id, 10_000_000_000, 300);
+    let unlisted = te.invoice.create(
+        &te.issuer,
+        &te.buyer,
+        &DEFAULT_FACE_VALUE,
+        &(te.env.ledger().timestamp() + 86400),
+        &te.usdc_id,
+        &None,
+    );
+    let asset_mismatch = create_and_list_with_params(&te, &te.xlm_id, 10_000_000_000, 300);
+    let already_funded = create_and_list_with_params(&te, &te.usdc_id, 10_000_000_000, 300);
+    assert!(te.pool.fund_invoice(&already_funded));
+    let below_floor = create_and_list_with_params(&te, &te.usdc_id, 10_000_000_000, 200);
+    let eligible_2 = create_and_list_with_params(&te, &te.usdc_id, 10_000_000_000, 300);
+    let missing = BytesN::from_array(&te.env, &[0xAB; 32]);
+
+    let ids = vec![
+        &te.env,
+        unlisted.clone(),
+        eligible_1.clone(),
+        asset_mismatch.clone(),
+        already_funded.clone(),
+        below_floor.clone(),
+        missing.clone(),
+        eligible_2.clone(),
+    ];
+    let (funded, skipped) = te.pool.batch_fund_invoice_tolerant(&ids);
+
+    assert_eq!(
+        funded,
+        vec![&te.env, eligible_1.clone(), eligible_2.clone()]
+    );
+    assert_eq!(skipped.len(), 5);
+    assert_eq!(
+        skipped.get(0).unwrap(),
+        (unlisted.clone(), FundingRejectionReason::InvoiceNotListed)
+    );
+    assert_eq!(
+        skipped.get(1).unwrap(),
+        (
+            asset_mismatch.clone(),
+            FundingRejectionReason::AssetMismatch
+        )
+    );
+    assert_eq!(
+        skipped.get(2).unwrap(),
+        (
+            already_funded.clone(),
+            FundingRejectionReason::AlreadyFunded
+        )
+    );
+    assert_eq!(
+        skipped.get(3).unwrap(),
+        (
+            below_floor.clone(),
+            FundingRejectionReason::DiscountBelowMinimum
+        )
+    );
+    assert_eq!(
+        skipped.get(4).unwrap(),
+        (missing.clone(), FundingRejectionReason::InvoiceNotFound)
+    );
+
+    let stats = te.pool.get_stats();
+    assert_eq!(stats.active_invoice_count, 3);
+    assert_eq!(stats.total_funded, 9_700_000_000 * 3);
+
+    // Skipped invoices leave no pool funding entry and no escrow lock/release
+    // marker behind.
+    let escrow = RealEscrowClient::new(&te.env, &te.escrow_id);
+    for id in [
+        unlisted.clone(),
+        asset_mismatch.clone(),
+        below_floor.clone(),
+        missing.clone(),
+    ] {
+        assert_eq!(te.pool.get_funded_amount(&id), None);
+        assert!(escrow.get_lock_record(&id).is_none());
+        assert_eq!(escrow.get_locked(&id), 0);
+        assert!(!escrow.was_released_to_issuer(&id));
+    }
+    assert_eq!(te.invoice.get_status(&unlisted), 0);
+    assert_eq!(te.invoice.get_status(&asset_mismatch), 1);
+    assert_eq!(te.invoice.get_status(&below_floor), 1);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #26)")]
+fn test_batch_fund_invoice_tolerant_rejects_oversized_batch() {
+    let te = setup();
+    let mut ids: Vec<BytesN<32>> = Vec::new(&te.env);
+    for _ in 0..=MAX_BATCH_SIZE {
+        ids.push_back(BytesN::from_array(&te.env, &[1u8; 32]));
+    }
+    te.pool.batch_fund_invoice_tolerant(&ids);
+}
+
 // ============== GET_FUNDED_AMOUNT VIEW TESTS (issue #839) ==============
 
 // The four states of `DataKey::FundedInvoice`, each reached through the
@@ -9859,11 +9964,11 @@ fn test_fund_invoice_reads_invoice_once_via_get_funding_context() {
 /// payout path costs more than the #1296 ceilings. The flow measures
 /// cpu = 1,943,620 / mem = 433,002; the ceilings below pin that re-measurement.
 ///
-/// Re-pinned by #1283, #1186 and #1183: the pool now carries per-LP deposit-lock
-/// keys, persists the funding ledger time (`DataKey::FundedInvoiceAt`), and
-/// reads the configured minimum time to maturity (`DataKey::MinTimeToMaturity`).
-/// The funding timestamp adds one persistent write and TTL bump; the maturity
-/// policy adds one instance read. The ceilings below leave headroom for the
+/// Re-pinned by #1434 and #1283/#1186/#1183: invoice status-membership markers
+/// now key on the full 32-byte invoice id (`StatusMembershipFull`), and the pool
+/// carries per-LP deposit-lock keys, persists the funding ledger time
+/// (`DataKey::FundedInvoiceAt`), and reads the configured minimum time to
+/// maturity (`DataKey::MinTimeToMaturity`). The ceilings below pin the
 /// combined flow.
 #[test]
 fn test_fund_invoice_host_budget_below_four_call_baseline() {
@@ -9878,13 +9983,12 @@ fn test_fund_invoice_host_budget_below_four_call_baseline() {
     std::println!("FUND833_BUDGET cpu={cpu} mem={mem}");
 
     assert!(
-
-        cpu < 2_100_000,
-        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence + #1186 funding timestamp + #1183 min maturity) must stay within its re-pinned CPU budget: {cpu}"
+        cpu < 2_160_000,
+        "fund_invoice (batched read + #819 issuer payout + #829 discount floor + #969 buyer snapshot + #1196 lock ledger + #1189 cumulative funded counter + #1296 release recipient + #1203 release sequence + #1434 full-id status marker + #1186 funding timestamp + #1183 min maturity) must stay within its re-pinned CPU budget: {cpu}"
     );
     assert!(
-        mem < 480_000,
-        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence + #1186 funding timestamp + #1183 min maturity) must stay within its re-pinned memory budget: {mem}"
+        mem < 510_000,
+        "fund_invoice (batched read + #819 issuer payout + #969 buyer snapshot + #1196 lock ledger + #1296 release recipient + #1203 release sequence + #1434 full-id status marker + #1186 funding timestamp + #1183 min maturity) must stay within its re-pinned memory budget: {mem}"
     );
 }
 

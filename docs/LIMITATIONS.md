@@ -232,6 +232,13 @@ caller mistakes that should be fixed rather than silently skipped. Callers
 reconcile the returned funded IDs against their input to see which entries a
 capacity stop skipped.
 
+`pool::batch_fund_invoice_tolerant` is the opt-in alternative for queues where
+one bad entry must not waste the transaction: it runs the same pre-checks in
+order, funds every eligible entry, continues after a rejection or capacity
+shortfall, and returns `(funded, skipped)` where each skipped entry is
+`(invoice_id, FundingRejectionReason)`. Skipped entries leave no pool or escrow
+state behind.
+
 ### Storing the `History` Vector
 
 `escrow::append_history` stores a growable `Vec<EscrowEvent>` under
