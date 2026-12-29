@@ -278,6 +278,23 @@ Notes:
 
 ### 1. Admin Key Compromise
 
+## Permissionless Entry Points
+
+The following entry points are permissionless (no `require_auth`) and mutate state. For each, the table lists the preconditions, what an arbitrary caller can influence (timing, ordering, griefing), and current mitigations. Gaps are linked to open issues where relevant.
+
+| Entry point | Preconditions | Potential abuse (what attacker can influence) | Current mitigations | Issue gaps |
+|-------------|---------------|-----------------------------------------------|----------------------|------------|
+| `pool.fund_invoice` | Invoice must be `Listed`; asset must match pool's asset; pool must have sufficient available liquidity. | An attacker could flood the pool with funding requests, exhausting liquidity and preventing legitimate invoices from being funded (liquidation griefing). They could also fund invoices with very low discount (`discount_bps` near 0) to deploy LP capital at near‑zero yield, especially before a min‑discount floor is set. | Eligibility checks (listed status, asset match, utilization cap, min‑discount floor via `pool.set_min_discount`). `batch_fund_invoice` caps entries at 50. | Issue #829 (min‑discount floor), #1184 (max time‑to‑maturity). |
+| `pool.batch_fund_invoice` | Same as `fund_invoice` but up to 50 invoices in one call. | Batch could be used to front‑run many invoices at once, rapidly draining pool liquidity or forcing a utilization cap breach. | Same eligibility checks per entry; batch stops early if liquidity exhausted, returning funded IDs. | — |
+| `invoice.submit_attestation` | No authorisation required; anyone may call. The signature is verified against the agent‑registry; a mismatched contract address or network causes `PayloadBindingMismatch`. | An attacker could submit a forged attestation with a wrong contract address, causing `VerificationRequired` for legitimate listings or blocking legitimate invoices from being listed. | Payload binding to contract address and network (`#822`); attestation validity check against agent‑registry; `AttestationExpired` (#823) staleness. | — |
+| `invoice.trigger_default` | Invoice status must be `Funded`, `Active`, or `Confirmed`; current ledger timestamp must be `>= due_date`. | An attacker could trigger default early (just after `due_date`), causing the pool to book an immediate LP capital loss and the issuer to lose the funded amount prematurely. | Due‑date guard (`now >= due_date`); default processes only once per invoice; pool accounts loss as unrecoverable LP capital. | — |
+| `escrow.release_after_timeout` | Invoice must have a lock older than `locked_at + timeout_window` (default 30 days, max 365 days). | An attacker could call this early if the timeout window is set very low, retrieving a lock before its intended time and returning funds to the pool, disrupting the issuer’s expected payout schedule. | Timeout window is admin‑configurable via `set_timeout_window`; default 30 days; cap at 365 days. Calls revert if `now < locked_at + timeout_window`. | — |
+| `pool.reconcile_donation` | No explicit preconditions beyond pool having unaccounted token balance. | An attacker could call this repeatedly to probe the pool's balance or cause unnecessary storage writes, albeit without moving funds. | Function checks that an unaccounted balance exists before reconciling; returns `NoDonationToReconcile` if none. | — |
+| `pool.backfill_funded_invoice_buyer` | Invoice must be funded and its buyer must not yet have a backfill record. | An attacker could call this to inflate the cumulative funded amount for a given invoice, potentially skewing utilization or loss ratios. | Function verifies invoice funding status and that a backfill has not already been recorded; only admin‑or‑pool‑contract may call in practice. | — |
+
+*Mitigations are those present in the current code base; any remaining risk is tracked in the issue column.*
+
+
 **Risk:** The admin key controls profile revocations, pool funding,
 and ownership transfer. Compromise of this key has a high blast radius.
 
