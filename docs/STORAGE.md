@@ -85,6 +85,20 @@ All contracts follow a consistent TTL extension pattern:
   stored profile. Profiles registered before #1128 have no entry and report
   `0` until their first change.
 
+#### Profile Schema Version Marker (#1121)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `ProfileSchemaVersion(Address)` | `u32` | Profile record layout version, read with `get_profile_schema_version(address)` |
+
+- Stored beside `Profile(Address)`, not inside it, so existing `Profile`
+  entries decode unchanged after the upgrade.
+- Set to `1` (`PROFILE_SCHEMA_VERSION_V1`) on every registration path and
+  removed by `withdraw_registration`. Profiles registered before #1121 have
+  no entry and read back as `1`.
+- Reading an unregistered address panics with `NotFound`; a read does not
+  write a marker for legacy records.
+
 #### Verification Expiry and Verifier Permits (#1260, #1259)
 
 | DataKey | Type | Description |
@@ -188,6 +202,26 @@ a single profile without decoding the full map off-chain:
   uninitialized.
 - Extends both `Profile(address)` TTL and instance TTL on a successful profile
   lookup; rejected calls leave storage and TTLs untouched.
+
+#### Batch verification status view (#1122)
+
+`get_verification_status_batch(addresses) -> Vec<VerificationStatus>` is a
+bounded read-only view that returns one status per input address in input
+order, so a dashboard can inspect up to 50 counterparties in one call. Each
+value uses the same semantics as `get_verification_status`: `Unregistered` for
+an address with no stored profile, `Pending` for a registered but unverified
+profile, `Verified` for a verified profile (including an expired one, because
+this is the audit view), and `Revoked` for a revoked profile.
+
+- Missing profiles are reported as `Unregistered` without failing the batch;
+  duplicate addresses produce duplicate results.
+- At most 50 addresses per call (the same cap as the other batch views); more
+  panics with `BatchSizeExceeded`. An empty vector returns an empty result.
+- No authorization is required, no event is emitted, and no storage key or
+  `Profile` encoding changes: the view reads existing `Profile(Address)`
+  entries, extending their TTL when present. Missing addresses create no
+  storage, and the call does not change profile versions or verification
+  timestamps.
 
 #### Batch revocation (#1254) and batch verification (#1257)
 
@@ -298,13 +332,16 @@ let status = if !profile_exists {
 - `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
   with `NotFound` if no profile exists. It reads the stored profile directly
   and does not require authorization.
-- `get_verification_status(address)` returns a three-valued enum
-  (`Unregistered`, `Verified`, `Revoked`).
+- `get_verification_status(address)` returns the recorded state
+  (`Unregistered`, `Pending`, `Verified`, `Revoked`).
+  `get_verification_status_batch(addresses)` returns up to 50 of these results
+  in input order, reporting missing entries as `Unregistered`.
 
 ### Storage Key Count
 
-**Approximately 3 keys per registered address** — one `Profile` record, one
-`ProfileIndex(role, n)` slot and one `ProfileVersion(address)` counter —
+**Approximately 4 keys per registered address** — one `Profile` record, one
+`ProfileIndex(role, n)` slot, one `ProfileVersion(address)` counter and one
+`ProfileSchemaVersion(address)` marker —
 **plus 2 constant `ProfileCount(role)` keys**
 (one per role) that exist once the first profile of that role is registered.
 

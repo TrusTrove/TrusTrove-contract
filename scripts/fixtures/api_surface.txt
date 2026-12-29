@@ -244,12 +244,14 @@ get_pending_admin_transfer() -> Option<PendingAdminTransfer>
 get_profile(address: Address) -> Profile
 get_profile_count(role: Role) -> u32
 get_profile_metadata_hash(address: Address) -> BytesN<32>
+get_profile_schema_version(address: Address) -> u32
 get_profile_version(address: Address) -> u64
 get_registered_at(address: Address) -> u64
 get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>
 get_role(address: Address) -> Role
 get_verification_changed_at(address: Address) -> Option<u64>
 get_verification_status(address: Address) -> VerificationStatus
+get_verification_status_batch(addresses: Vec<Address>) -> Vec<VerificationStatus>
 get_verification_valid_until(address: Address) -> Option<u64>
 get_verified_since(address: Address) -> Option<u64>
 get_verifier() -> Option<Address>

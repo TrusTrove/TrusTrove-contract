@@ -40,66 +40,34 @@
                   "map": [
                     {
                       "key": {
-                        "string": "CB_s_"
+                        "string": "d8z"
                       },
                       "val": {
-                        "string": "JQ7hpDB75"
+                        "string": "_6_68"
                       }
                     },
                     {
                       "key": {
-                        "string": "X"
+                        "string": "gP86_jOV"
                       },
                       "val": {
-                        "string": "E__zoORGpGig5__Y_7"
+                        "string": "K7"
                       }
                     },
                     {
                       "key": {
-                        "string": "Zb__3_"
+                        "string": "key_3"
                       },
                       "val": {
-                        "string": "I5E"
+                        "string": "value_3"
                       }
                     },
                     {
                       "key": {
-                        "string": "Zx_"
+                        "string": "key_4"
                       },
                       "val": {
-                        "string": "6dVbys"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "key_10"
-                      },
-                      "val": {
-                        "string": "value_10"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "key_11"
-                      },
-                      "val": {
-                        "string": "value_11"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "key_12"
-                      },
-                      "val": {
-                        "string": "value_12"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "key_13"
-                      },
-                      "val": {
-                        "string": "value_13"
+                        "string": "value_4"
                       }
                     },
                     {
@@ -136,18 +104,10 @@
                     },
                     {
                       "key": {
-                        "string": "key_9"
+                        "string": "uht_gX"
                       },
                       "val": {
-                        "string": "value_9"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "x"
-                      },
-                      "val": {
-                        "string": "__CZwST4"
+                        "string": "FT3zFpJSkad"
                       }
                     }
                   ]
@@ -249,66 +209,34 @@
                         "map": [
                           {
                             "key": {
-                              "string": "CB_s_"
+                              "string": "d8z"
                             },
                             "val": {
-                              "string": "JQ7hpDB75"
+                              "string": "_6_68"
                             }
                           },
                           {
                             "key": {
-                              "string": "X"
+                              "string": "gP86_jOV"
                             },
                             "val": {
-                              "string": "E__zoORGpGig5__Y_7"
+                              "string": "K7"
                             }
                           },
                           {
                             "key": {
-                              "string": "Zb__3_"
+                              "string": "key_3"
                             },
                             "val": {
-                              "string": "I5E"
+                              "string": "value_3"
                             }
                           },
                           {
                             "key": {
-                              "string": "Zx_"
+                              "string": "key_4"
                             },
                             "val": {
-                              "string": "6dVbys"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "key_10"
-                            },
-                            "val": {
-                              "string": "value_10"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "key_11"
-                            },
-                            "val": {
-                              "string": "value_11"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "key_12"
-                            },
-                            "val": {
-                              "string": "value_12"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "key_13"
-                            },
-                            "val": {
-                              "string": "value_13"
+                              "string": "value_4"
                             }
                           },
                           {
@@ -345,18 +273,10 @@
                           },
                           {
                             "key": {
-                              "string": "key_9"
+                              "string": "uht_gX"
                             },
                             "val": {
-                              "string": "value_9"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "x"
-                            },
-                            "val": {
-                              "string": "__CZwST4"
+                              "string": "FT3zFpJSkad"
                             }
                           }
                         ]
@@ -491,6 +411,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

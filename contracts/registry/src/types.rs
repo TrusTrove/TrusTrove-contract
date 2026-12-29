@@ -157,6 +157,15 @@ pub enum DataKey {
     /// Append new variants after this one so existing storage keys remain
     /// unchanged.
     VerifierPermit(Address),
+    /// Schema version marker for the address's profile record (#1121), read
+    /// with
+    /// [`RegistryContract::get_profile_schema_version`](crate::RegistryContract::get_profile_schema_version).
+    ///
+    /// Stored beside — not inside — `Profile` so existing `Profile` entries
+    /// keep decoding unchanged. Written as `1` on every registration path;
+    /// absent for records written before the marker existed, which read back
+    /// as `1`.
+    ProfileSchemaVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).

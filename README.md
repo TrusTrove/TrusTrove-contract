@@ -81,8 +81,10 @@ get_profile(address) → Profile
 has_profile(address) → bool                         ← true regardless of verification status
 get_profile_count(role) → u32                    ← issuers/buyers registered, O(1)
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
+get_verification_status_batch(addresses) → Vec<VerificationStatus> ← ordered results, max 50
 revoke(address) → bool
 get_profile_version(address) → u64               ← per-profile update sequence number
+get_profile_schema_version(address) → u32        ← profile record schema version, default 1
 propose_admin(new_admin, delay) → u64            ← delayed admin change, delay ≥ 1 day
 accept_admin() / cancel_admin_transfer(caller)
 set_guardian(guardian) / freeze_admin() / unfreeze_admin()
@@ -107,6 +109,14 @@ set_metadata_key_policy(policy)                  ← Unrestricted (default) | Al
 - **Profile sequence numbers (#1128).** `get_profile_version(address)` starts
   at `1` on registration and increases by one per actual profile change, with
   a matching `profile_version` event, so consumers can detect missed updates.
+- **Profile schema version (#1121).** `get_profile_schema_version(address)`
+  returns the layout version of the stored profile record. Newly registered
+  profiles (single or batch, issuer or buyer) are stamped with `1`, the
+  current `Profile` layout. Profiles registered before the marker existed have
+  no stored marker and read back as `1`. The marker lives in its own
+  `ProfileSchemaVersion(address)` key, so existing `Profile` entries decode
+  unchanged. Reading a missing or unregistered profile panics with
+  `NotFound`.
 - **Metadata key policy (#1120).** `set_metadata_key_policy(AllowlistV1)`
   restricts registration and update metadata to the documented keys `name`,
   `legal_name`, `email`, `phone`, `website`, `country`, `jurisdiction`,
@@ -125,6 +135,16 @@ then page through `list_profiles(role, start, limit)` with `limit ≤ 50`
 are never indexed twice, pages are contiguous and non-overlapping, and revoked
 profiles remain enumerated (revocation flips verification, it does not
 deregister the profile).
+
+**Client dashboards can batch verification status reads.**
+`get_verification_status_batch(addresses)` accepts up to 50 addresses and
+returns one `VerificationStatus` per input address in the same order, so a
+dashboard does not need one RPC call per counterparty. Missing profiles are
+reported as `Unregistered` without failing the batch, duplicate addresses
+produce repeated results, and an existing profile's TTL is extended as on the
+single-address view. The view requires no authorization, emits no events, and
+writes no new storage; more than 50 addresses is rejected with
+`BatchSizeExceeded`.
 
 **Revocation is prospective, not retroactive.** `is_verified()` is re-checked
 at every point where new business gets committed — `invoice.create()`,
@@ -445,6 +465,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `renew_verification` | `renew_verification(address: Address, valid_until: Option<u64>) -> bool` |
 | Registry | `get_verification_valid_until` | `get_verification_valid_until(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
+| Registry | `get_verification_status_batch` | `get_verification_status_batch(addresses: Vec<Address>) -> Vec<VerificationStatus>` |
 | Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
 | Registry | `batch_get_profile_roles` | `batch_get_profile_roles(addresses: Vec<Address>) -> Vec<(Address, Option<Role>)>` |
@@ -480,6 +501,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_metadata_key_policy` | `get_metadata_key_policy() -> MetadataKeyPolicy` |
 | Registry | `get_allowed_metadata_keys` | `get_allowed_metadata_keys() -> Option<Vec<String>>` |
 | Registry | `get_profile_version` | `get_profile_version(address: Address) -> u64` |
+| Registry | `get_profile_schema_version` | `get_profile_schema_version(address: Address) -> u32` |
 | Registry | `get_admin` | `get_admin() -> Address` |
 | Invoice | `__constructor` | `__constructor(admin: Address, registry_contract: Address) -> ()` |
 | Invoice | `get_admin` | `get_admin() -> Option<Address>` |
@@ -701,7 +723,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 279 public entry points across five deployable contracts.**
+**Total: 280 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
