@@ -160,6 +160,15 @@ pub enum DataKey {
     /// `true` once `address` has ever held a verified profile. Retained across
     /// revocation so `reinstate` only restores previously verified profiles.
     EverVerified(Address),
+    /// Schema version marker for the address's profile record (#1121), read
+    /// with
+    /// [`RegistryContract::get_profile_schema_version`](crate::RegistryContract::get_profile_schema_version).
+    ///
+    /// Stored beside — not inside — `Profile` so existing `Profile` entries
+    /// keep decoding unchanged. Written as `1` on every registration path;
+    /// absent for records written before the marker existed, which read back
+    /// as `1`.
+    ProfileSchemaVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).

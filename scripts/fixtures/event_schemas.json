@@ -604,6 +604,15 @@
         "(Symbol::new(env,\"min_fund_principal_updated\"),),(old_min,new_min),"
       ]
     },
+    "min_maturity_updated": {
+      "params": [
+        "old_min_seconds:u64",
+        "new_min_seconds:u64"
+      ],
+      "publish": [
+        "(Symbol::new(env,\"min_maturity_updated\"),),(old_min_seconds,new_min_seconds),"
+      ]
+    },
     "ownership_transferred": {
       "params": [
         "old_admin:&Address",
