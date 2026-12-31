@@ -46,6 +46,22 @@ Emitted when an invoice is listed for financing.
 
 ---
 
+### `listing_terms_updated`
+
+Emitted when the issuer reprices a `Listed` invoice before it is funded
+(#1144). Not emitted when the new discount equals the current one.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"listing_terms_updated"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `(u32, u32)` | `(old_discount_bps, new_discount_bps)` |
+
+**Emitted by:** `update_listing_terms()` in `contracts/invoice/src/lib.rs`
+
+---
+
 ### `invoice_status_changed`
 
 Emitted after every successful invoice lifecycle status transition. The

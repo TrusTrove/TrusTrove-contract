@@ -33,6 +33,23 @@ pub fn invoice_listed(env: &Env, invoice_id: &BytesN<32>, discount_bps: u32) {
     );
 }
 
+/// Emitted when the issuer reprices a `Listed` invoice (#1144). The data is
+/// `(old_discount_bps, new_discount_bps)`.
+pub fn listing_terms_updated(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    old_discount_bps: u32,
+    new_discount_bps: u32,
+) {
+    env.events().publish(
+        (
+            Symbol::new(env, "listing_terms_updated"),
+            invoice_id.clone(),
+        ),
+        (old_discount_bps, new_discount_bps),
+    );
+}
+
 /// Emitted after the buyer acknowledges an invoice before financing listing.
 pub fn buyer_listing_acknowledged(env: &Env, invoice_id: &BytesN<32>, buyer: &Address) {
     env.events().publish(

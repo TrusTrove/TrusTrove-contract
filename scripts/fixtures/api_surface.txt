@@ -144,6 +144,7 @@ submit_attestation(invoice_id: BytesN<32>, payload: Bytes, signature: BytesN<65>
 transfer_ownership(new_admin: Address) -> ()
 trigger_default(invoice_id: BytesN<32>) -> bool
 unpause() -> ()
+update_listing_terms(invoice_id: BytesN<32>, discount_bps: u32) -> bool
 upgrade(new_wasm_hash: BytesN<32>) -> ()
 
 [pool]

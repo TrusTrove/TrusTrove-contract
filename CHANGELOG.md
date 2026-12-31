@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `invoice`: `update_listing_terms(invoice_id, discount_bps) -> bool` lets the
+  issuer reprice a `Listed` invoice before it is funded. Same `1..=5000` bps
+  range as listing, requires a still-valid attestation, blocked while paused,
+  and leaves the status, status revision and `listed_at` (the expiry clock)
+  unchanged. Emits `listing_terms_updated` with `(old, new)`; repeating the
+  current discount is a no-op that returns `false`. No storage layout change
+  (#1144)
 - `registry`: `withdraw_registration(address, index)` lets an owner remove
   their own `Pending` registration and register again. `index` is the
   address's position in `list_profiles`; the role's last address moves into
