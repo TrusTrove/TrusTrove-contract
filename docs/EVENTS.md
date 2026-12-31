@@ -158,14 +158,14 @@ Emitted when either the issuer or buyer confirms delivery.
 
 ### `delivery_evidence_recorded`
 
-Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence hash after shipment (issue #1162). Only the hash is published — the delivery documents themselves stay off-chain.
+Emitted when the buyer or issuer attaches a 32-byte proof-of-delivery evidence hash after shipment (issue #1162). Each party has its own write-once slot (issue #1433), so the event fires once per party. Only the hash is published — the delivery documents themselves stay off-chain.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | **Topics** | | |
 | `topic[0]` | `Symbol` | `"delivery_evidence_recorded"` |
 | `topic[1]` | `BytesN<32>` | Invoice ID |
-| `topic[2]` | `Address` | Actor (buyer or issuer) that attached the hash |
+| `topic[2]` | `Address` | Actor (buyer or issuer) that attached the hash; identifies which party recorded |
 | **Data** | `BytesN<32>` | Evidence hash |
 
 **Emitted by:** `record_delivery_evidence()` in `contracts/invoice/src/lib.rs`
@@ -235,6 +235,67 @@ Emitted when a buyer makes a partial repayment towards an invoice.
 | **Data** | `(u128, u128)` | Tuple of `(amount_paid, remaining_balance)` in USDC stroops |
 
 **Emitted by:** `repay_partial()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `repayment_receipt`
+
+Emitted once after successful full repayment settlement (`repay`, final `repay_partial`, or `repay_early`) so indexers can reconcile gross payment, buyer refund, and net pool receipt from one event (issue #1267). Non-final partial installments and failed repayment calls emit nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"repayment_receipt"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| `topic[2]` | `Address` | Funding asset (token contract address) |
+| **Data** | `(u128, u128, u128, u64)` | `(amount_paid, refund_to_buyer, net_pool_receipt, ledger_time)` |
+
+Accounting invariant: `amount_paid == refund_to_buyer + net_pool_receipt`.
+
+**Emitted by:** `repay_partial()` (settlement branch), `repay()`, and `repay_early()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `due_date_extended`
+
+Emitted when both the invoice issuer and buyer mutually authorize extending an invoice's due date before repayment or default (issue #1266). Face value and other financing terms are unchanged.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"due_date_extended"` |
+| `topic[1]` | `BytesN<32>` | Invoice ID |
+| **Data** | `(u64, u64)` | `(old_due_date, new_due_date)` in Unix seconds |
+
+**Emitted by:** `extend_due_date()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `max_due_date_extension_set`
+
+Emitted when the admin updates the maximum cumulative due-date extension window permitted by `extend_due_date()` (issue #1266).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_due_date_extension_set"` |
+| **Data** | `u64` | New maximum cumulative extension window in seconds (`1..=31_536_000`) |
+
+**Emitted by:** `set_max_due_date_extension()` in `contracts/invoice/src/lib.rs`
+
+---
+
+### `max_listing_risk_score_set`
+
+Emitted when the admin updates the maximum permitted attestation risk score for `list_for_financing()` (issue #1265).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"max_listing_risk_score_set"` |
+| **Data** | `u32` | New maximum permitted risk score in basis points (`0..=10_000`) |
+
+**Emitted by:** `set_max_listing_risk_score()` in `contracts/invoice/src/lib.rs`
 
 ---
 
@@ -858,6 +919,25 @@ nothing.
 
 ---
 
+### `min_maturity_updated`
+
+Emitted when the admin changes the minimum remaining time to maturity accepted
+for newly funded invoices, via `set_min_time_to_maturity` (issue #1183).
+Carries both the old and new values in seconds; `0` means unrestricted. A
+rejected call (non-admin, or paused pool) emits nothing.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"min_maturity_updated"` |
+| **Data** | `(u64, u64)` | `(old_min_seconds, new_min_seconds)` |
+
+**Emitted by:** `set_min_time_to_maturity()` in `contracts/pool/src/lib.rs`
+
+**Source:** `contracts/pool/src/events.rs:276`
+
+---
+
 ### `allowance_approved`
 
 Emitted by the SEP-41 `approve()` whenever an LP's spending grant changes.
@@ -1226,16 +1306,33 @@ Emitted when a buyer is registered.
 
 ### `profile_updated`
 
-Emitted when an account profile's details or metadata are updated.
+Emitted when `update_profile` or `update_metadata` changes the stored metadata. The data lists the names of the keys that were added, removed or given a new value, in ascending order and never with their values (#1258). Old and new metadata hold at most 20 keys each, so the list has at most 40 entries. Re-submitting identical metadata emits no event.
+
+> **Schema change (#1258):** the data was `()` before this change. Decode it as `Vec<String>` for events emitted after the upgrade.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | **Topics** | | |
 | `topic[0]` | `Symbol` | `"profile_updated"` |
 | `topic[1]` | `Address` | Profile address |
-| **Data** | `()` | None |
+| **Data** | `Vec<String>` | Names of the changed metadata keys |
 
 **Emitted by:** `update_profile()` and `update_metadata()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `registration_withdrawn`
+
+Emitted when an owner withdraws a registration that is still `Pending` (#1263). The profile and its version counter are gone; registering again restarts `profile_version` at `1`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"registration_withdrawn"` |
+| `topic[1]` | `Address` | Address that withdrew |
+| **Data** | `Role` | Role the address had registered for |
+
+**Emitted by:** `withdraw_registration()` in `contracts/registry/src/lib.rs`
 
 ---
 
@@ -1265,7 +1362,7 @@ Emitted when an address is revoked (issuer or buyer).
 | `topic[1]` | `Address` | Revoked address |
 | **Data** | `()` | None |
 
-**Emitted by:** `revoke()` in `contracts/registry/src/lib.rs:498`
+**Emitted by:** `revoke()` and `batch_revoke()` in `contracts/registry/src/lib.rs` (one event per profile that actually transitioned to `Revoked`; already-revoked entries emit nothing)
 
 ---
 
@@ -1309,7 +1406,52 @@ Emitted when a profile's verification status is checked/updated.
 | `topic[1]` | `Address` | Profile address |
 | **Data** | `bool` | Verification status (true = verified) |
 
-**Emitted by:** `verify_profile()` in `contracts/registry/src/lib.rs` — callable by the admin or the verifier role (#732).
+**Emitted by:** `verify_profile()` (callable by the admin, the verifier role (#732) or a permit holder (#1259)) and `batch_verify_profiles()` (admin-only, #1257, emitting once per `Pending` profile transitioned to `Verified`) in `contracts/registry/src/lib.rs`.
+
+---
+
+### `verification_renewed`
+
+Emitted when the admin sets, extends or removes the expiry of a verification (#1260). No event is emitted when the expiry passes; compare the timestamp with ledger time.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verification_renewed"` |
+| `topic[1]` | `Address` | Profile address |
+| **Data** | `Option<u64>` | Ledger timestamp from which `is_verified` returns `false`, or `None` for no expiry |
+
+**Emitted by:** `renew_verification()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `verifier_permit_issued`
+
+Emitted when the admin issues or replaces a temporary verifier permit (#1259).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verifier_permit_issued"` |
+| `topic[1]` | `Address` | Permit holder |
+| **Data** | `u64` | Ledger timestamp from which the permit is unusable |
+
+**Emitted by:** `issue_verifier_permit()` in `contracts/registry/src/lib.rs`
+
+---
+
+### `verifier_permit_revoked`
+
+Emitted when the admin revokes a stored verifier permit (#1259).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| **Topics** | | |
+| `topic[0]` | `Symbol` | `"verifier_permit_revoked"` |
+| `topic[1]` | `Address` | Former permit holder |
+| **Data** | `()` | None |
+
+**Emitted by:** `revoke_verifier_permit()` in `contracts/registry/src/lib.rs`
 
 ---
 
@@ -1416,7 +1558,7 @@ Emitted whenever a profile's update sequence number changes (#1128): `1` on regi
 | `topic[1]` | `Address` | Profile address |
 | **Data** | `u64` | New version |
 
-**Emitted by:** every `register_*` / `batch_register_*` (new profiles only), `update_profile`, `update_metadata`, `verify_profile`, `revoke`, `reinstate` in `contracts/registry/src/lib.rs`  
+**Emitted by:** every `register_*` / `batch_register_*` (new profiles only), `update_profile`, `update_metadata`, `verify_profile`, `batch_verify_profiles` (actual transitions only), `revoke`, `batch_revoke` (actual transitions only), `reinstate` in `contracts/registry/src/lib.rs`  
 **Source:** `contracts/registry/src/events.rs`
 
 ---

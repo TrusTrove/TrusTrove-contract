@@ -40,10 +40,10 @@
                   "map": [
                     {
                       "key": {
-                        "string": "Sj"
+                        "string": "key_0"
                       },
                       "val": {
-                        "string": "hQb6_6"
+                        "string": "value_0"
                       }
                     },
                     {
@@ -60,6 +60,30 @@
                       },
                       "val": {
                         "string": "value_10"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "key_11"
+                      },
+                      "val": {
+                        "string": "value_11"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "key_12"
+                      },
+                      "val": {
+                        "string": "value_12"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "key_13"
+                      },
+                      "val": {
+                        "string": "value_13"
                       }
                     },
                     {
@@ -225,10 +249,10 @@
                         "map": [
                           {
                             "key": {
-                              "string": "Sj"
+                              "string": "key_0"
                             },
                             "val": {
-                              "string": "hQb6_6"
+                              "string": "value_0"
                             }
                           },
                           {
@@ -245,6 +269,30 @@
                             },
                             "val": {
                               "string": "value_10"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "key_11"
+                            },
+                            "val": {
+                              "string": "value_11"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "key_12"
+                            },
+                            "val": {
+                              "string": "value_12"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "key_13"
+                            },
+                            "val": {
+                              "string": "value_13"
                             }
                           },
                           {
@@ -443,6 +491,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

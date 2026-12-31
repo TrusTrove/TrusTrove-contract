@@ -4,7 +4,7 @@
 // positionally; migrating them is a schema change, not an SDK repair,
 // so it is deliberately out of scope for the #826 upgrade.
 #![allow(deprecated)]
-use soroban_sdk::{Address, BytesN, Env, String, Symbol};
+use soroban_sdk::{Address, BytesN, Env, String, Symbol, Vec};
 
 pub fn upgraded(env: &Env, wasm_hash: &BytesN<32>) {
     env.events()
@@ -61,9 +61,52 @@ pub fn profile_verified(env: &Env, address: &Address, status: bool) {
     );
 }
 
-pub fn profile_updated(env: &Env, address: &Address) {
-    env.events()
-        .publish((Symbol::new(env, "profile_updated"), address.clone()), ());
+/// Emitted when `update_profile` / `update_metadata` changes the stored
+/// metadata (#1258). Data: the names of the keys that were added, removed or
+/// given a new value, in ascending order. Values are never included.
+pub fn profile_updated(env: &Env, address: &Address, changed_keys: &Vec<String>) {
+    env.events().publish(
+        (Symbol::new(env, "profile_updated"), address.clone()),
+        changed_keys.clone(),
+    );
+}
+
+/// Emitted when an owner withdraws a pending registration (#1263). Data: the
+/// role the address had registered for.
+pub fn registration_withdrawn(env: &Env, address: &Address, role: crate::Role) {
+    env.events().publish(
+        (Symbol::new(env, "registration_withdrawn"), address.clone()),
+        role,
+    );
+}
+
+/// Emitted by `renew_verification` (#1260). Data: the new valid-until ledger
+/// timestamp, or `None` when the expiry was removed.
+pub fn verification_renewed(env: &Env, address: &Address, valid_until: Option<u64>) {
+    env.events().publish(
+        (Symbol::new(env, "verification_renewed"), address.clone()),
+        valid_until,
+    );
+}
+
+/// Emitted by `issue_verifier_permit` (#1259). Data: the permit's expiry
+/// ledger timestamp.
+pub fn verifier_permit_issued(env: &Env, verifier: &Address, expires_at: u64) {
+    env.events().publish(
+        (Symbol::new(env, "verifier_permit_issued"), verifier.clone()),
+        expires_at,
+    );
+}
+
+/// Emitted by `revoke_verifier_permit` when a stored permit is removed (#1259).
+pub fn verifier_permit_revoked(env: &Env, verifier: &Address) {
+    env.events().publish(
+        (
+            Symbol::new(env, "verifier_permit_revoked"),
+            verifier.clone(),
+        ),
+        (),
+    );
 }
 
 /// Emitted when the profile owner removes one metadata key.

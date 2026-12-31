@@ -40,10 +40,18 @@
                   "map": [
                     {
                       "key": {
-                        "string": "K1Pm_8"
+                        "string": "Jr5_k_"
                       },
                       "val": {
-                        "string": "fOUa_2O_"
+                        "string": "_"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "P_FUspT7_M"
+                      },
+                      "val": {
+                        "string": "__9Mt"
                       }
                     }
                   ]
@@ -146,10 +154,18 @@
                         "map": [
                           {
                             "key": {
-                              "string": "K1Pm_8"
+                              "string": "Jr5_k_"
                             },
                             "val": {
-                              "string": "fOUa_2O_"
+                              "string": "_"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "P_FUspT7_M"
+                            },
+                            "val": {
+                              "string": "__9Mt"
                             }
                           }
                         ]
@@ -284,6 +300,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

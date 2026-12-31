@@ -40,10 +40,34 @@
                   "map": [
                     {
                       "key": {
-                        "string": "IYPA8_CO"
+                        "string": "Y_DcZl1_f"
                       },
                       "val": {
-                        "string": "9_N_T1c0O5SWAf"
+                        "string": "VWE_EFm6P7u9v"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "_L"
+                      },
+                      "val": {
+                        "string": "7EQcstc5o_jOE_"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "_z_2"
+                      },
+                      "val": {
+                        "string": "3T_UFcc16__V_mw"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "c_B4i3_h3"
+                      },
+                      "val": {
+                        "string": "b__H0C7j_hlw1Qav3"
                       }
                     }
                   ]
@@ -146,10 +170,34 @@
                         "map": [
                           {
                             "key": {
-                              "string": "IYPA8_CO"
+                              "string": "Y_DcZl1_f"
                             },
                             "val": {
-                              "string": "9_N_T1c0O5SWAf"
+                              "string": "VWE_EFm6P7u9v"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "_L"
+                            },
+                            "val": {
+                              "string": "7EQcstc5o_jOE_"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "_z_2"
+                            },
+                            "val": {
+                              "string": "3T_UFcc16__V_mw"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "c_B4i3_h3"
+                            },
+                            "val": {
+                              "string": "b__H0C7j_hlw1Qav3"
                             }
                           }
                         ]
@@ -284,6 +332,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

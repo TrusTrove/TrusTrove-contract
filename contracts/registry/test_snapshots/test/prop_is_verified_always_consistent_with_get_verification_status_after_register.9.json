@@ -40,26 +40,26 @@
                   "map": [
                     {
                       "key": {
-                        "string": "Jyr0"
+                        "string": "W6zYW_N4"
                       },
                       "val": {
-                        "string": "N2Fqr0F3"
+                        "string": "_IeZk2Pbh_LZIhr6"
                       }
                     },
                     {
                       "key": {
-                        "string": "___"
+                        "string": "Y"
                       },
                       "val": {
-                        "string": "4qH9_4Jr"
+                        "string": "pj_RUWfY_HaJ0fugJ"
                       }
                     },
                     {
                       "key": {
-                        "string": "jg6y"
+                        "string": "Yl"
                       },
                       "val": {
-                        "string": "G_Nx9z3N12"
+                        "string": "eJ7yB63KEESVJVA_JI"
                       }
                     }
                   ]
@@ -162,26 +162,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "Jyr0"
+                              "string": "W6zYW_N4"
                             },
                             "val": {
-                              "string": "N2Fqr0F3"
+                              "string": "_IeZk2Pbh_LZIhr6"
                             }
                           },
                           {
                             "key": {
-                              "string": "___"
+                              "string": "Y"
                             },
                             "val": {
-                              "string": "4qH9_4Jr"
+                              "string": "pj_RUWfY_HaJ0fugJ"
                             }
                           },
                           {
                             "key": {
-                              "string": "jg6y"
+                              "string": "Yl"
                             },
                             "val": {
-                              "string": "G_Nx9z3N12"
+                              "string": "eJ7yB63KEESVJVA_JI"
                             }
                           }
                         ]
@@ -316,6 +316,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },
