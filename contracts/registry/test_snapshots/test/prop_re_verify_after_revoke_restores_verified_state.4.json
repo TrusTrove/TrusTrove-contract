@@ -40,34 +40,26 @@
                   "map": [
                     {
                       "key": {
-                        "string": "PaDt__g1h5"
+                        "string": "_68"
                       },
                       "val": {
-                        "string": "1_yv8R9L_595TTTzs_y"
+                        "string": "6Czt__"
                       }
                     },
                     {
                       "key": {
-                        "string": "U_b2n"
+                        "string": "jj4Y_5"
                       },
                       "val": {
-                        "string": "uQjyx4v471"
+                        "string": "Z4Sox0"
                       }
                     },
                     {
                       "key": {
-                        "string": "_Kn_"
+                        "string": "xZ"
                       },
                       "val": {
-                        "string": "o3Qfbsq__wZ46zqd_el"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "qnycT"
-                      },
-                      "val": {
-                        "string": "MvF9__gi_4000"
+                        "string": "E__X8H"
                       }
                     }
                   ]
@@ -414,51 +406,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -497,34 +444,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "PaDt__g1h5"
+                              "string": "_68"
                             },
                             "val": {
-                              "string": "1_yv8R9L_595TTTzs_y"
+                              "string": "6Czt__"
                             }
                           },
                           {
                             "key": {
-                              "string": "U_b2n"
+                              "string": "jj4Y_5"
                             },
                             "val": {
-                              "string": "uQjyx4v471"
+                              "string": "Z4Sox0"
                             }
                           },
                           {
                             "key": {
-                              "string": "_Kn_"
+                              "string": "xZ"
                             },
                             "val": {
-                              "string": "o3Qfbsq__wZ46zqd_el"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "qnycT"
-                            },
-                            "val": {
-                              "string": "MvF9__gi_4000"
+                              "string": "E__X8H"
                             }
                           }
                         ]

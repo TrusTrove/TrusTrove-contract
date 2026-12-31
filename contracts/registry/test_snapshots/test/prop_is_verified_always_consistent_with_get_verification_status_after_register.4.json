@@ -37,48 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "C__zh"
-                      },
-                      "val": {
-                        "string": "6J76I_00_9327_Vkaqc"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "Q"
-                      },
-                      "val": {
-                        "string": "EQ28UAiRL5"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "__N"
-                      },
-                      "val": {
-                        "string": "7xb2D_U_uAf_0b6Wq51"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "jHmWO"
-                      },
-                      "val": {
-                        "string": "3eoLP__6g3hL"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "lj0dgq_3"
-                      },
-                      "val": {
-                        "string": "__4_8_A__zCjJ79m"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -175,48 +134,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "C__zh"
-                            },
-                            "val": {
-                              "string": "6J76I_00_9327_Vkaqc"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "Q"
-                            },
-                            "val": {
-                              "string": "EQ28UAiRL5"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "__N"
-                            },
-                            "val": {
-                              "string": "7xb2D_U_uAf_0b6Wq51"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "jHmWO"
-                            },
-                            "val": {
-                              "string": "3eoLP__6g3hL"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "lj0dgq_3"
-                            },
-                            "val": {
-                              "string": "__4_8_A__zCjJ79m"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {

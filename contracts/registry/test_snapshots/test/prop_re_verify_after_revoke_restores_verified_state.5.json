@@ -40,42 +40,42 @@
                   "map": [
                     {
                       "key": {
-                        "string": "_fL"
+                        "string": "CZ_vce"
                       },
                       "val": {
-                        "string": "_2k7pj0_WW_zN6QF_"
+                        "string": "___G"
                       }
                     },
                     {
                       "key": {
-                        "string": "_u1xy"
+                        "string": "LfZa_1q7"
                       },
                       "val": {
-                        "string": "b_gPpD_2"
+                        "string": "BIE0_yh3_bZTdm_14_c"
                       }
                     },
                     {
                       "key": {
-                        "string": "n4gU2T"
+                        "string": "W_"
                       },
                       "val": {
-                        "string": "4vGzl"
+                        "string": "9iA6_"
                       }
                     },
                     {
                       "key": {
-                        "string": "p8Xwc_E_g"
+                        "string": "_W7"
                       },
                       "val": {
-                        "string": "k_GNG"
+                        "string": "lkXJFD"
                       }
                     },
                     {
                       "key": {
-                        "string": "v0_R9_eT_"
+                        "string": "bM6O_zOJ4_"
                       },
                       "val": {
-                        "string": "F0ZWb_2tHyrfA"
+                        "string": "hP_OL4hg_m_"
                       }
                     }
                   ]
@@ -422,51 +422,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -505,42 +460,42 @@
                         "map": [
                           {
                             "key": {
-                              "string": "_fL"
+                              "string": "CZ_vce"
                             },
                             "val": {
-                              "string": "_2k7pj0_WW_zN6QF_"
+                              "string": "___G"
                             }
                           },
                           {
                             "key": {
-                              "string": "_u1xy"
+                              "string": "LfZa_1q7"
                             },
                             "val": {
-                              "string": "b_gPpD_2"
+                              "string": "BIE0_yh3_bZTdm_14_c"
                             }
                           },
                           {
                             "key": {
-                              "string": "n4gU2T"
+                              "string": "W_"
                             },
                             "val": {
-                              "string": "4vGzl"
+                              "string": "9iA6_"
                             }
                           },
                           {
                             "key": {
-                              "string": "p8Xwc_E_g"
+                              "string": "_W7"
                             },
                             "val": {
-                              "string": "k_GNG"
+                              "string": "lkXJFD"
                             }
                           },
                           {
                             "key": {
-                              "string": "v0_R9_eT_"
+                              "string": "bM6O_zOJ4_"
                             },
                             "val": {
-                              "string": "F0ZWb_2tHyrfA"
+                              "string": "hP_OL4hg_m_"
                             }
                           }
                         ]
