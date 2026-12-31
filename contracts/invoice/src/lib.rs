@@ -1,4 +1,8 @@
 #![no_std]
+// `create_with_po_hash` takes 8 contract arguments (issue #1142); the
+// `#[contractimpl]` expansion re-emits the signature as generated code that
+// ignores a fn-level allow, so the suppression lives at the crate root.
+#![allow(clippy::too_many_arguments)]
 
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, token,
@@ -44,6 +48,34 @@ pub const MAX_ASSET_CODE_LEN: u32 = 32;
 
 /// Default delay after an invoice's due date before it can be defaulted.
 pub const DEFAULT_GRACE_SECONDS: u64 = 24 * 60 * 60;
+
+/// Maximum listing discount in basis points (`5_000` bps = 50%).
+///
+/// The inclusive upper bound enforced by
+/// [`InvoiceContract::list_for_financing`], the batch listing path, and
+/// [`InvoiceContract::get_funding_eligibility`]. A zero discount is rejected
+/// separately with [`InvoiceError::InvalidDiscount`]; values above this cap
+/// fail with [`InvoiceError::DiscountTooHigh`].
+pub const MAX_LISTING_DISCOUNT_BPS: u32 = 5_000;
+
+/// Default listing expiry window in seconds (7 days).
+///
+/// Returned by [`InvoiceContract::get_expiry_window`] and used by
+/// [`InvoiceContract::get_funding_eligibility`] when `DataKey::ExpiryWindow`
+/// has never been configured.
+pub const DEFAULT_LISTING_EXPIRY_WINDOW_SECONDS: u64 = 7 * 24 * 60 * 60;
+
+/// Default (and maximum valid) attestation risk score permitted by
+/// `list_for_financing`, in basis points (`10_000` = 100%, issue #1265).
+pub const DEFAULT_MAX_LISTING_RISK_SCORE: u32 = 10_000;
+
+/// Default maximum cumulative due-date extension permitted by
+/// `extend_due_date` (90 days in seconds, issue #1266).
+pub const DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS: u64 = 90 * 24 * 60 * 60;
+
+/// Hard upper bound for the admin-configurable due-date extension cap
+/// (365 days in seconds, issue #1266).
+pub const MAX_DUE_DATE_EXTENSION_SECONDS: u64 = 365 * 24 * 60 * 60;
 
 /// Fixed 32-byte domain separator that Underwrite agents must include in
 /// the [`AttestationPayload`] they sign. Binds a signature to this
@@ -164,12 +196,24 @@ fn settlement_summary_from_invoice(env: &Env, invoice: &Invoice) -> SettlementSu
     }
 }
 
+fn require_valid_attestation(env: &Env, invoice_id: &BytesN<32>) -> Attestation {
+    let attestation: Attestation = env
+        .storage()
+        .persistent()
+        .get(&DataKey::Attestation(invoice_id.clone()))
+        .unwrap_or_else(|| panic_with_error!(env, InvoiceError::VerificationRequired));
+    if env.ledger().timestamp() > attestation.valid_until {
+        panic_with_error!(env, InvoiceError::AttestationExpired);
+    }
+    attestation
+}
+
 fn listing_expiry_preview(env: &Env, invoice: &Invoice) -> ListingExpiryPreview {
     let expiry_window = env
         .storage()
         .instance()
         .get(&DataKey::ExpiryWindow)
-        .unwrap_or(7 * 24 * 60 * 60);
+        .unwrap_or(DEFAULT_LISTING_EXPIRY_WINDOW_SECONDS);
     let listed_at = invoice.listed_at.unwrap_or(0);
     let expiry_timestamp = listed_at
         .checked_add(expiry_window)
@@ -237,6 +281,10 @@ impl InvoiceContract {
     }
 
     /// Returns the stored admin address, or `None` if not initialized.
+    ///
+    /// Unlike registry, escrow and pool, this view retains `Option<Address>`
+    /// for compatibility with the existing invoice ABI and client bindings.
+    /// A successfully constructed invoice contract returns `Some(admin)`.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -988,6 +1036,9 @@ impl InvoiceContract {
     /// * `InvoiceError::NotFound` if the contract has not been initialized.
     /// * `InvoiceError::IssuerNotVerified` if the issuer is not verified in the registry.
     /// * `InvoiceError::BuyerNotVerified` if the buyer is not verified in the registry.
+    /// * `InvoiceError::InvalidPartyRole` if `issuer` is not registered with
+    ///   `Role::Issuer` or `buyer` is not registered with `Role::Buyer` in the
+    ///   registry (issue #1264).
     /// * `InvoiceError::InvalidFaceValue` if `face_value` is less than
     ///   [`MIN_FACE_VALUE`] (zero included): dust face values can never be
     ///   funded because the pool's `funded_amount` rounds to zero at high
@@ -1030,6 +1081,36 @@ impl InvoiceContract {
             due_date,
             funding_asset,
             memo_hash,
+            None,
+        )
+    }
+
+    pub fn create_with_po_hash(
+        env: Env,
+        issuer: Address,
+        buyer: Address,
+        face_value: u128,
+        due_date: u64,
+        funding_asset: Address,
+        memo_hash: Option<BytesN<32>>,
+        po_hash: BytesN<32>,
+    ) -> BytesN<32> {
+        require_not_paused(&env);
+        issuer.require_auth();
+        buyer.require_auth();
+        let is_zero = po_hash.to_array().iter().all(|byte| *byte == 0);
+        if is_zero {
+            panic_with_error!(&env, InvoiceError::InvalidConfiguration);
+        }
+        Self::create_inner(
+            &env,
+            issuer,
+            buyer,
+            face_value,
+            due_date,
+            funding_asset,
+            memo_hash,
+            Some(po_hash),
         )
     }
 
@@ -1055,6 +1136,7 @@ impl InvoiceContract {
             due_date,
             funding_asset,
             memo_hash,
+            None,
         )
     }
 
@@ -1073,6 +1155,7 @@ impl InvoiceContract {
         due_date: u64,
         funding_asset: Address,
         memo_hash: Option<BytesN<32>>,
+        po_hash: Option<BytesN<32>>,
     ) -> BytesN<32> {
         if issuer == buyer {
             panic_with_error!(env, InvoiceError::InvalidParticipants);
@@ -1084,8 +1167,20 @@ impl InvoiceContract {
             .get(&DataKey::RegistryContract)
             .unwrap_or_else(|| panic_with_error!(env, InvoiceError::NotFound));
 
-        require_verified(env, &registry_id, &issuer, InvoiceError::IssuerNotVerified);
-        require_verified(env, &registry_id, &buyer, InvoiceError::BuyerNotVerified);
+        require_verified_role(
+            env,
+            &registry_id,
+            &issuer,
+            RegistryRole::Issuer,
+            InvoiceError::IssuerNotVerified,
+        );
+        require_verified_role(
+            env,
+            &registry_id,
+            &buyer,
+            RegistryRole::Buyer,
+            InvoiceError::BuyerNotVerified,
+        );
 
         let asset_key = DataKey::SupportedAsset(funding_asset.clone());
         if !env.storage().persistent().has(&asset_key) {
@@ -1185,6 +1280,17 @@ impl InvoiceContract {
             }
         }
 
+        if let Some(po) = &po_hash {
+            let is_zero = po.to_array().iter().all(|byte| *byte == 0);
+            if !is_zero {
+                let po_key = DataKey::PurchaseOrderHash(invoice_id.clone());
+                env.storage().persistent().set(&po_key, po);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&po_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            }
+        }
+
         let entry_key = DataKey::CreatedAtIndexEntry(counter as u32);
         env.storage()
             .persistent()
@@ -1199,6 +1305,8 @@ impl InvoiceContract {
         increment_status_count(env, InvoiceStatus::Created);
         Self::extend_instance_ttl(env);
 
+        // The creation event keeps its original shape so indexers decode it
+        // unchanged; a purchase-order hash is read via `get_purchase_order_hash`.
         events::invoice_created(
             env,
             &invoice_id,
@@ -1287,6 +1395,7 @@ impl InvoiceContract {
                 due_date,
                 funding_asset.clone(),
                 None,
+                None,
             );
             created.push_back(invoice_id);
         }
@@ -1327,12 +1436,16 @@ impl InvoiceContract {
     ///   valid_until`; equality on the boundary second is still valid
     ///   (issue #823).
     /// * `InvoiceError::InvalidStatusTransition` if invoice status is not `Created`.
+    /// * `InvoiceError::RiskScoreTooHigh` if the attestation's `risk_score`
+    ///   exceeds the admin-configured maximum listing risk score
+    ///   (`get_max_listing_risk_score`, defaulting to `10_000`, issue #1265).
     /// * `InvoiceError::IssuerNotVerified` if the issuer's registry verification
     ///   has since been revoked.
     /// * `InvoiceError::BuyerNotVerified` if the buyer's registry verification
     ///   has since been revoked.
     /// * `InvoiceError::InvalidDiscount` if `discount_bps` is 0.
-    /// * `InvoiceError::DiscountTooHigh` if `discount_bps` is greater than 5000.
+    /// * `InvoiceError::DiscountTooHigh` if `discount_bps` exceeds
+    ///   [`MAX_LISTING_DISCOUNT_BPS`].
     ///
     /// # Returns
     /// * `bool` - `true` when listing succeeds.
@@ -1349,20 +1462,13 @@ impl InvoiceContract {
             .persistent()
             .get(&inv_key)
             .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
-        // A missing attestation means verification is required; a present
-        // but expired one must not unlock listing (issue #823). One read
-        // covers both checks.
-        let attestation: Attestation = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Attestation(invoice_id.clone()))
-            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::VerificationRequired));
-        if env.ledger().timestamp() > attestation.valid_until {
-            panic_with_error!(&env, InvoiceError::AttestationExpired);
-        }
+        let attestation = require_valid_attestation(&env, &invoice_id);
         invoice.issuer.require_auth();
         if invoice.status != InvoiceStatus::Created {
             panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+        if attestation.risk_score > Self::get_max_listing_risk_score(env.clone()) {
+            panic_with_error!(&env, InvoiceError::RiskScoreTooHigh);
         }
         if Self::get_buyer_acknowledgement(env.clone())
             && !Self::has_buyer_listing_acknowledged(&env, &invoice_id)
@@ -1390,7 +1496,7 @@ impl InvoiceContract {
         if discount_bps == 0 {
             panic_with_error!(&env, InvoiceError::InvalidDiscount);
         }
-        if discount_bps > 5000 {
+        if discount_bps > MAX_LISTING_DISCOUNT_BPS {
             panic_with_error!(&env, InvoiceError::DiscountTooHigh);
         }
         invoice.status = InvoiceStatus::Listed;
@@ -1415,8 +1521,8 @@ impl InvoiceContract {
     /// Each entry is `(invoice_id, discount_bps)`. An entry is listed when it
     /// has a submitted attestation, is in `Created` status, has both its issuer
     /// and buyer still verified in the registry, and has
-    /// `discount_bps <= 5000` — the same checks [`Self::list_for_financing`]
-    /// applies.
+    /// `discount_bps <= MAX_LISTING_DISCOUNT_BPS` — the same checks
+    /// [`Self::list_for_financing`] applies.
     ///
     /// # Failure behavior (per-entry tolerant)
     ///
@@ -1429,7 +1535,7 @@ impl InvoiceContract {
     /// Tolerant behavior is right here because the interesting failures are
     /// per-invoice state an issuer listing a backlog cannot avoid (already
     /// listed, revoked verification, missing attestation, a discount outside
-    /// `1..=5000`). Reverting the whole
+    /// `1..=MAX_LISTING_DISCOUNT_BPS`). Reverting the whole
     /// batch would force the caller to bisect by trial and error, and would also
     /// discard the successful listings that already emitted events.
     ///
@@ -1518,18 +1624,21 @@ impl InvoiceContract {
             .storage()
             .persistent()
             .get(&DataKey::Attestation(invoice_id.clone()));
-        match attestation {
+        let attestation = match attestation {
             // Missing attestation, or one past `valid_until` (issue #823):
             // a failed entry, not a panic, so the batch keeps going.
             None => return false,
             Some(a) if env.ledger().timestamp() > a.valid_until => return false,
-            Some(_) => {}
-        }
+            Some(a) => a,
+        };
         if !authorized.contains(&invoice.issuer) {
             invoice.issuer.require_auth();
             authorized.push_back(invoice.issuer.clone());
         }
         if invoice.status != InvoiceStatus::Created {
+            return false;
+        }
+        if attestation.risk_score > Self::get_max_listing_risk_score(env.clone()) {
             return false;
         }
         if Self::get_buyer_acknowledgement(env.clone())
@@ -1542,8 +1651,8 @@ impl InvoiceContract {
         {
             return false;
         }
-        // Same range as `list_for_financing`: 1..=5000 bps.
-        if discount_bps == 0 || discount_bps > 5000 {
+        // Same range as `list_for_financing`: 1..=MAX_LISTING_DISCOUNT_BPS bps.
+        if discount_bps == 0 || discount_bps > MAX_LISTING_DISCOUNT_BPS {
             return false;
         }
         invoice.status = InvoiceStatus::Listed;
@@ -1840,6 +1949,9 @@ impl InvoiceContract {
     ///   address that can self-authorize could hijack an invoice's
     ///   `funding_pool` (issue #553).
     /// * `InvoiceError::InvalidStatusTransition` if invoice status is not `Listed`.
+    /// * `InvoiceError::ListingExpired` at or after the listing deadline.
+    /// * `InvoiceError::VerificationRequired` if the attestation is missing.
+    /// * `InvoiceError::AttestationExpired` after its inclusive valid-until timestamp.
     /// * `InvoiceError::UnsupportedAsset` if the asset does not match the invoice funding asset.
     /// * `InvoiceError::InvalidAmount` if `funded_amount` is zero or exceeds
     ///   the invoice's `face_value` (issue #554).
@@ -1888,6 +2000,11 @@ impl InvoiceContract {
         if asset_address != invoice.funding_asset {
             panic_with_error!(&env, InvoiceError::UnsupportedAsset);
         }
+
+        if listing_expiry_preview(&env, &invoice).is_expired {
+            panic_with_error!(&env, InvoiceError::ListingExpired);
+        }
+        require_valid_attestation(&env, &invoice_id);
 
         invoice.status = InvoiceStatus::Funded;
         invoice.funded_amount = funded_amount;
@@ -2153,6 +2270,19 @@ impl InvoiceContract {
             .get(&DataKey::IssuerMemoHash(invoice_id))
     }
 
+    /// Returns the purchase-order hash recorded when the invoice was created
+    /// with [`Self::create_with_po_hash`], or `None` when none was supplied
+    /// (issue #1142).
+    ///
+    /// # Errors
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    pub fn get_purchase_order_hash(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
+        Self::get_invoice(&env, invoice_id.clone());
+        env.storage()
+            .persistent()
+            .get(&DataKey::PurchaseOrderHash(invoice_id))
+    }
+
     /// Alias for [`Self::get_memo_hash`] (issue #1141).
     pub fn get_issuer_memo_hash(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
         Self::get_memo_hash(env, invoice_id)
@@ -2245,15 +2375,18 @@ impl InvoiceContract {
     /// * `InvoiceError::InvalidStatusTransition` if the invoice has not been
     ///   shipped (or is no longer `Active`/`Confirmed`).
     /// * `InvoiceError::InvalidEvidenceHash` if `evidence_hash` is all zeros.
-    /// * `InvoiceError::EvidenceAlreadyRecorded` if evidence was already
-    ///   attached to this invoice; evidence is write-once.
+    /// * `InvoiceError::EvidenceAlreadyRecorded` if this party already
+    ///   recorded evidence for this invoice. Each party has its own write-once
+    ///   slot (issue #1433); the issuer's slot also covers a legacy single-slot
+    ///   entry written before per-party slots existed.
     ///
     /// # Returns
     /// * `bool` - `true` when the hash is recorded.
     ///
     /// # Events
     /// Emits `delivery_evidence_recorded` with topics
-    /// `(invoice_id, actor)` and the hash as data.
+    /// `(invoice_id, actor)` and the hash as data. `actor` identifies the
+    /// recording party (issuer or buyer).
     ///
     /// # Example
     /// ```ignore
@@ -2269,9 +2402,13 @@ impl InvoiceContract {
         actor.require_auth();
 
         let invoice = Self::get_invoice(&env, invoice_id.clone());
-        if actor != invoice.issuer && actor != invoice.buyer {
+        let party = if actor == invoice.issuer {
+            RegistryRole::Issuer
+        } else if actor == invoice.buyer {
+            RegistryRole::Buyer
+        } else {
             panic_with_error!(&env, InvoiceError::NotAuthorized);
-        }
+        };
         // Evidence can only be attached after shipment, i.e. while the
         // invoice is Active or Confirmed.
         if invoice.shipped_at.is_none()
@@ -2284,14 +2421,18 @@ impl InvoiceContract {
             panic_with_error!(&env, InvoiceError::InvalidEvidenceHash);
         }
 
-        let evidence_key = DataKey::DeliveryEvidence(invoice_id.clone());
-        if env.storage().persistent().has(&evidence_key) {
+        let party_key = DataKey::DeliveryEvidenceByParty(invoice_id.clone(), party);
+        let legacy_key = DataKey::DeliveryEvidence(invoice_id.clone());
+        // Each party may record only once. A legacy single-slot entry is
+        // treated as the issuer's/first entry, so the issuer cannot overwrite
+        // it while the buyer can still add their own slot.
+        let already_recorded = env.storage().persistent().has(&party_key)
+            || (party == RegistryRole::Issuer && env.storage().persistent().has(&legacy_key));
+        if already_recorded {
             panic_with_error!(&env, InvoiceError::EvidenceAlreadyRecorded);
         }
-        env.storage()
-            .persistent()
-            .set(&evidence_key, &evidence_hash);
-        bump_persistent(&env, &evidence_key);
+        env.storage().persistent().set(&party_key, &evidence_hash);
+        bump_persistent(&env, &party_key);
         Self::extend_instance_ttl(&env);
 
         events::delivery_evidence_recorded(&env, &invoice_id, &actor, &evidence_hash);
@@ -2299,6 +2440,12 @@ impl InvoiceContract {
     }
 
     /// Returns the proof-of-delivery evidence hash attached to an invoice.
+    ///
+    /// Legacy-compatible single-value view (issue #1162). New records are
+    /// stored per party (issue #1433); this view returns the issuer's entry
+    /// when present, otherwise a legacy single-slot entry, otherwise the
+    /// buyer's entry. Use [`Self::get_delivery_evidence_record`] to read both
+    /// parties in one call.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -2317,9 +2464,80 @@ impl InvoiceContract {
     /// ```
     pub fn get_delivery_evidence(env: Env, invoice_id: BytesN<32>) -> Option<BytesN<32>> {
         Self::get_invoice(&env, invoice_id.clone());
-        env.storage()
+        let record = Self::get_delivery_evidence_record(env, invoice_id);
+        record.issuer.or(record.buyer)
+    }
+
+    /// Returns both parties' proof-of-delivery evidence hashes for an invoice
+    /// (issue #1433).
+    ///
+    /// A legacy single-slot entry written before per-party slots existed is
+    /// reported in `issuer` (the issuer's/first entry).
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to query.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    ///
+    /// # Returns
+    /// * [`DeliveryEvidenceRecord`] - `issuer` and `buyer` slots, each
+    ///   `None` until that party records evidence.
+    pub fn get_delivery_evidence_record(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> DeliveryEvidenceRecord {
+        Self::get_invoice(&env, invoice_id.clone());
+        let legacy: Option<BytesN<32>> = env
+            .storage()
             .persistent()
-            .get(&DataKey::DeliveryEvidence(invoice_id))
+            .get(&DataKey::DeliveryEvidence(invoice_id.clone()));
+        let issuer_slot: Option<BytesN<32>> =
+            env.storage()
+                .persistent()
+                .get(&DataKey::DeliveryEvidenceByParty(
+                    invoice_id.clone(),
+                    RegistryRole::Issuer,
+                ));
+        let buyer_slot: Option<BytesN<32>> =
+            env.storage()
+                .persistent()
+                .get(&DataKey::DeliveryEvidenceByParty(
+                    invoice_id,
+                    RegistryRole::Buyer,
+                ));
+        DeliveryEvidenceRecord {
+            issuer: issuer_slot.or(legacy),
+            buyer: buyer_slot,
+        }
+    }
+
+    /// Returns one party's proof-of-delivery evidence hash for an invoice
+    /// (issue #1433).
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice to query.
+    /// * `party` - [`RegistryRole::Issuer`] or [`RegistryRole::Buyer`].
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice cannot be found.
+    ///
+    /// # Returns
+    /// * `Option<BytesN<32>>` - That party's evidence hash, or `None` until
+    ///   they record it. The issuer's slot falls back to a legacy single-slot
+    ///   entry.
+    pub fn get_delivery_evidence_for_party(
+        env: Env,
+        invoice_id: BytesN<32>,
+        party: RegistryRole,
+    ) -> Option<BytesN<32>> {
+        let record = Self::get_delivery_evidence_record(env, invoice_id);
+        match party {
+            RegistryRole::Issuer => record.issuer,
+            RegistryRole::Buyer => record.buyer,
+        }
     }
 
     /// Repays an invoice in partial installments or in full.
@@ -2330,7 +2548,7 @@ impl InvoiceContract {
     /// `partial_repayment_received` is emitted. Once the cumulative repayment
     /// reaches `face_value`, escrow releases the funds to the pool, the pool's
     /// repayment accounting is updated, the invoice transitions to `Repaid`,
-    /// and `invoice_repaid` is emitted.
+    /// and `invoice_repaid` plus `repayment_receipt` are emitted (issue #1267).
     ///
     /// Yield accrues linearly from `funded_at` to `due_date`, capped at the
     /// full discount (`face_value - funded_amount`). At or after maturity
@@ -2485,8 +2703,19 @@ impl InvoiceContract {
             Self::save_invoice(&env, inv_key, &updated);
             Self::extend_instance_ttl(&env);
 
+            let net_pool_receipt = face_value.saturating_sub(refund_to_buyer);
+            let funding_asset = updated.funding_asset.clone();
             move_status_index(&env, &invoice_id, prev_status, InvoiceStatus::Repaid);
             events::invoice_repaid(&env, &invoice_id, updated.face_value);
+            events::repayment_receipt(
+                &env,
+                &invoice_id,
+                face_value,
+                refund_to_buyer,
+                net_pool_receipt,
+                &funding_asset,
+                now,
+            );
             true
         }
     }
@@ -2535,9 +2764,11 @@ impl InvoiceContract {
     /// same fund route as [`Self::repay`]) before maturity. Instead of the
     /// buyer owning the full unbilled discount, the pool only earns the
     /// discount for the portion of the term that has already elapsed; the
-    /// remaining discount is refunded back to the buyer. This function must
-    /// be called before `due_date` — once the invoice is due, use
-    /// [`Self::repay`] instead.
+    /// remaining discount is refunded back to the buyer. On success, emits
+    /// both `invoice_repaid` and `repayment_receipt` with gross payment,
+    /// buyer refund, net pool receipt, funding asset, and ledger timestamp
+    /// (issue #1267). This function must be called before `due_date` — once
+    /// the invoice is due, use [`Self::repay`] instead.
     ///
     /// # Arguments
     /// * `env` - The Soroban environment.
@@ -2661,6 +2892,7 @@ impl InvoiceContract {
         Self::save_invoice(&env, inv_key, &updated);
         Self::extend_instance_ttl(&env);
 
+        let net_pool_receipt = face_value.saturating_sub(refund_to_buyer);
         move_status_index(
             &env,
             &invoice_id,
@@ -2668,6 +2900,15 @@ impl InvoiceContract {
             InvoiceStatus::Repaid,
         );
         events::invoice_repaid(&env, &invoice_id, updated.face_value);
+        events::repayment_receipt(
+            &env,
+            &invoice_id,
+            face_value,
+            refund_to_buyer,
+            net_pool_receipt,
+            &funding_asset,
+            now,
+        );
         true
     }
 
@@ -2972,7 +3213,8 @@ impl InvoiceContract {
     /// Does not panic.
     ///
     /// # Returns
-    /// * `u64` - The expiry window in seconds. Defaults to 7 days (`7 * 24 * 60 * 60`) if unset.
+    /// * `u64` - The expiry window in seconds. Defaults to 7 days
+    ///   ([`DEFAULT_LISTING_EXPIRY_WINDOW_SECONDS`]) if unset.
     ///
     /// # Example
     /// ```ignore
@@ -2982,7 +3224,7 @@ impl InvoiceContract {
         env.storage()
             .instance()
             .get(&DataKey::ExpiryWindow)
-            .unwrap_or(7 * 24 * 60 * 60)
+            .unwrap_or(DEFAULT_LISTING_EXPIRY_WINDOW_SECONDS)
     }
 
     /// Sets the maximum invoice lifetime (in seconds) enforced at creation time.
@@ -3026,6 +3268,193 @@ impl InvoiceContract {
             .instance()
             .get(&DataKey::MaxInvoiceLifetime)
             .unwrap_or(MAX_INVOICE_LIFETIME_SECONDS)
+    }
+
+    /// Sets the maximum permitted attestation risk score (in basis points,
+    /// `0..=10_000`) for future `list_for_financing` calls (issue #1265).
+    ///
+    /// Already-listed invoices are unaffected when the cap is lowered.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `max_risk_score` - Maximum risk score in basis points (`0..=10_000`).
+    ///
+    /// # Auth
+    /// Requires authorization from the contract admin.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotInitialized` if the contract admin is not set.
+    /// * `InvoiceError::InvalidRiskScore` if `max_risk_score > 10_000`.
+    pub fn set_max_listing_risk_score(env: Env, max_risk_score: u32) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+
+        if max_risk_score > DEFAULT_MAX_LISTING_RISK_SCORE {
+            panic_with_error!(&env, InvoiceError::InvalidRiskScore);
+        }
+
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxListingRiskScore, &max_risk_score);
+        events::max_listing_risk_score_set(&env, max_risk_score);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the maximum permitted attestation risk score (in basis points)
+    /// for `list_for_financing` (issue #1265).
+    ///
+    /// Defaults to [`DEFAULT_MAX_LISTING_RISK_SCORE`] (`10_000`) when unset.
+    pub fn get_max_listing_risk_score(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxListingRiskScore)
+            .unwrap_or(DEFAULT_MAX_LISTING_RISK_SCORE)
+    }
+
+    /// Sets the maximum cumulative due-date extension window (in seconds)
+    /// permitted by [`Self::extend_due_date`] (issue #1266).
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `max_extension` - Maximum cumulative extension in seconds
+    ///   (`1..=MAX_DUE_DATE_EXTENSION_SECONDS`).
+    ///
+    /// # Auth
+    /// Requires authorization from the contract admin.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotInitialized` if the contract admin is not set.
+    /// * `InvoiceError::InvalidConfiguration` if `max_extension == 0` or
+    ///   exceeds [`MAX_DUE_DATE_EXTENSION_SECONDS`].
+    pub fn set_max_due_date_extension(env: Env, max_extension: u64) {
+        require_not_paused(&env);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotInitialized));
+        admin.require_auth();
+
+        if max_extension == 0 || max_extension > MAX_DUE_DATE_EXTENSION_SECONDS {
+            panic_with_error!(&env, InvoiceError::InvalidConfiguration);
+        }
+
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxDueDateExtension, &max_extension);
+        events::max_due_date_extension_set(&env, max_extension);
+        Self::extend_instance_ttl(&env);
+    }
+
+    /// Returns the maximum cumulative due-date extension window in seconds
+    /// enforced by [`Self::extend_due_date`] (issue #1266).
+    ///
+    /// Defaults to [`DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS`] (90 days) if
+    /// unset.
+    pub fn get_max_due_date_extension(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxDueDateExtension)
+            .unwrap_or(DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS)
+    }
+
+    /// Extends an invoice's `due_date` with mutual issuer and buyer approval
+    /// before repayment or default (issue #1266).
+    ///
+    /// Only `due_date` changes; `face_value`, `discount_bps`, `funded_amount`,
+    /// `remaining_balance`, and `status` remain unchanged. To prevent unbounded
+    /// repeated extensions, the invoice's original pre-extension due date is
+    /// recorded in `DataKey::OriginalDueDate(invoice_id)` on the first
+    /// extension, and every `new_due_date` must satisfy
+    /// `new_due_date <= original_due_date + get_max_due_date_extension()`.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `invoice_id` - The invoice whose due date is being extended.
+    /// * `new_due_date` - The proposed Unix timestamp (seconds), strictly
+    ///   greater than both the current `due_date` and the ledger timestamp.
+    ///
+    /// # Auth
+    /// Requires authorization from both the invoice's `issuer` and `buyer`.
+    ///
+    /// # Panics
+    /// * `InvoiceError::NotFound` if the invoice does not exist.
+    /// * `InvoiceError::InvalidStatusTransition` if the invoice is already in
+    ///   a terminal state (`Repaid`, `Defaulted`, `Expired`, or `Cancelled`).
+    /// * `InvoiceError::InvalidDueDate` if `new_due_date <= invoice.due_date`
+    ///   or `new_due_date <= env.ledger().timestamp()`.
+    /// * `InvoiceError::DueDateExtensionExceeded` if `new_due_date` exceeds
+    ///   `original_due_date + get_max_due_date_extension()`.
+    /// * `InvoiceError::MathOverflow` if `original_due_date + max_extension`
+    ///   overflows `u64`.
+    ///
+    /// # Events
+    /// Emits `due_date_extended` with topics `(due_date_extended, invoice_id)`
+    /// and payload `(old_due_date, new_due_date)`.
+    ///
+    /// # Returns
+    /// * `bool` - `true` when the due date is updated.
+    pub fn extend_due_date(env: Env, invoice_id: BytesN<32>, new_due_date: u64) -> bool {
+        require_not_paused(&env);
+        let inv_key = DataKey::Invoice(invoice_id.clone());
+        let mut invoice: Invoice = env
+            .storage()
+            .persistent()
+            .get(&inv_key)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::NotFound));
+
+        invoice.issuer.require_auth();
+        invoice.buyer.require_auth();
+
+        let extendable_status = matches!(
+            invoice.status,
+            InvoiceStatus::Created
+                | InvoiceStatus::Listed
+                | InvoiceStatus::Funded
+                | InvoiceStatus::Active
+                | InvoiceStatus::Confirmed
+        );
+        if !extendable_status {
+            panic_with_error!(&env, InvoiceError::InvalidStatusTransition);
+        }
+
+        let now = env.ledger().timestamp();
+        if new_due_date <= invoice.due_date || new_due_date <= now {
+            panic_with_error!(&env, InvoiceError::InvalidDueDate);
+        }
+
+        let orig_key = DataKey::OriginalDueDate(invoice_id.clone());
+        let stored_original: Option<u64> = env.storage().persistent().get(&orig_key);
+        let original_due_date = stored_original.unwrap_or(invoice.due_date);
+        let max_extension = Self::get_max_due_date_extension(env.clone());
+        let max_allowed_due_date = original_due_date
+            .checked_add(max_extension)
+            .unwrap_or_else(|| panic_with_error!(&env, InvoiceError::MathOverflow));
+        if new_due_date > max_allowed_due_date {
+            panic_with_error!(&env, InvoiceError::DueDateExtensionExceeded);
+        }
+
+        if stored_original.is_none() {
+            env.storage()
+                .persistent()
+                .set(&orig_key, &original_due_date);
+        }
+        env.storage()
+            .persistent()
+            .extend_ttl(&orig_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        let old_due_date = invoice.due_date;
+        invoice.due_date = new_due_date;
+        Self::save_invoice(&env, inv_key, &invoice);
+        Self::extend_instance_ttl(&env);
+
+        events::due_date_extended(&env, &invoice_id, old_due_date, new_due_date);
+        true
     }
 
     /// Expires a listing whose expiry window has passed.
@@ -3596,7 +4025,7 @@ impl InvoiceContract {
             rejection_reasons.push_back(InvoiceFundingRejectionReason::UnsupportedAsset);
         }
 
-        let discount_bps_valid = (1..=5000).contains(&invoice.discount_bps);
+        let discount_bps_valid = (1..=MAX_LISTING_DISCOUNT_BPS).contains(&invoice.discount_bps);
         if !discount_bps_valid {
             rejection_reasons.push_back(InvoiceFundingRejectionReason::InvalidDiscount);
         }
@@ -4616,6 +5045,26 @@ fn require_verified(env: &Env, registry_id: &Address, addr: &Address, err: Invoi
     }
 }
 
+/// Checks that an address is both verified in the registry and registered with
+/// the expected [`RegistryRole`] (`Issuer` or `Buyer`), panicking with
+/// `unverified_err` if not verified or [`InvoiceError::InvalidPartyRole`] if
+/// the stored profile role does not match (issue #1264).
+fn require_verified_role(
+    env: &Env,
+    registry_id: &Address,
+    addr: &Address,
+    expected_role: RegistryRole,
+    unverified_err: InvoiceError,
+) {
+    require_verified(env, registry_id, addr, unverified_err);
+    let mut args = Vec::new(env);
+    args.push_back(addr.clone().into_val(env));
+    let role: RegistryRole = env.invoke_contract(registry_id, &Symbol::new(env, "get_role"), args);
+    if role != expected_role {
+        panic_with_error!(env, InvoiceError::InvalidPartyRole);
+    }
+}
+
 /// Adds an invoice ID to the issuer's index if not already present.
 ///
 /// Duplicate detection uses the O(1) [`DataKey::IssuerMembership`] marker
@@ -4635,13 +5084,29 @@ fn require_verified(env: &Env, registry_id: &Address, addr: &Address, err: Invoi
 fn extend_issuer_index(env: &Env, issuer: &Address, invoice_id: &BytesN<32>) {
     // O(1) membership check — the previous implementation looped over every
     // `IssuerIndexEntry` of this issuer to find duplicates (issue #831).
-    let marker_key = DataKey::IssuerMembership(issuer.clone(), project_short_id(invoice_id));
+    // New markers use the full 32-byte invoice id (issue #1434); the legacy
+    // short-id marker is still checked as a fallback and migrated on hit.
+    let marker_key = DataKey::IssuerMembershipFull(issuer.clone(), invoice_id.clone());
     if env
         .storage()
         .persistent()
         .get::<_, bool>(&marker_key)
         .unwrap_or(false)
     {
+        return; // Already exists, skip duplicate
+    }
+    let legacy_key = DataKey::IssuerMembership(issuer.clone(), project_short_id(invoice_id));
+    if env
+        .storage()
+        .persistent()
+        .get::<_, bool>(&legacy_key)
+        .unwrap_or(false)
+    {
+        env.storage().persistent().set(&marker_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&marker_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage().persistent().remove(&legacy_key);
         return; // Already exists, skip duplicate
     }
 
@@ -4682,13 +5147,29 @@ fn extend_issuer_index(env: &Env, issuer: &Address, invoice_id: &BytesN<32>) {
 fn extend_buyer_index(env: &Env, buyer: &Address, invoice_id: &BytesN<32>) {
     // O(1) membership check — the previous implementation looped over every
     // `BuyerIndexEntry` of this buyer to find duplicates (issue #831).
-    let marker_key = DataKey::BuyerMembership(buyer.clone(), project_short_id(invoice_id));
+    // New markers use the full 32-byte invoice id (issue #1434); the legacy
+    // short-id marker is still checked as a fallback and migrated on hit.
+    let marker_key = DataKey::BuyerMembershipFull(buyer.clone(), invoice_id.clone());
     if env
         .storage()
         .persistent()
         .get::<_, bool>(&marker_key)
         .unwrap_or(false)
     {
+        return; // Already exists, skip duplicate
+    }
+    let legacy_key = DataKey::BuyerMembership(buyer.clone(), project_short_id(invoice_id));
+    if env
+        .storage()
+        .persistent()
+        .get::<_, bool>(&legacy_key)
+        .unwrap_or(false)
+    {
+        env.storage().persistent().set(&marker_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&marker_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage().persistent().remove(&legacy_key);
         return; // Already exists, skip duplicate
     }
 
@@ -4733,7 +5214,15 @@ fn extend_status_index(env: &Env, status: InvoiceStatus, invoice_id: &BytesN<32>
     if read_status_membership(env, status, invoice_id) {
         return; // Already a member, skip duplicate
     }
+    append_status_index(env, status, invoice_id);
+}
 
+/// Appends an invoice to `status`'s index and writes its full-id membership
+/// marker. Callers must have established that the invoice is not already a
+/// member of that status; [`extend_status_index`] performs that check, while
+/// [`move_status_index`] already checked the target status before calling
+/// here.
+fn append_status_index(env: &Env, status: InvoiceStatus, invoice_id: &BytesN<32>) {
     let status_u32 = status as u32;
     let count_key = DataKey::StatusIndexCount(status_u32);
     let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
@@ -4785,7 +5274,7 @@ fn move_status_index(env: &Env, invoice_id: &BytesN<32>, from: InvoiceStatus, to
     // Also clears the `from` membership marker; a legacy invoice without a
     // marker is a silent no-op, matching the pre-marker behavior.
     remove_from_status_index(env, from, invoice_id);
-    extend_status_index(env, to, invoice_id);
+    append_status_index(env, to, invoice_id);
     let revision_key = DataKey::StatusRevision(invoice_id.clone());
     let revision: u64 = env.storage().persistent().get(&revision_key).unwrap_or(0);
     let next_revision = revision
@@ -4822,10 +5311,21 @@ fn move_status_index(env: &Env, invoice_id: &BytesN<32>, from: InvoiceStatus, to
 fn remove_from_status_index(env: &Env, status: InvoiceStatus, invoice_id: &BytesN<32>) {
     let status_u32 = status as u32;
     let marker_key = status_membership_key(status, invoice_id);
+    let legacy_marker_key = legacy_status_membership_key(status, invoice_id);
 
-    // O(1) position lookup. No marker -> nothing to compact (legacy row).
-    let Some(i) = env.storage().persistent().get::<_, u32>(&marker_key) else {
-        return;
+    // O(1) position lookup. New markers live under the full-id key; the
+    // legacy short-id key is accepted as a fallback for existing invoices.
+    // No marker -> nothing to compact (legacy row).
+    let mut remove_legacy = false;
+    let i = match env.storage().persistent().get::<_, u32>(&marker_key) {
+        Some(i) => i,
+        None => match env.storage().persistent().get::<_, u32>(&legacy_marker_key) {
+            Some(i) => {
+                remove_legacy = true;
+                i
+            }
+            None => return,
+        },
     };
 
     let count_key = DataKey::StatusIndexCount(status_u32);
@@ -4834,6 +5334,9 @@ fn remove_from_status_index(env: &Env, status: InvoiceStatus, invoice_id: &Bytes
         // Marker pointing past the end of the array — inconsistent legacy
         // state; clear it and leave the index untouched.
         env.storage().persistent().remove(&marker_key);
+        if remove_legacy {
+            env.storage().persistent().remove(&legacy_marker_key);
+        }
         return;
     }
 
@@ -4850,14 +5353,13 @@ fn remove_from_status_index(env: &Env, status: InvoiceStatus, invoice_id: &Bytes
         env.storage()
             .persistent()
             .extend_ttl(&swap_key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        // The swapped entry's marker must follow it into row `i`. (If two
-        // invoice IDs share the same 8-byte prefix their markers alias —
-        // the projection limitation documented in `status_membership_key`.)
-        let moved_key = status_membership_key(status, &last_id);
-        env.storage().persistent().set(&moved_key, &i);
+        // The swapped entry's marker must follow it into row `i`. Writing
+        // through the helper uses the full-id key; clearing its legacy marker
+        // covers rows whose original marker was a short-id fallback.
+        write_status_membership(env, status, &last_id, i);
         env.storage()
             .persistent()
-            .extend_ttl(&moved_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            .remove(&legacy_status_membership_key(status, &last_id));
     }
 
     // Remove the trailing entry and update the count.
@@ -4868,18 +5370,19 @@ fn remove_from_status_index(env: &Env, status: InvoiceStatus, invoice_id: &Bytes
     env.storage()
         .persistent()
         .extend_ttl(&count_key, TTL_THRESHOLD, TTL_EXTEND_TO);
-    // The invoice leaves this status: drop its membership marker.
+    // The invoice leaves this status: drop its membership marker, whether it
+    // was stored under the full-id key or the legacy short-id fallback.
     env.storage().persistent().remove(&marker_key);
+    if remove_legacy {
+        env.storage().persistent().remove(&legacy_marker_key);
+    }
 }
 
-/// Projects the 32-byte invoice ID onto its first 8 bytes (big-endian) for
-/// use as the numeric component of a membership marker key.
+/// Projects a 32-byte invoice ID onto its first 8 bytes (big-endian).
 ///
-/// The projection is pure and depends only on `invoice_id`, which lets every
-/// index helper derive its marker key directly from the invoice ID — no
-/// extra lookup required. Two IDs sharing an 8-byte prefix would alias;
-/// invoice IDs are SHA-256 outputs, so within any realistic deployment the
-/// collision probability is negligible.
+/// Retained only for reading and migrating legacy short-id membership markers
+/// written before issue #1434. New markers use the full 32-byte invoice ID and
+/// never call this projection.
 fn project_short_id(invoice_id: &BytesN<32>) -> u64 {
     let id_bytes = invoice_id.to_array();
     let mut short_id = [0u8; 8];
@@ -4887,23 +5390,34 @@ fn project_short_id(invoice_id: &BytesN<32>) -> u64 {
     u64::from_be_bytes(short_id)
 }
 
-/// Storage key for a status-membership marker.
-///
-/// `DataKey::StatusMembership` is declared as `(InvoiceStatus, u64)`, so the
-/// 32-byte invoice ID is projected onto its first 8 bytes (big-endian) via
-/// [`project_short_id`].
+/// Storage key for a current (full-id) status-membership marker (issue #1434).
 fn status_membership_key(status: InvoiceStatus, invoice_id: &BytesN<32>) -> DataKey {
+    DataKey::StatusMembershipFull(status, invoice_id.clone())
+}
+
+/// Storage key for a legacy short-id status-membership marker, read only as a
+/// fallback for invoices written before issue #1434.
+fn legacy_status_membership_key(status: InvoiceStatus, invoice_id: &BytesN<32>) -> DataKey {
     DataKey::StatusMembership(status, project_short_id(invoice_id))
 }
 
 /// O(1) membership probe: one persistent-storage read, independent of how many
 /// invoices share `status`. The marker's value is the invoice's row position
 /// in the `StatusIndexEntry` array; presence alone is what membership means
-/// here.
+/// here. Reads the full-id key first and falls back to the legacy short-id
+/// key for existing invoices (issue #1434).
 fn read_status_membership(env: &Env, status: InvoiceStatus, invoice_id: &BytesN<32>) -> bool {
-    env.storage()
+    if env
+        .storage()
         .persistent()
         .get::<_, u32>(&status_membership_key(status, invoice_id))
+        .is_some()
+    {
+        return true;
+    }
+    env.storage()
+        .persistent()
+        .get::<_, u32>(&legacy_status_membership_key(status, invoice_id))
         .is_some()
 }
 
@@ -4912,11 +5426,11 @@ fn read_status_membership(env: &Env, status: InvoiceStatus, invoice_id: &BytesN<
 ///
 /// Fast path: rows written since issue #831 carry a `StatusMembership`
 /// marker that stores the row's position, so `marker == position` proves
-/// membership with one small read and no `Invoice` decode. Any other case
-/// falls back to the invoice record's current `status`: rows written before
-/// markers existed (which may be stale, since the index used to be
-/// append-only) and the 8-byte projection aliasing documented on
-/// `status_membership_key`.
+/// membership with one small read and no `Invoice` decode. New rows use the
+/// full-id marker key and pre-#1434 rows use the legacy short-id key as a
+/// fallback. Any other case falls back to the invoice record's current
+/// `status`: rows written before markers existed (which may be stale, since
+/// the index used to be append-only).
 fn is_current_status_row(
     env: &Env,
     status: InvoiceStatus,
@@ -4930,6 +5444,13 @@ fn is_current_status_row(
             .extend_ttl(&marker_key, TTL_THRESHOLD, TTL_EXTEND_TO);
         return true;
     }
+    let legacy_key = legacy_status_membership_key(status, invoice_id);
+    if env.storage().persistent().get::<_, u32>(&legacy_key) == Some(position) {
+        env.storage()
+            .persistent()
+            .extend_ttl(&legacy_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        return true;
+    }
     env.storage()
         .persistent()
         .get::<_, Invoice>(&DataKey::Invoice(invoice_id.clone()))
@@ -4938,7 +5459,8 @@ fn is_current_status_row(
 
 /// Marks `invoice_id` as a member of `status` at row `position` of the status
 /// index, extending the entry's TTL with the same threshold/extension policy
-/// as the rest of invoice storage.
+/// as the rest of invoice storage. Writes the full-id key (issue #1434) and
+/// clears any superseded legacy short-id marker.
 fn write_status_membership(
     env: &Env,
     status: InvoiceStatus,

@@ -100,8 +100,8 @@ pub enum DataKey {
     /// (`register_issuer`, `register_buyer`, `batch_register_issuers` and
     /// `batch_register_buyers`) so the registry can be enumerated without an
     /// off-chain replay of the `issuer_registered` / `buyer_registered` event
-    /// stream. Entries are append-only: the registry has no deregistration
-    /// path, so an index slot is never rewritten or freed.
+    /// stream. Slots stay contiguous: `withdraw_registration` (#1263) moves
+    /// the role's last address into the withdrawn slot and frees the last one.
     ProfileIndex(Role, u32),
     /// Number of populated `ProfileIndex` slots for `role`.
     ///
@@ -146,10 +146,29 @@ pub enum DataKey {
     /// Ledger timestamp of the most recent verification-status change (#1117).
     /// Stored separately from [`Profile`] so existing profile storage decoding
     /// is preserved.
-    ///
-    /// Keep this variant last so the serialized discriminants of existing
-    /// storage keys remain unchanged.
     VerificationChangedAt(Address),
+    /// Optional ledger timestamp from which a verification is stale (#1260).
+    /// Absent means the verification does not expire. Stored separately from
+    /// [`Profile`] so existing profile storage decoding is preserved.
+    VerificationValidUntil(Address),
+    /// Ledger timestamp from which the address's temporary verifier permit is
+    /// no longer usable (#1259). Absent means no permit.
+    ///
+    /// Append new variants after this one so existing storage keys remain
+    /// unchanged.
+    VerifierPermit(Address),
+    /// `true` once `address` has ever held a verified profile. Retained across
+    /// revocation so `reinstate` only restores previously verified profiles.
+    EverVerified(Address),
+    /// Schema version marker for the address's profile record (#1121), read
+    /// with
+    /// [`RegistryContract::get_profile_schema_version`](crate::RegistryContract::get_profile_schema_version).
+    ///
+    /// Stored beside — not inside — `Profile` so existing `Profile` entries
+    /// keep decoding unchanged. Written as `1` on every registration path;
+    /// absent for records written before the marker existed, which read back
+    /// as `1`.
+    ProfileSchemaVersion(Address),
 }
 
 /// A proposed admin change waiting out its delay (#1124).
@@ -179,4 +198,30 @@ pub struct PendingAdminTransfer {
 pub enum MetadataKeyPolicy {
     Unrestricted,
     AllowlistV1,
+}
+
+/// Per-address status produced by
+/// [`RegistryContract::batch_verify_profiles`](crate::RegistryContract::batch_verify_profiles)
+/// (#1257).
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BatchVerifyStatus {
+    /// The `Pending` profile transitioned to `Verified`.
+    Verified,
+    /// The profile was already `Verified`; left unchanged.
+    AlreadyVerified,
+    /// The profile is `Revoked`; left unchanged (use `reinstate` to restore).
+    Revoked,
+    /// No profile is stored for this address; left unchanged.
+    NotFound,
+}
+
+/// Per-address outcome returned by
+/// [`RegistryContract::batch_verify_profiles`](crate::RegistryContract::batch_verify_profiles)
+/// (#1257).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BatchVerifyOutcome {
+    pub address: Address,
+    pub status: BatchVerifyStatus,
 }

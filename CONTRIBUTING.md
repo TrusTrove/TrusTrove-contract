@@ -70,18 +70,21 @@ cargo test --workspace
 Add positive and negative tests where applicable. New public functions must include
 rustdoc for arguments, authorization, panics, and return values.
 
-CI also measures line coverage with [cargo-tarpaulin](https://github.com/xd009642/tarpaulin).
-It never fails the build on a coverage number, but you can reproduce the report
-locally to check that new code is exercised:
-
+The coverage job requires **96.94% workspace line coverage**, including on
+forks without a Codecov token. The baseline on `8b6b8a4d` was 97.94%
+(4,554 of 4,650 lines). The floor allows one percentage point of variation.
+Run the same check locally with [cargo-tarpaulin](https://github.com/xd009642/tarpaulin).
 
 ```bash
 cargo install cargo-tarpaulin@0.32.7 --locked
-cargo tarpaulin --workspace --engine llvm --out html --output-dir coverage
+cargo tarpaulin --workspace --engine llvm --fail-under 96.94 --out html --output-dir coverage --timeout 300
 ```
 
-Open `coverage/tarpaulin-report.html` to see which lines are uncovered. The same
-report is published as the `coverage-report` artifact on every CI run.
+Open `coverage/tarpaulin-report.html` or download the CI `coverage-report`
+artifact to find uncovered lines. When coverage improves consistently on
+`main`, subtract one percentage point from the new baseline. If that raises
+the floor, update `--fail-under` in the coverage job in
+`.github/workflows/ci.yml` and the number and example here in the same PR.
 
 ## RUSTSEC advisory exceptions
 

@@ -112,22 +112,23 @@ pub enum DataKey {
     AgentRegistryContract,
     // Attestation recorded against a given invoice, keyed by invoice id.
     Attestation(BytesN<32>),
-    // O(1) status-membership marker: `(status, short invoice id)` -> the
-    // `u32` position of the invoice's row in the `StatusIndexEntry` array
-    // while it belongs to that status. Written when an invoice enters a
-    // status and removed when it leaves, replacing the full
-    // `StatusIndexEntry` scans previously used for duplicate, idempotency
-    // and removal-position checks (issues #831 / #835). Appended after every
-    // existing variant so already-deployed key discriminants stay stable.
+    // Legacy O(1) status-membership marker: `(status, short invoice id)` ->
+    // the `u32` position of the invoice's row in the `StatusIndexEntry` array
+    // while it belongs to that status. Superseded by `StatusMembershipFull`
+    // (issue #1434) and still read as a fallback for existing invoices.
+    // Appended after every earlier variant so already-deployed key
+    // discriminants stay stable.
     StatusMembership(InvoiceStatus, u64),
-    // O(1) issuer-index membership marker: `(issuer, short invoice id)` ->
-    // `true` while the invoice is in that issuer's index. Written by
-    // `extend_issuer_index` (issue #831). The issuer index is append-only,
-    // so a presence bit is sufficient — no stored position is needed.
+    // Legacy issuer-index membership marker: `(issuer, short invoice id)` ->
+    // `true` while the invoice is in that issuer's index. Superseded by
+    // `IssuerMembershipFull` (issue #1434) and still read as a fallback for
+    // existing invoices. Appended after every earlier variant so
+    // already-deployed key discriminants stay stable.
     IssuerMembership(Address, u64),
-    // O(1) buyer-index membership marker, mirroring `IssuerMembership`.
-    // Written by `extend_buyer_index` (issue #831). Appended after existing
-    // variants so already-deployed key discriminants stay stable.
+    // Legacy buyer-index membership marker, mirroring `IssuerMembership`.
+    // Superseded by `BuyerMembershipFull` (issue #1434) and still read as a
+    // fallback. Appended after existing variants so already-deployed key
+    // discriminants stay stable.
     BuyerMembership(Address, u64),
     DefaultGraceSeconds,
     SupportedAssetList,
@@ -154,6 +155,43 @@ pub enum DataKey {
     /// with `get_memo_hash`. Absent when the issuer passed `None` or the
     /// all-zero hash, so old invoice records without an entry decode unchanged.
     IssuerMemoHash(BytesN<32>),
+    /// Admin-configurable maximum permitted attestation risk score (in basis
+    /// points, `0..=10_000`) for `list_for_financing` (issue #1265). Stored in
+    /// instance storage; absent defaults to `10_000`.
+    MaxListingRiskScore,
+    /// Admin-configurable maximum cumulative due-date extension window in
+    /// seconds for `extend_due_date` (issue #1266). Stored in instance
+    /// storage; absent defaults to `DEFAULT_MAX_DUE_DATE_EXTENSION_SECONDS`.
+    MaxDueDateExtension,
+    /// Original pre-extension due date recorded on an invoice's first
+    /// `extend_due_date` call (issue #1266). Stored beside `Invoice` so
+    /// existing serialized `Invoice` records keep decoding unchanged while
+    /// cumulative extensions remain bounded against the original due date.
+    OriginalDueDate(BytesN<32>),
+    /// Full-ID issuer index membership marker (issue #1434):
+    /// `(issuer, invoice_id)` -> `true`. New writes use the full 32-byte id so
+    /// distinct invoices cannot alias even when their first 8 bytes match.
+    /// The legacy `IssuerMembership(Address, u64)` key is still read as a
+    /// fallback for markers written before this change.
+    IssuerMembershipFull(Address, BytesN<32>),
+    /// Full-ID buyer index membership marker (issue #1434), mirroring
+    /// `IssuerMembershipFull`.
+    BuyerMembershipFull(Address, BytesN<32>),
+    /// Full-ID status membership marker (issue #1434):
+    /// `(status, invoice_id)` -> row position in the status index. New writes
+    /// use the full 32-byte id; the legacy `StatusMembership(InvoiceStatus,
+    /// u64)` key is still read as a fallback.
+    StatusMembershipFull(InvoiceStatus, BytesN<32>),
+    /// Per-party proof-of-delivery evidence hash (issue #1433):
+    /// `(invoice_id, role)` -> `BytesN<32>`. The issuer and buyer each have
+    /// one write-once slot. The legacy `DeliveryEvidence(BytesN<32>)` key is
+    /// still read and treated as the issuer's/first entry.
+    DeliveryEvidenceByParty(BytesN<32>, RegistryRole),
+    /// Optional 32-byte purchase-order hash supplied at creation (issue #1142).
+    /// The inner `BytesN<32>` is the invoice ID. Value type: `BytesN<32>`, read
+    /// with `get_purchase_order_hash`. Absent when the buyer/issuer passed `None`
+    /// or the all-zero hash, so old invoice records without an entry decode unchanged.
+    PurchaseOrderHash(BytesN<32>),
 }
 
 /// Metadata describing a supported asset (optional asset code and decimals).
@@ -243,6 +281,16 @@ pub struct AttestationPayload {
     /// `env.ledger().timestamp() > valid_until`. Equality
     /// (`timestamp == valid_until`) is still valid.
     pub valid_until: u64,
+}
+
+/// Local mirror of the `Role` enum exposed by the registry contract's
+/// `get_role` view (issue #1264). Variant names must stay in sync with
+/// `trusttrove_registry::Role` so cross-contract decoding matches identically.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegistryRole {
+    Issuer,
+    Buyer,
 }
 
 /// Local mirror of the `Agent` record exposed by the agent-registry
@@ -434,7 +482,8 @@ pub struct InvoiceFundingEligibility {
     pub buyer_verified: bool,
     /// Whether the invoice funding asset is currently allow-listed.
     pub asset_supported: bool,
-    /// Whether the discount is within the invoice listing range `1..=5000`.
+    /// Whether the discount is within the invoice listing range
+    /// `1..=MAX_LISTING_DISCOUNT_BPS`.
     pub discount_bps_valid: bool,
     /// True when no invoice funding rejection reasons apply.
     pub is_eligible: bool,
@@ -503,4 +552,21 @@ pub enum DefaultEligibilityReason {
 pub struct DefaultEligibility {
     pub eligible: bool,
     pub reason: DefaultEligibilityReason,
+}
+
+/// Both parties' proof-of-delivery evidence hashes for an invoice (issue
+/// #1433), returned by
+/// [`InvoiceContract::get_delivery_evidence_record`](crate::InvoiceContract::get_delivery_evidence_record).
+///
+/// Each side has its own write-once slot, so one party recording evidence no
+/// longer blocks the other. A legacy single-slot entry written before this
+/// change is reported as `issuer` (the issuer's/first entry).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeliveryEvidenceRecord {
+    /// Evidence hash recorded by the invoice issuer, including a legacy
+    /// single-slot entry written before per-party slots existed.
+    pub issuer: Option<BytesN<32>>,
+    /// Evidence hash recorded by the invoice buyer.
+    pub buyer: Option<BytesN<32>>,
 }

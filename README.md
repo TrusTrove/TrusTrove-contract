@@ -71,7 +71,7 @@ Run any script from the repo root, e.g. `bash scripts/maintainer/create-contract
 Tracks verified SME issuers and buyers.
 
 ```
-initialize(admin)
+__constructor(admin) — sets admin, initial treasury, and default parameters
 register_issuer(address, metadata) → bool
 register_buyer(address, metadata) → bool
 batch_register_issuers(entries) → Vec<Address>   ← admin only, max 50, returns skipped
@@ -81,8 +81,10 @@ get_profile(address) → Profile
 has_profile(address) → bool                         ← true regardless of verification status
 get_profile_count(role) → u32                    ← issuers/buyers registered, O(1)
 list_profiles(role, start, limit) → Vec<Address> ← registration-ordered page, limit ≤ 50
+get_verification_status_batch(addresses) → Vec<VerificationStatus> ← ordered results, max 50
 revoke(address) → bool
 get_profile_version(address) → u64               ← per-profile update sequence number
+get_profile_schema_version(address) → u32        ← profile record schema version, default 1
 propose_admin(new_admin, delay) → u64            ← delayed admin change, delay ≥ 1 day
 accept_admin() / cancel_admin_transfer(caller)
 set_guardian(guardian) / freeze_admin() / unfreeze_admin()
@@ -107,6 +109,14 @@ set_metadata_key_policy(policy)                  ← Unrestricted (default) | Al
 - **Profile sequence numbers (#1128).** `get_profile_version(address)` starts
   at `1` on registration and increases by one per actual profile change, with
   a matching `profile_version` event, so consumers can detect missed updates.
+- **Profile schema version (#1121).** `get_profile_schema_version(address)`
+  returns the layout version of the stored profile record. Newly registered
+  profiles (single or batch, issuer or buyer) are stamped with `1`, the
+  current `Profile` layout. Profiles registered before the marker existed have
+  no stored marker and read back as `1`. The marker lives in its own
+  `ProfileSchemaVersion(address)` key, so existing `Profile` entries decode
+  unchanged. Reading a missing or unregistered profile panics with
+  `NotFound`.
 - **Metadata key policy (#1120).** `set_metadata_key_policy(AllowlistV1)`
   restricts registration and update metadata to the documented keys `name`,
   `legal_name`, `email`, `phone`, `website`, `country`, `jurisdiction`,
@@ -125,6 +135,16 @@ then page through `list_profiles(role, start, limit)` with `limit ≤ 50`
 are never indexed twice, pages are contiguous and non-overlapping, and revoked
 profiles remain enumerated (revocation flips verification, it does not
 deregister the profile).
+
+**Client dashboards can batch verification status reads.**
+`get_verification_status_batch(addresses)` accepts up to 50 addresses and
+returns one `VerificationStatus` per input address in the same order, so a
+dashboard does not need one RPC call per counterparty. Missing profiles are
+reported as `Unregistered` without failing the batch, duplicate addresses
+produce repeated results, and an existing profile's TTL is extended as on the
+single-address view. The view requires no authorization, emits no events, and
+writes no new storage; more than 50 addresses is rejected with
+`BatchSizeExceeded`.
 
 **Revocation is prospective, not retroactive.** `is_verified()` is re-checked
 at every point where new business gets committed — `invoice.create()`,
@@ -151,12 +171,15 @@ Created → Listed → Funded → Active → Confirmed → Repaid
 ```
 
 ```
-create(issuer, buyer, face_value, due_date, funding_asset) → invoice_id
+create(issuer, buyer, face_value, due_date, funding_asset, memo_hash) → invoice_id  ← role-verified issuer & buyer
 batch_create(issuer, entries) → Vec<invoice_id>   ← atomic, max 50 entries
 submit_attestation(invoice_id, payload, signature) → bool
-list_for_financing(invoice_id, discount_bps) → bool
+list_for_financing(invoice_id, discount_bps) → bool  ← enforces max listing risk score cap
 delist(invoice_id) → bool   ← issuer only, Listed → Created before funding
 batch_list_for_financing(entries) → Vec<invoice_id>  ← tolerant, max 50 entries
+extend_due_date(invoice_id, new_due_date) → bool     ← dual issuer+buyer auth, bounded extension
+set_max_listing_risk_score(max_risk_score) / get_max_listing_risk_score() → u32
+set_max_due_date_extension(max_extension) / get_max_due_date_extension() → u64
 mark_funded(invoice_id, funded_amount) → bool   ← pool_contract only
 mark_shipped(invoice_id) → bool
 confirm_delivery(invoice_id, confirmer) → bool  ← dual confirmation required
@@ -211,10 +234,16 @@ loop {
 
 #### `list_for_financing(invoice_id, discount_bps) → bool`
 - Marks a `Created` invoice as available for financing (`Listed` status).
-- `discount_bps`: Annualized discount rate in basis points (valid range: `1..=5000`, where 5,000 = 50% max). `0` panics with `InvalidDiscount` and values above 5,000 panic with `DiscountTooHigh`.
+- `discount_bps`: Annualized discount rate in basis points (valid range: `1..=MAX_LISTING_DISCOUNT_BPS`, where 5,000 = 50% max). `0` panics with `InvalidDiscount` and values above `MAX_LISTING_DISCOUNT_BPS` panic with `DiscountTooHigh`.
 - Only the invoice `issuer` can call this.
 - Requires invoice to be in `Created` status.
 - Requires an active, non-expired risk attestation from an authorized Underwrite agent (`AttestationExpired` (#30) if its `valid_until` has passed).
+- Enforces the admin-configured maximum attestation risk score (`get_max_listing_risk_score()`, defaulting to `10_000` bps); over-limit listings are rejected with `RiskScoreTooHigh` (#37) before any status change (#1265).
+
+#### `extend_due_date(invoice_id, new_due_date) → bool`
+- Allows both the invoice `issuer` and `buyer` (dual authorization) to mutually extend `due_date` before repayment or default (`Created`, `Listed`, `Funded`, `Active`, or `Confirmed`) without altering `face_value` or other financing terms (#1266).
+- `new_due_date` must be strictly greater than both the current `due_date` and the ledger timestamp (`InvalidDueDate` (#7) otherwise), and cumulative extensions may not exceed `original_due_date + get_max_due_date_extension()` (`DueDateExtensionExceeded` (#38) otherwise; default cap is 90 days, admin-configurable up to 365 days via `set_max_due_date_extension`).
+- Emits `due_date_extended(invoice_id, old_due_date, new_due_date)`.
 
 #### `delist(invoice_id) → bool`
 - Withdraws a `Listed` invoice from financing before it is funded and returns it to `Created` (#1145).
@@ -308,7 +337,7 @@ if client.exists(&invoice_id) {
 
 #### `batch_list_for_financing(entries) → Vec<invoice_id>`
 - `entries`: up to `MAX_BATCH_SIZE` (50) tuples of `(invoice_id, discount_bps)`.
-- **Tolerant**: entries that fail validation (already listed, no attestation, discount of 0 or above 5,000) are skipped, not reverted. Returns the IDs that failed, in entry order; an empty result means every entry listed.
+- **Tolerant**: entries that fail validation (already listed, no attestation, discount of 0 or above `MAX_LISTING_DISCOUNT_BPS`) are skipped, not reverted. Returns the IDs that failed, in entry order; an empty result means every entry listed.
 - Each listed invoice's own `issuer` authorizes, but only **once per distinct issuer** per batch.
 
 #### `get_issuer_invoice_ids(address, page, page_size) → Vec<invoice_id>`
@@ -364,7 +393,7 @@ Read-only views (`get_locked`, `get_lock_record`, `get_lock_expiration`, `has_lo
 
 ### pool_contract
 
-When upgrading a pool that predates the lifetime funding counter, the admin must call `backfill_cumulative_funded` once with the sum of successful `invoice_funded` event amounts before relying on the realized-loss ratio. Fresh pools initialize the counter automatically.
+When upgrading a pool that predates the lifetime funding counter, the admin must call `backfill_cumulative_funded` once with the sum of successful `invoice_funded` event amounts before relying on the realized-loss ratio. Fresh pools set the counter in the constructor automatically.
 
 USDC liquidity pool where LP shares are a SEP-41 transferable token. Share price grows as invoices repay.
 
@@ -375,6 +404,7 @@ preview_withdraw_breakdown(lp, shares) → WithdrawalPreview  ← principal/yiel
 withdraw(lp, shares) → usdc_amount
 fund_invoice(invoice_id) → bool         ← re-verifies issuer & buyer against registry_contract
 batch_fund_invoice(invoice_ids) → Vec<invoice_id>  ← permissionless, max 50 entries
+batch_fund_invoice_tolerant(invoice_ids) → (Vec<invoice_id>, Vec<(invoice_id, FundingRejectionReason)>)  ← skips ineligible entries, max 50 entries
 receive_repayment(invoice_id, amount) → bool  ← invoice_contract only
 receive_repayment_with_refund(invoice_id, amount, refund, buyer) → bool ← invoice_contract only
 handle_default(invoice_id) → bool
@@ -395,15 +425,21 @@ transfer_shares(from, to, amount) → ()      ← non-standard legacy alias of t
 approve(from, spender, amount, expiration_ledger) → ()   ← SEP-41 grant
 allowance(from, spender) → i128                          ← 0 when spent/expired
 transfer_from(spender, from, to, amount) → ()            ← spender auth, spends grant
-decimals() → u32                     ← per-instance, set at initialize
-name() → String                      ← set at initialize()
-symbol() → String                    ← set at initialize()
+decimals() → u32                     ← per-instance, set in constructor
+name() → String                      ← set in constructor
+symbol() → String                    ← set in constructor
 ```
 
 The funding preflight views are permissionless and read-only. The maximum
 fundable amount uses the same rounded basis-point cap as `fund_invoice`, while
 the eligibility result includes the invoice's computed amount, pool capacity,
 asset match, current utilization, and any applicable rejection reasons.
+
+`batch_fund_invoice_tolerant` runs the same pre-checks as `fund_invoice` for each
+entry, funds every eligible invoice, and returns `(funded, skipped)`. Each
+skipped entry is `(invoice_id, FundingRejectionReason)`; a skipped entry leaves
+no pool or escrow state behind. Unlike `batch_fund_invoice`, one ineligible or
+capacity-blocked entry does not stop later entries from being attempted.
 
 `preview_withdraw_breakdown(lp, shares)` is also permissionless and read-only.
 It returns `WithdrawalPreview { usdc_amount, principal_amount, yield_amount }`
@@ -429,30 +465,42 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `register_buyer` | `register_buyer(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `update_profile` | `update_profile(address: Address, metadata: Map<String, String>) -> bool` |
 | Registry | `update_metadata` | `update_metadata(address: Address, metadata: Map<String, String>) -> bool` |
+| Registry | `withdraw_registration` | `withdraw_registration(address: Address, index: u32) -> bool` |
 | Registry | `remove_metadata_key` | `remove_metadata_key(address: Address, metadata_key: String) -> bool` |
 | Registry | `get_metadata_key_count` | `get_metadata_key_count(address: Address) -> u32` |
+| Registry | `get_metadata` | `get_metadata(address: Address, key: String) -> Option<String>` |
 | Registry | `batch_get_metadata_key` | `batch_get_metadata_key(addresses: Vec<Address>, metadata_key: String) -> Vec<(Address, Option<String>)>` |
 | Registry | `get_profile_metadata_hash` | `get_profile_metadata_hash(address: Address) -> BytesN<32>` |
 | Registry | `get_registered_at` | `get_registered_at(address: Address) -> u64` |
 | Registry | `get_profile` | `get_profile(address: Address) -> Profile` |
 | Registry | `has_profile` | `has_profile(address: Address) -> bool` |
 | Registry | `is_verified` | `is_verified(address: Address) -> bool` |
+| Registry | `is_verified_for_role` | `is_verified_for_role(address: Address, role: Role) -> bool` |
 | Registry | `get_verified_since` | `get_verified_since(address: Address) -> Option<u64>` |
 | Registry | `get_verification_changed_at` | `get_verification_changed_at(address: Address) -> Option<u64>` |
+| Registry | `renew_verification` | `renew_verification(address: Address, valid_until: Option<u64>) -> bool` |
+| Registry | `get_verification_valid_until` | `get_verification_valid_until(address: Address) -> Option<u64>` |
 | Registry | `get_verification_status` | `get_verification_status(address: Address) -> VerificationStatus` |
+| Registry | `get_verification_status_batch` | `get_verification_status_batch(addresses: Vec<Address>) -> Vec<VerificationStatus>` |
 | Registry | `get_role` | `get_role(address: Address) -> Role` |
 | Registry | `get_profile_count` | `get_profile_count(role: Role) -> u32` |
+| Registry | `batch_get_profile_roles` | `batch_get_profile_roles(addresses: Vec<Address>) -> Vec<(Address, Option<Role>)>` |
 | Registry | `list_profiles` | `list_profiles(role: Role, start: u32, limit: u32) -> Vec<Address>` |
 | Registry | `revoke` | `revoke(address: Address) -> bool` |
+| Registry | `batch_revoke` | `batch_revoke(addresses: Vec<Address>) -> Vec<Address>` |
 | Registry | `revoke_with_reason` | `revoke_with_reason(address: Address, reason_hash: BytesN<32>) -> bool` |
 | Registry | `get_revocation_reason_hash` | `get_revocation_reason_hash(address: Address) -> Option<BytesN<32>>` |
 | Registry | `reinstate` | `reinstate(address: Address) -> bool` |
 | Registry | `verify_profile` | `verify_profile(caller: Address, address: Address, verify: bool) -> bool` |
+| Registry | `batch_verify_profiles` | `batch_verify_profiles(addresses: Vec<Address>) -> Vec<BatchVerifyOutcome>` |
 | Registry | `transfer_ownership` | `transfer_ownership(new_admin: Address) -> ()` |
 | Registry | `transfer_admin` | `transfer_admin(new_admin: Address) -> ()` |
 | Registry | `set_verifier` | `set_verifier(verifier: Address) -> ()` |
 | Registry | `remove_verifier` | `remove_verifier() -> ()` |
 | Registry | `get_verifier` | `get_verifier() -> Option<Address>` |
+| Registry | `issue_verifier_permit` | `issue_verifier_permit(verifier: Address, expires_at: u64) -> ()` |
+| Registry | `revoke_verifier_permit` | `revoke_verifier_permit(verifier: Address) -> ()` |
+| Registry | `get_verifier_permit` | `get_verifier_permit(verifier: Address) -> Option<u64>` |
 | Registry | `pause` | `pause() -> ()` |
 | Registry | `unpause` | `unpause() -> ()` |
 | Registry | `propose_admin` | `propose_admin(new_admin: Address, delay: u64) -> u64` |
@@ -469,6 +517,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Registry | `get_metadata_key_policy` | `get_metadata_key_policy() -> MetadataKeyPolicy` |
 | Registry | `get_allowed_metadata_keys` | `get_allowed_metadata_keys() -> Option<Vec<String>>` |
 | Registry | `get_profile_version` | `get_profile_version(address: Address) -> u64` |
+| Registry | `get_profile_schema_version` | `get_profile_schema_version(address: Address) -> u32` |
 | Registry | `get_admin` | `get_admin() -> Address` |
 | Invoice | `__constructor` | `__constructor(admin: Address, registry_contract: Address) -> ()` |
 | Invoice | `get_admin` | `get_admin() -> Option<Address>` |
@@ -493,6 +542,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `set_asset_metadata` | `set_asset_metadata(asset: Address, code: Option<String>, decimals: Option<u32>) -> ()` |
 | Invoice | `get_asset_metadata` | `get_asset_metadata(asset: Address) -> Option<AssetMetadata>` |
 | Invoice | `create` | `create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
+| Invoice | `create_with_po_hash` | `create_with_po_hash(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>, po_hash: BytesN<32>) -> BytesN<32>` |
 | Invoice | `create_with_memo` | `create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>` |
 | Invoice | `batch_create` | `batch_create(issuer: Address, entries: Vec<(Address, u128, u64, Address)>) -> Vec<BytesN<32>>` |
 | Invoice | `list_for_financing` | `list_for_financing(invoice_id: BytesN<32>, discount_bps: u32) -> bool` |
@@ -506,10 +556,13 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_issuer_confirmed_at` | `get_issuer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_buyer_confirmed_at` | `get_buyer_confirmed_at(invoice_id: BytesN<32>) -> Option<u64>` |
 | Invoice | `get_memo_hash` | `get_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `get_purchase_order_hash` | `get_purchase_order_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_issuer_memo_hash` | `get_issuer_memo_hash(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
 | Invoice | `get_default_eligibility` | `get_default_eligibility(invoice_id: BytesN<32>) -> DefaultEligibility` |
 | Invoice | `record_delivery_evidence` | `record_delivery_evidence(invoice_id: BytesN<32>, actor: Address, evidence_hash: BytesN<32>) -> bool` |
 | Invoice | `get_delivery_evidence` | `get_delivery_evidence(invoice_id: BytesN<32>) -> Option<BytesN<32>>` |
+| Invoice | `get_delivery_evidence_record` | `get_delivery_evidence_record(invoice_id: BytesN<32>) -> DeliveryEvidenceRecord` |
+| Invoice | `get_delivery_evidence_for_party` | `get_delivery_evidence_for_party(invoice_id: BytesN<32>, party: RegistryRole) -> Option<BytesN<32>>` |
 | Invoice | `repay_partial` | `repay_partial(invoice_id: BytesN<32>, amount: u128) -> bool` |
 | Invoice | `repay` | `repay(invoice_id: BytesN<32>) -> bool` |
 | Invoice | `repay_early` | `repay_early(invoice_id: BytesN<32>) -> bool` |
@@ -524,6 +577,11 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Invoice | `get_expiry_window` | `get_expiry_window() -> u64` |
 | Invoice | `set_max_invoice_lifetime` | `set_max_invoice_lifetime(lifetime: u64) -> ()` |
 | Invoice | `get_max_invoice_lifetime` | `get_max_invoice_lifetime() -> u64` |
+| Invoice | `set_max_listing_risk_score` | `set_max_listing_risk_score(max_risk_score: u32) -> ()` |
+| Invoice | `get_max_listing_risk_score` | `get_max_listing_risk_score() -> u32` |
+| Invoice | `set_max_due_date_extension` | `set_max_due_date_extension(max_extension: u64) -> ()` |
+| Invoice | `get_max_due_date_extension` | `get_max_due_date_extension() -> u64` |
+| Invoice | `extend_due_date` | `extend_due_date(invoice_id: BytesN<32>, new_due_date: u64) -> bool` |
 | Invoice | `expire_listing` | `expire_listing(invoice_id: BytesN<32>, caller: Address) -> bool` |
 | Invoice | `get_status` | `get_status(invoice_id: BytesN<32>) -> u32` |
 | Invoice | `has_status_membership` | `has_status_membership(status: InvoiceStatus, invoice_id: BytesN<32>) -> bool` |
@@ -580,6 +638,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_min_lock_amount` | `get_min_lock_amount() -> u128` |
 | Escrow | `get_last_release_recipient` | `get_last_release_recipient(invoice_id: BytesN<32>) -> Option<Address>` |
 | Escrow | `get_custody_coverage` | `get_custody_coverage(invoice_id: BytesN<32>) -> CustodyCoverage` |
+| Escrow | `get_release_to_issuer_preview` | `get_release_to_issuer_preview(invoice_id: BytesN<32>, recipient: Address) -> ReleaseToIssuerPreview` |
 | Escrow | `release_after_timeout` | `release_after_timeout(invoice_id: BytesN<32>) -> bool` |
 | Escrow | `pause` | `pause() -> ()` |
 | Escrow | `unpause` | `unpause() -> ()` |
@@ -600,8 +659,11 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Escrow | `get_history_page` | `get_history_page(invoice_id: BytesN<32>, offset: u32, limit: u32) -> (Vec<EscrowEvent>, u32)` |
 | Escrow | `get_release_authorization` | `get_release_authorization(caller: Address) -> ReleaseAuthorization` |
 | Pool | `__constructor` | `__constructor(admin: Address, invoice_contract: Address, escrow_contract: Address, funding_asset: Address, registry_contract: Address, treasury: Address, min_initial_deposit: u128, share_name: String, share_symbol: String, share_decimals: u32) -> ()` |
+| Pool | `set_deposit_lock_period` | `set_deposit_lock_period(lock_period_secs: u64) -> ()` |
+| Pool | `get_deposit_lock_period` | `get_deposit_lock_period() -> u64` |
 | Pool | `get_funding_asset` | `get_funding_asset() -> Address` |
 | Pool | `get_usdc_asset` | `get_usdc_asset() -> Address` |
+| Pool | `get_funding_asset_decimals` | `get_funding_asset_decimals() -> u32` |
 | Pool | `decimals` | `decimals() -> u32` |
 | Pool | `name` | `name() -> String` |
 | Pool | `symbol` | `symbol() -> String` |
@@ -618,6 +680,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `preview_deposit` | `preview_deposit(usdc_amount: u128) -> u128` |
 | Pool | `preview_withdraw` | `preview_withdraw(shares: u128) -> u128` |
 | Pool | `preview_withdraw_breakdown` | `preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview` |
+| Pool | `withdraw_with_min_amount` | `withdraw_with_min_amount(lp: Address, shares: u128, min_amount: u128) -> u128` |
 | Pool | `withdraw` | `withdraw(lp: Address, shares: u128) -> u128` |
 | Pool | `transfer` | `transfer(from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `transfer_shares` | `transfer_shares(from: Address, to: Address, amount: i128) -> ()` |
@@ -626,6 +689,7 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `transfer_from` | `transfer_from(spender: Address, from: Address, to: Address, amount: i128) -> ()` |
 | Pool | `fund_invoice` | `fund_invoice(invoice_id: BytesN<32>) -> bool` |
 | Pool | `batch_fund_invoice` | `batch_fund_invoice(invoice_ids: Vec<BytesN<32>>) -> Vec<BytesN<32>>` |
+| Pool | `batch_fund_invoice_tolerant` | `batch_fund_invoice_tolerant(invoice_ids: Vec<BytesN<32>>) -> (Vec<BytesN<32>>, Vec<(BytesN<32>, FundingRejectionReason)>)` |
 | Pool | `receive_repayment` | `receive_repayment(invoice_id: BytesN<32>, amount: u128) -> bool` |
 | Pool | `receive_repayment_with_refund` | `receive_repayment_with_refund(invoice_id: BytesN<32>, amount: u128, refund: u128, buyer: Address) -> bool` |
 | Pool | `backfill_funded_invoice_buyer` | `backfill_funded_invoice_buyer(invoice_id: BytesN<32>) -> bool` |
@@ -640,18 +704,27 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool | `get_lifetime_deposited_volume` | `get_lifetime_deposited_volume() -> u128` |
 | Pool | `get_lifetime_withdrawn_volume` | `get_lifetime_withdrawn_volume() -> u128` |
 | Pool | `get_lifetime_repaid_volume` | `get_lifetime_repaid_volume() -> u128` |
+| Pool | `get_lifetime_funded_volume` | `get_lifetime_funded_volume() -> u128` |
+| Pool | `get_lifetime_refund_volume` | `get_lifetime_refund_volume() -> u128` |
+| Pool | `get_min_retained_liquidity` | `get_min_retained_liquidity() -> u128` |
+| Pool | `set_min_retained_liquidity` | `set_min_retained_liquidity(amount: u128) -> ()` |
+| Pool | `get_lp_deposit_cap` | `get_lp_deposit_cap() -> u128` |
+| Pool | `set_lp_deposit_cap` | `set_lp_deposit_cap(amount: u128) -> ()` |
 | Pool | `get_lp_position` | `get_lp_position(lp: Address) -> LPPosition` |
 | Pool | `get_utilization_rate` | `get_utilization_rate() -> u32` |
 | Pool | `get_max_fundable_amount` | `get_max_fundable_amount() -> u128` |
 | Pool | `get_funding_eligibility` | `get_funding_eligibility(invoice_id: BytesN<32>) -> FundingEligibility` |
 | Pool | `get_suggested_discount_bps` | `get_suggested_discount_bps() -> u32` |
 | Pool | `get_funded_amount` | `get_funded_amount(invoice_id: BytesN<32>) -> Option<u128>` |
+| Pool | `get_funding_timestamp` | `get_funding_timestamp(invoice_id: BytesN<32>) -> Option<u64>` |
 | Pool | `set_max_utilization` | `set_max_utilization(admin: Address, new_cap_bps: u32) -> bool` |
 | Pool | `set_protocol_fee` | `set_protocol_fee(fee_bps: u32, treasury: Address) -> bool` |
 | Pool | `get_protocol_fee_bps` | `get_protocol_fee_bps() -> u32` |
 | Pool | `get_treasury` | `get_treasury() -> Address` |
 | Pool | `set_max_time_to_maturity` | `set_max_time_to_maturity(max_seconds: u64) -> bool` |
 | Pool | `get_max_time_to_maturity` | `get_max_time_to_maturity() -> u64` |
+| Pool | `set_min_time_to_maturity` | `set_min_time_to_maturity(min_seconds: u64) -> bool` |
+| Pool | `get_min_time_to_maturity` | `get_min_time_to_maturity() -> u64` |
 | Pool | `set_max_invoice_exposure` | `set_max_invoice_exposure(max_bps: u32) -> bool` |
 | Pool | `get_max_invoice_exposure_bps` | `get_max_invoice_exposure_bps() -> u32` |
 | Pool | `set_max_loss_threshold` | `set_max_loss_threshold(threshold_bps: Option<u32>) -> bool` |
@@ -670,10 +743,16 @@ These are client-facing signatures: the framework-provided env: Env parameter is
 | Pool Factory | `get_aggregate_stats` | `get_aggregate_stats() -> Vec<(Address, PoolStats)>` |
 | Pool Factory | `list_assets` | `list_assets() -> Vec<Address>` |
 
-**Total: 248 public entry points across five deployable contracts.**
+**Total: 285 public entry points across five deployable contracts.**
 
 The shared TTL crate (contracts/ttl/src/lib.rs) exports only the THRESHOLD and EXTEND_TO constants. It is a workspace utility, not a callable contract API, so it has no entry-point group in this table.
 <!-- END GENERATED CONTRACT API -->
+
+**API compatibility notes for the table above:**
+
+- Invoice `get_admin() -> Option<Address>` retains its existing ABI for current client bindings and deployment verification. It returns `Some(admin)` after construction and `None` if absent; registry, escrow and pool return `Address` or abort with `NotInitialized`.
+- Pool `get_fee_bps()` is a compatibility alias for the live `get_protocol_fee_bps()` value used in settlement.
+- Pool `get_treasury_address()` is a deprecated compatibility alias for `get_treasury()`, which new integrations should use.
 
 ---
 
@@ -726,7 +805,7 @@ Pool ──[shares]──► LP
 ```
 
 #### Step 2 — Create & List (no funds move)
-The issuer creates an invoice (recording `face_value`, `due_date`, `buyer`, `funding_asset`), then lists it with a `discount_bps` (between 1 and 5,000, representing 0.01% to 50% max yield) expressing the yield they will give up in exchange for immediate liquidity. A zero discount fails with `InvoiceError::InvalidDiscount`, and `discount_bps > 5000` fails with `InvoiceError::DiscountTooHigh`.
+The issuer creates an invoice (recording `face_value`, `due_date`, `buyer`, `funding_asset`), then lists it with a `discount_bps` (between 1 and `MAX_LISTING_DISCOUNT_BPS` = 5,000, representing 0.01% to 50% max yield) expressing the yield they will give up in exchange for immediate liquidity. A zero discount fails with `InvoiceError::InvalidDiscount`, and `discount_bps > MAX_LISTING_DISCOUNT_BPS` fails with `InvoiceError::DiscountTooHigh`.
 
 
 Before listing, an Underwrite agent must sign an `AttestationPayload` (v2 layout: `domain_separator`, `invoice_id`, `contract_address`, `network_id`, `risk_score`, `evidence_hash`, `agent_id`, `nonce`, `valid_until`) off-chain with a secp256k1 key. `contract_address` and `network_id` bind the signature to one deployed invoice contract on one network, so attestations cannot replay across testnet/mainnet or redeploys (issue #822); `valid_until` (seconds, ledger timestamp) bounds how long the assessment unlocks listing (issue #823). Anyone can relay this signature via `submit_attestation`, which recovers the signer and verifies it against the agent-registry contract (deployed separately from the `underwrite-contract` repo). The agent-registry address is configured via `set_agent_registry_contract` (admin-only). `list_for_financing` panics with `VerificationRequired` until a valid attestation exists for the invoice, and with `AttestationExpired` once the stored attestation's `valid_until` has passed. The exact interface the agent-registry must implement, and the payload/signature scheme agents must sign, are specified in [Agent-Registry Interface](./docs/AGENT_REGISTRY_INTERFACE.md).
@@ -995,7 +1074,7 @@ TrusTrove is in active development on Stellar testnet. Several centralization tr
 
 ### Admin key controls critical operations
 
-The deployer wallet that calls `initialize()` on each contract becomes its `admin`. That single key currently controls:
+The deployer wallet that deploys each contract with the admin key set in the constructor becomes its `admin`. That single key currently controls:
 
 - Registering and revoking verified issuers/buyers (`registry_contract`)
 - Emergency pausing of all four contracts (the escrow circuit breaker landed in issue #716)
@@ -1037,7 +1116,7 @@ If you want to contribute to governance design, open an issue tagged `complexity
 
 All four contracts — `pool`, `invoice`, `registry`, and `escrow` — expose admin-gated `pause() / unpause()` entry points backed by the shared [`trusttrove-pause`](contracts/pause) crate (issues #713, #714, #715, #716). While paused, every state-changing call reverts with `ContractPaused` while read-only views remain live.
 
-The escrow covers `initialize`, `lock`, `release_to_issuer`, `release_to_pool`, and `handle_default`, so a compromised escrow admin or a stuck release path can be frozen without touching funds already locked — `get_locked` stays readable throughout.
+The escrow's `__constructor__` sets `initialize`, `lock`, `release_to_issuer`, `release_to_pool`, and `handle_default`, so a compromised escrow admin or a stuck release path can be frozen without touching funds already locked — `get_locked` stays readable throughout.
 
 **Roadmap:** Back the admin key with a multi-sig.
 
@@ -1088,7 +1167,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 
 | Code | Variant | Description |
 |:---:|---|---|
-| 1 | `AlreadyInitialized` | Contract has already been initialized |
+| 1 | `AlreadyInitialized` | Contract has already been constructed (via `__constructor`)
 | 2 | `NotFound` | Invoice record or configuration key was not found |
 | 3 | `NotAuthorized` | Caller lacks required authorization |
 | 4 | `IssuerNotVerified` | Issuer is not verified in the registry contract |
@@ -1107,7 +1186,7 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 | 17 | `CounterOverflow` | Internal invoice ID counter exceeded limit |
 | 18 | `InvalidExpiryWindow` | Expiry window parameter is invalid |
 | 19 | `InvalidParticipants` | Issuer and buyer cannot be the same address |
-| 20 | `NotInitialized` | Contract has not been initialized |
+| 20 | `NotInitialized` | Contract has not been constructed (no `__constructor` call)
 | 21 | `UntrustedSigner` | Attestation signer does not match a verified agent |
 | 22 | `AlreadyAttested` | Invoice already has an attestation recorded |
 | 23 | `VerificationRequired` | Listing requires a valid underwriting attestation |
@@ -1118,6 +1197,14 @@ If you have questions, reach us on Telegram: **[t.me/trusttrove](https://t.me/tr
 | 28 | `BatchSizeExceeded` | Batch entry point was given more than `MAX_BATCH_SIZE` (50) entries |
 | 29 | `PayloadBindingMismatch` | Attestation payload bound to a different contract address or network (issue #822) |
 | 30 | `AttestationExpired` | Attestation payload/record past its `valid_until` at submission or listing (issue #823) |
+| 31 | `InvalidRiskScore` | Attestation payload or `set_max_listing_risk_score` risk score exceeds 10,000 bps |
+| 32 | `InvalidRecoveryId` | Signature recovery id is outside Soroban's supported range (`0..=3`) |
+| 33 | `BuyerAcknowledgementRequired` | Listing is blocked until the buyer acknowledges the invoice |
+| 34 | `InvalidEvidenceHash` | Proof-of-delivery evidence hash is invalid (e.g. all zeros) |
+| 35 | `EvidenceAlreadyRecorded` | Proof-of-delivery evidence hash has already been recorded for this invoice |
+| 36 | `InvalidPartyRole` | Party's registry role does not match its invoice role (`issuer` must be `Role::Issuer`, `buyer` must be `Role::Buyer`, issue #1264) |
+| 37 | `RiskScoreTooHigh` | Invoice attestation `risk_score` exceeds the admin-configured listing risk score cap (issue #1265) |
+| 38 | `DueDateExtensionExceeded` | Requested `new_due_date` exceeds the maximum cumulative extension from the original due date (issue #1266) |
 
 #### Pool Contract (`PoolError`)
 
