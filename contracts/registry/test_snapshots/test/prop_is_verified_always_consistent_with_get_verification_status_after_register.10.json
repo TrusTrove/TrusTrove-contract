@@ -37,7 +37,16 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "G_____PxTu"
+                      },
+                      "val": {
+                        "string": "GgN573__j8__K"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -134,7 +143,16 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "G_____PxTu"
+                            },
+                            "val": {
+                              "string": "GgN573__j8__K"
+                            }
+                          }
+                        ]
                       }
                     },
                     {

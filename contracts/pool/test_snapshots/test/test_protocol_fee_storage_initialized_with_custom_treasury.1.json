@@ -339,18 +339,6 @@
                         "key": {
                           "vec": [
                             {
-                              "symbol": "DepositLockPeriod"
-                            }
-                          ]
-                        },
-                        "val": {
-                          "u64": "0"
-                        }
-                      },
-                      {
-                        "key": {
-                          "vec": [
-                            {
                               "symbol": "EscrowContract"
                             }
                           ]
@@ -394,16 +382,6 @@
                         "val": {
                           "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
                         }
-                      },
-                      {
-                        "key": {
-                          "vec": [
-                            {
-                              "symbol": "MaxLossThresholdBps"
-                            }
-                          ]
-                        },
-                        "val": "void"
                       },
                       {
                         "key": {

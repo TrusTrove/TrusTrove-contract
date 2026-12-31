@@ -31,7 +31,7 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_issuer",
+              "function_name": "register_buyer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
@@ -40,10 +40,26 @@
                   "map": [
                     {
                       "key": {
-                        "string": "s_tBDM_cu3"
+                        "string": "g9QbR_8_"
                       },
                       "val": {
-                        "string": "BzwJB"
+                        "string": "wwPEi3s6zi3xC_i9"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "n"
+                      },
+                      "val": {
+                        "string": "ht9BqI_"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "u_tj8R"
+                      },
+                      "val": {
+                        "string": "08CgS"
                       }
                     }
                   ]
@@ -503,51 +519,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -586,10 +557,26 @@
                         "map": [
                           {
                             "key": {
-                              "string": "s_tBDM_cu3"
+                              "string": "g9QbR_8_"
                             },
                             "val": {
-                              "string": "BzwJB"
+                              "string": "wwPEi3s6zi3xC_i9"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "n"
+                            },
+                            "val": {
+                              "string": "ht9BqI_"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "u_tj8R"
+                            },
+                            "val": {
+                              "string": "08CgS"
                             }
                           }
                         ]
@@ -600,7 +587,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 2
+                        "u32": 3
                       }
                     },
                     {
@@ -632,7 +619,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Issuer"
+                      "symbol": "Buyer"
                     }
                   ]
                 }
@@ -656,7 +643,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Issuer"
+                          "symbol": "Buyer"
                         }
                       ]
                     }
@@ -685,7 +672,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Issuer"
+                      "symbol": "Buyer"
                     }
                   ]
                 },
@@ -712,7 +699,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Issuer"
+                          "symbol": "Buyer"
                         }
                       ]
                     },
