@@ -87,10 +87,13 @@ Only the stored admin address may call this function.
 
 | Function | Contract | Why |
 |----------|----------|-----|
-| `revoke` | Registry | Prevents unauthorised removal of profiles |
+| `revoke`, `batch_revoke` | Registry | Prevents unauthorised removal of profiles |
 | `reinstate` | Registry | Kept admin-only (not delegated to the verifier role, #732) |
 | `set_verifier`, `remove_verifier` | Registry | Assigning the verifier role is an admin decision (#732) |
-| `batch_register_issuers` | Registry | Batch operations gated by admin |
+| `issue_verifier_permit`, `revoke_verifier_permit` | Registry | Granting temporary verification authority is an admin decision (#1259) |
+| `renew_verification` | Registry | Verification expiry is admin policy; verifiers cannot lift it (#1260) |
+| `batch_register_issuers`, `batch_register_buyers` | Registry | Batch operations gated by admin |
+| `batch_verify_profiles` | Registry | Cohort batch verification gated by admin (#1257) |
 | `set_pool_contract` | Invoice | Wiring a new pool changes fund flows |
 | `set_expiry_window` | Invoice | Configuration parameter |
 | `fund_invoice` | Pool | (*currently*) Capital allocation from pool |
@@ -107,11 +110,19 @@ to an operational key without exposing admin powers (#732).
 |----------|----------|-----|
 | `verify_profile` | Registry | Day-to-day verification; the verifier cannot transfer admin/ownership, pause, revoke, reinstate or reassign the role |
 
-> **Note:** `verify_profile(caller, address, false)` also marks a profile
-> revoked, so a verifier *can* un-verify a profile through this path. The
+> **Note:** `verify_profile(caller, address, false)` marks a previously
+> verified profile revoked, so a verifier *can* un-verify a profile through
+> this path. Rejecting a `Pending` profile leaves it `Pending` and never makes
+> it eligible for `reinstate`. The
 > dedicated `revoke` / `reinstate` entry points (and their `address_revoked` /
 > `address_reinstated` events) stay admin-only, and the admin can remove a
 > misbehaving verifier at any time with `remove_verifier`.
+
+> **Temporary permits (#1259):** an address holding an unexpired
+> `DataKey::VerifierPermit` may also call `verify_profile`, but only with
+> `verify = true` on a non-revoked profile. It can neither revoke a profile nor
+> undo a revocation. Expiry uses ledger time and `revoke_verifier_permit` takes
+> effect immediately.
 
 ### Pattern C — Cross-Contract Auth (`contract.require_auth()`)
 
@@ -201,7 +212,7 @@ Any account can call these.
 
 | Function | Contract | Notes |
 |----------|----------|-------|
-| `get_profile`, `is_verified`, `get_verification_status`, `get_admin`, `get_verifier` | Registry | Read-only views |
+| `get_profile`, `is_verified`, `is_verified_for_role`, `get_verification_status`, `get_verification_status_batch`, `get_admin`, `get_verifier`, `get_metadata` | Registry | Read-only views |
 | `get`, `exists`, `get_status`, `get_face_value`, `get_discount_bps`, `get_funding_asset`, `get_issuer`, `get_by_status`, `get_invoice_ids_by_status`, `get_by_issuer`, `get_issuer_invoice_ids`, `get_by_buyer`, `get_buyer_invoice_ids`, `get_invoice_count_by_issuer`, `get_invoice_count_by_buyer`, `get_counts`, `get_expiry_window`, `get_attestation_evidence_hash`, `get_listing_expiry_preview`, `get_funding_eligibility`, `get_repayment_eligibility` | Invoice | Read-only views |
 | `get_locked`, `get_history` | Escrow | Read-only views |
 | `get_stats`, `get_lp_position`, `get_utilization_rate`, `get_usdc_asset` | Pool | Read-only views |
@@ -228,15 +239,17 @@ is the pre-registration state rather than a profile state.
 |------|-------------|----|---------------|
 | `Unregistered` | [`register_issuer`](../contracts/registry/src/lib.rs) / [`register_buyer`](../contracts/registry/src/lib.rs) | `Pending` | The registered address itself (self-auth) |
 | `Unregistered` | `batch_register_issuers` / `batch_register_buyers` | `Pending` | Admin only |
-| `Pending` | `verify_profile(caller, address, true)` | `Verified` | Admin or verifier (#732) |
-| `Pending` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
-| `Pending` | `revoke` | `Pending` (no-op — a never-verified profile is untouched) | Admin only |
-| `Pending` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated; use `verify_profile` to verify a `Pending` profile | Admin only |
-| `Verified` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only `Revoked` profiles may be reinstated | Admin only |
+| `Pending` | `withdraw_registration(address, index)` | `Unregistered` (#1263) | The registered address itself (self-auth) |
+| `Pending` | `verify_profile(caller, address, true)` | `Verified` | Admin, verifier (#732) or permit holder (#1259) |
+| `Pending` | `verify_profile(caller, address, false)` | `Pending` (rejected, still unverified) | Admin or verifier (#732) |
+| `Pending` | `revoke` | `Revoked` (never-verified; not eligible for `reinstate`) | Admin only |
+| `Pending` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only a previously verified `Revoked` profile may be reinstated; use `verify_profile` to verify a `Pending` profile | Admin only |
+| `Verified` | `reinstate` | Rejected with `InvalidStateTransition` (#982) — only a previously verified `Revoked` profile may be reinstated | Admin only |
 | `Verified` | `revoke` | `Revoked` | Admin only |
 | `Verified` | `verify_profile(caller, address, false)` | `Revoked` | Admin or verifier (#732) |
-| `Verified` | `verify_profile(caller, address, true)` | `Verified` (no state change, but a `profile_verified` event is re-emitted per call, #987) | Admin or verifier (#732) |
-| `Revoked` | `reinstate` | `Verified` | Admin only |
+| `Verified` | `verify_profile(caller, address, true)` | `Verified` (no state change, but a `profile_verified` event is re-emitted per call, #987) | Admin, verifier (#732) or permit holder (#1259) |
+| `Verified` | `renew_verification` | `Verified`; sets or removes the time from which `is_verified` returns `false` (#1260) | Admin only |
+| `Revoked` | `reinstate` | `Verified` (previously verified profiles only; never-verified revoked profiles are rejected with `InvalidStateTransition`) | Admin only |
 | `Revoked` | `verify_profile(caller, address, true)` | `Verified` | Admin or verifier (#732) |
 | `Revoked` | `revoke` | `Revoked` (idempotent no-op, no event re-emitted) | Admin only |
 
@@ -266,6 +279,23 @@ Notes:
 ## Attack Vectors
 
 ### 1. Admin Key Compromise
+
+## Permissionless Entry Points
+
+The following entry points are permissionless (no `require_auth`) and mutate state. For each, the table lists the preconditions, what an arbitrary caller can influence (timing, ordering, griefing), and current mitigations. Gaps are linked to open issues where relevant.
+
+| Entry point | Preconditions | Potential abuse (what attacker can influence) | Current mitigations | Issue gaps |
+|-------------|---------------|-----------------------------------------------|----------------------|------------|
+| `pool.fund_invoice` | Invoice must be `Listed`; asset must match pool's asset; pool must have sufficient available liquidity. | An attacker could flood the pool with funding requests, exhausting liquidity and preventing legitimate invoices from being funded (liquidation griefing). They could also fund invoices with very low discount (`discount_bps` near 0) to deploy LP capital at near‑zero yield, especially before a min‑discount floor is set. | Eligibility checks (listed status, asset match, utilization cap, min‑discount floor via `pool.set_min_discount`). `batch_fund_invoice` caps entries at 50. | Issue #829 (min‑discount floor), #1184 (max time‑to‑maturity). |
+| `pool.batch_fund_invoice` | Same as `fund_invoice` but up to 50 invoices in one call. | Batch could be used to front‑run many invoices at once, rapidly draining pool liquidity or forcing a utilization cap breach. | Same eligibility checks per entry; batch stops early if liquidity exhausted, returning funded IDs. | — |
+| `invoice.submit_attestation` | No authorisation required; anyone may call. The signature is verified against the agent‑registry; a mismatched contract address or network causes `PayloadBindingMismatch`. | An attacker could submit a forged attestation with a wrong contract address, causing `VerificationRequired` for legitimate listings or blocking legitimate invoices from being listed. | Payload binding to contract address and network (`#822`); attestation validity check against agent‑registry; `AttestationExpired` (#823) staleness. | — |
+| `invoice.trigger_default` | Invoice status must be `Funded`, `Active`, or `Confirmed`; current ledger timestamp must be `>= due_date`. | An attacker could trigger default early (just after `due_date`), causing the pool to book an immediate LP capital loss and the issuer to lose the funded amount prematurely. | Due‑date guard (`now >= due_date`); default processes only once per invoice; pool accounts loss as unrecoverable LP capital. | — |
+| `escrow.release_after_timeout` | Invoice must have a lock older than `locked_at + timeout_window` (default 30 days, max 365 days). | An attacker could call this early if the timeout window is set very low, retrieving a lock before its intended time and returning funds to the pool, disrupting the issuer’s expected payout schedule. | Timeout window is admin‑configurable via `set_timeout_window`; default 30 days; cap at 365 days. Calls revert if `now < locked_at + timeout_window`. | — |
+| `pool.reconcile_donation` | No explicit preconditions beyond pool having unaccounted token balance. | An attacker could call this repeatedly to probe the pool's balance or cause unnecessary storage writes, albeit without moving funds. | Function checks that an unaccounted balance exists before reconciling; returns `NoDonationToReconcile` if none. | — |
+| `pool.backfill_funded_invoice_buyer` | Invoice must be funded and its buyer must not yet have a backfill record. | An attacker could call this to inflate the cumulative funded amount for a given invoice, potentially skewing utilization or loss ratios. | Function verifies invoice funding status and that a backfill has not already been recorded; only admin‑or‑pool‑contract may call in practice. | — |
+
+*Mitigations are those present in the current code base; any remaining risk is tracked in the issue column.*
+
 
 **Risk:** The admin key controls profile revocations, pool funding,
 and ownership transfer. Compromise of this key has a high blast radius.

@@ -197,6 +197,24 @@ pub enum DataKey {
     /// new funding is allowed (issue #1289). Unset means disabled. Appended
     /// after `MinFundPrincipal` to keep existing discriminants stable.
     MaxLossThresholdBps,
+    LifetimeRefundVolume,
+    MinRetainedLiquidity,
+    LpDepositCap,
+    /// Admin-configured per-LP deposit lock period in seconds (issue #1283).
+    /// Deposits made before this duration elapses cannot be withdrawn.
+    DepositLockPeriod,
+    /// Timestamp or ledger timestamp when an LP's active deposit unlocks (issue #1283).
+    LPUnlockTime(Address),
+    /// Admin-configured minimum remaining time to maturity, in seconds, that
+    /// an invoice must have when `fund_invoice` funds it (issue #1183).
+    /// `0` (the default when never set) means unrestricted. Appended after
+    /// the previously added pool policy keys to keep existing discriminants stable.
+    MinTimeToMaturity,
+    /// Ledger timestamp at which this pool advanced funds to an invoice
+    /// (issue #1186). Written together with `FundedInvoice` and removed when
+    /// the active funding record is settled or defaulted. Appended after
+    /// `MinTimeToMaturity` to keep existing discriminants stable.
+    FundedInvoiceAt(BytesN<32>),
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -308,6 +326,12 @@ pub enum FundingRejectionReason {
     /// threshold (issue #1289).
     MaxLossExceeded,
     Overflow,
+    UnderMinimumFunding,
+    InvoiceExposureLimitExceeded,
+    /// The invoice does not exist in the configured invoice contract. Only
+    /// returned by `batch_fund_invoice_tolerant`, which skips a missing id
+    /// instead of reverting the whole batch.
+    InvoiceNotFound,
 }
 
 /// Read-only snapshot of an invoice's current funding eligibility.

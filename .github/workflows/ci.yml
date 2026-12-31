@@ -103,6 +103,9 @@ jobs:
       - name: Check generated contract API documentation
         run: python3 scripts/generate_contract_api.py --check
 
+      - name: Check error-code reference documentation
+        run: python3 scripts/generate_errors.py --check
+
       - name: Test contract API generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_contract_api.py'
 
@@ -111,6 +114,15 @@ jobs:
 
       - name: Test event schema checker
         run: python3 -m unittest discover -s scripts -p 'test_check_event_schema.py'
+
+      # Issue #1016: fail when a public Soroban entry point is added,
+      # removed, or re-signed without the reviewed manifest being
+      # regenerated (and a review note added to the PR).
+      - name: Check public Soroban API surface snapshot
+        run: python3 scripts/check_api_surface.py --check
+
+      - name: Test API surface checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_api_surface.py'
 
       - name: Test TypeScript bindings generator
         run: python3 -m unittest discover -s scripts -p 'test_generate_ts_bindings.py'
@@ -279,6 +291,7 @@ jobs:
         run: |
           cargo tarpaulin --workspace \
             --engine llvm \
+            --fail-under 96.94 \
             --out lcov --out html --out xml \
             --output-dir coverage \
             --timeout 300
@@ -299,47 +312,6 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage/cobertura.xml
           fail_ci_if_error: true
-
-  integration-test:
-    name: integration-test
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Resolve Rust toolchain from rust-toolchain.toml
-        id: toolchain
-        run: |
-          channel=$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' rust-toolchain.toml)
-          if [ -z "$channel" ]; then
-            echo "::error::Could not read channel from rust-toolchain.toml"
-            exit 1
-          fi
-          if [[ ! "$channel" =~ ^(nightly(-[0-9]{4}-[0-9]{2}-[0-9]{2})?|beta(-[0-9]{4}-[0-9]{2}-[0-9]{2})?|stable|[0-9]+\.[0-9]+(\.[0-9]+)?)$ ]]; then
-            echo "::error::Invalid toolchain channel format: $channel"
-            exit 1
-          fi
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: ${{ steps.toolchain.outputs.channel }}
-          targets: wasm32v1-none
-          components: clippy, rustfmt
-
-      - name: Ensure wasm32v1-none target
-        env:
-          TOOLCHAIN: ${{ steps.toolchain.outputs.channel }}
-        run: rustup target add wasm32v1-none --toolchain "$TOOLCHAIN"
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: integration-test
-
-      - name: Run cross-contract integration tests
-        run: cargo test -p trusttrove-integration-tests -- --nocapture
 
   cargo-audit-nightly:
     name: cargo-audit (nightly)

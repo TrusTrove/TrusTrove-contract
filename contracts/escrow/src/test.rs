@@ -20,9 +20,9 @@ use soroban_sdk::{
 
 use crate::types::LegacyEscrowEvent;
 use crate::{
-    CustodyCoverage, DataKey, EscrowAction, EscrowContract, EscrowContractClient, EscrowEvent,
-    EscrowRecord, ReleaseAuthorization, DEFAULT_TIMEOUT_WINDOW_SECONDS, MAX_TIMEOUT_WINDOW_SECONDS,
-    TTL_EXTEND_TO, TTL_THRESHOLD,
+    CustodyCoverage, DataKey, EscrowAction, EscrowContract, EscrowContractClient, EscrowError,
+    EscrowEvent, EscrowRecord, ReleaseAuthorization, ReleaseToIssuerPreview,
+    DEFAULT_TIMEOUT_WINDOW_SECONDS, MAX_TIMEOUT_WINDOW_SECONDS, TTL_EXTEND_TO, TTL_THRESHOLD,
 };
 
 #[contract]
@@ -2184,6 +2184,114 @@ fn test_get_locked_returns_zero_for_unknown_id() {
     assert_eq!(client.get_locked(&unknown_id), 0);
 }
 
+// ---------------------------------------------------------------------------
+//  ISSUE #1192: RELEASE-TO-ISSUER PREVIEW
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_release_to_issuer_preview_reports_locked_amount_and_valid_recipient() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 200);
+    let amount = 5_000_000u128;
+    client.lock(&invoice_id, &amount, &issuer);
+
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+    assert_eq!(
+        preview,
+        ReleaseToIssuerPreview {
+            locked_amount: amount,
+            recipient_valid: true,
+        }
+    );
+}
+
+#[test]
+fn test_release_to_issuer_preview_rejects_wrong_issuer() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 201);
+    client.lock(&invoice_id, &1_000_000u128, &issuer);
+    let other = Address::generate(&env);
+
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &other);
+    assert_eq!(preview.locked_amount, 1_000_000);
+    assert!(!preview.recipient_valid);
+
+    // The preview agrees with the write path: the same recipient is rejected.
+    assert_eq!(
+        client.try_release_to_issuer(&invoice_id, &other),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            crate::EscrowError::InvalidRecipient as u32
+        )))
+    );
+}
+
+#[test]
+fn test_release_to_issuer_preview_rejects_reserved_recipients() {
+    let (env, client, _admin, pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 202);
+    client.lock(&invoice_id, &1_000_000u128, &issuer);
+
+    for reserved in [client.address.clone(), pool, usdc_id] {
+        let preview = client.get_release_to_issuer_preview(&invoice_id, &reserved);
+        assert_eq!(preview.locked_amount, 1_000_000);
+        assert!(!preview.recipient_valid);
+    }
+
+    // The pinned invoice contract is reserved too, once the admin sets it.
+    let invoice_contract = env.register(MockCaller, ());
+    client.set_invoice_contract(&invoice_contract);
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &invoice_contract);
+    assert!(!preview.recipient_valid);
+}
+
+#[test]
+fn test_release_to_issuer_preview_without_lock_returns_zero() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let unknown = generate_invoice_id(&env, 203);
+
+    let preview = client.get_release_to_issuer_preview(&unknown, &issuer);
+    assert_eq!(
+        preview,
+        ReleaseToIssuerPreview {
+            locked_amount: 0,
+            recipient_valid: true,
+        }
+    );
+}
+
+/// The view never authorizes or transfers: balances and the lock record are
+/// unchanged, and it still works when the contract is paused.
+#[test]
+fn test_release_to_issuer_preview_is_pure_and_works_while_paused() {
+    let (env, client, _admin, _pool, issuer, usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 204);
+    let amount = 2_000_000u128;
+    client.lock(&invoice_id, &amount, &issuer);
+    let escrow_before = get_balance(&env, &usdc_id, &client.address);
+    let issuer_before = get_balance(&env, &usdc_id, &issuer);
+
+    client.pause();
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+
+    assert_eq!(preview.locked_amount, amount);
+    assert!(preview.recipient_valid);
+    assert_eq!(client.get_locked(&invoice_id), amount);
+    assert_eq!(get_balance(&env, &usdc_id, &client.address), escrow_before);
+    assert_eq!(get_balance(&env, &usdc_id, &issuer), issuer_before);
+}
+
+#[test]
+fn test_release_to_issuer_preview_zero_after_release() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 205);
+    client.lock(&invoice_id, &1_000_000u128, &issuer);
+    client.release_to_issuer(&invoice_id, &issuer);
+
+    let preview = client.get_release_to_issuer_preview(&invoice_id, &issuer);
+    assert_eq!(preview.locked_amount, 0);
+    assert!(preview.recipient_valid);
+}
+
 #[test]
 fn test_get_lock_record_returns_active_amount_and_timestamp() {
     let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
@@ -2567,6 +2675,54 @@ fn test_get_history_extends_ttl() {
     assert!(
         ttl_after_read >= TTL_EXTEND_TO - 1_000,
         "history TTL should be extended close to EXTEND_TO, got {ttl_after_read}"
+    );
+}
+
+/// Issue #1010: `get_history` must renew an existing audit log that already
+/// contains both a lock and a release event. Indexer and dispute workflows
+/// read old escrow activity through this view, so the read has to carry the
+/// `History` key back to the configured target TTL without altering the
+/// stored entries.
+#[test]
+fn test_get_history_renews_existing_audit_log_after_lock_and_release() {
+    let (env, client, _admin, _pool, issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 1010);
+    let amount: u128 = 1_000_000_000;
+
+    // Create a lock and a release event so the audit log holds two entries.
+    client.lock(&invoice_id, &amount, &issuer);
+    client.release_to_issuer(&invoice_id, &issuer);
+
+    let history_before = client.get_history(&invoice_id);
+    assert_eq!(history_before.len(), 2);
+    assert_eq!(history_before.get(0).unwrap().action, EscrowAction::Locked);
+    assert_eq!(
+        history_before.get(1).unwrap().action,
+        EscrowAction::ReleasedToIssuer
+    );
+
+    // Reduce the History TTL to 50 remaining ledgers by advancing the ledger
+    // sequence, the repo's deterministic TTL-drain idiom.
+    let contract_id = client.address.clone();
+    let key = DataKey::History(invoice_id.clone());
+    let ttl_before_drain: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + ttl_before_drain - 50);
+    let ttl_before_read: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    assert_eq!(ttl_before_read, 50, "history TTL should be drained to 50");
+
+    // The read returns the audit log unchanged...
+    let history_after = client.get_history(&invoice_id);
+    assert_eq!(history_after, history_before);
+
+    // ...and renews the key to the configured target TTL.
+    let ttl_after_read: u32 =
+        env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
+    assert_eq!(
+        ttl_after_read, TTL_EXTEND_TO,
+        "get_history should renew the History key to TTL_EXTEND_TO"
     );
 }
 
@@ -2996,6 +3152,73 @@ fn prop_escrow_balance_equals_sum_of_locked_records() {
         })
         .unwrap();
 }
+
+/// Issue #1018: `lock` takes a `u128` amount but forwards it to the token
+/// contract as `i128`. Amounts across the representable range must transfer
+/// exactly; zero and values above `i128::MAX` must be rejected with the typed
+/// `InvalidAmount` error before any token call, storage write, or history
+/// append happens.
+#[test]
+fn prop_lock_amount_boundaries_transfer_exactly_or_reject_without_mutation() {
+    let i128_max = i128::MAX as u128;
+    let amounts = prop_oneof![
+        Just(0u128),
+        Just(1u128),
+        Just(i128_max),
+        Just(i128_max + 1),
+        Just(u128::MAX),
+        1u128..=1_000_000_000_000u128,
+        (i128_max + 1)..=u128::MAX,
+    ];
+    let mut runner = TestRunner::new(ProptestConfig::with_cases(10));
+    runner
+        .run(&amounts, |amount| {
+            let (env, client, _admin, pool, issuer, usdc_id) = setup();
+            // Seed the pool with the largest representable token balance so
+            // every accepted boundary amount transfers with no mock overflow.
+            env.as_contract(&usdc_id, || {
+                env.storage()
+                    .persistent()
+                    .set(&BalanceKey(pool.clone()), &i128::MAX);
+            });
+            let invoice_id = generate_invoice_id(&env, 1018);
+            let pool_before = get_balance(&env, &usdc_id, &pool);
+            let escrow_before = get_balance(&env, &usdc_id, &client.address);
+
+            let result = client.try_lock(&invoice_id, &amount, &issuer);
+            if amount == 0 || amount > i128_max {
+                prop_assert_eq!(
+                    result.err().and_then(|e| e.ok()),
+                    Some(soroban_sdk::Error::from(EscrowError::InvalidAmount))
+                );
+                prop_assert!(!client.has_lock(&invoice_id));
+                prop_assert_eq!(client.get_locked(&invoice_id), 0);
+                prop_assert!(client.get_history(&invoice_id).is_empty());
+                prop_assert_eq!(get_balance(&env, &usdc_id, &pool), pool_before);
+                prop_assert_eq!(get_balance(&env, &usdc_id, &client.address), escrow_before);
+            } else {
+                prop_assert!(matches!(result, Ok(Ok(true))));
+                // The exact amount moved pool -> escrow and is what got stored.
+                prop_assert_eq!(client.get_locked(&invoice_id), amount);
+                let history = client.get_history(&invoice_id);
+                prop_assert_eq!(history.len(), 1);
+                let event = history.get(0).unwrap();
+                prop_assert_eq!(event.action, EscrowAction::Locked);
+                prop_assert_eq!(event.amount, amount);
+                prop_assert_eq!(
+                    get_balance(&env, &usdc_id, &pool),
+                    pool_before - amount as i128
+                );
+                prop_assert_eq!(
+                    get_balance(&env, &usdc_id, &client.address),
+                    escrow_before + amount as i128
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
 // ============== ISSUE #716: EMERGENCY PAUSE / UNPAUSE ==============
 
 #[test]

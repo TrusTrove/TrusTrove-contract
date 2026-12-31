@@ -31,7 +31,7 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_issuer",
+              "function_name": "register_buyer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
@@ -40,26 +40,42 @@
                   "map": [
                     {
                       "key": {
-                        "string": "C"
+                        "string": "C__zh"
                       },
                       "val": {
-                        "string": "4mcU6"
+                        "string": "6J76I_00_9327_Vkaqc"
                       }
                     },
                     {
                       "key": {
-                        "string": "THR6nvUeC"
+                        "string": "Q"
                       },
                       "val": {
-                        "string": "2FXF_K1vxIrgFaI_"
+                        "string": "EQ28UAiRL5"
                       }
                     },
                     {
                       "key": {
-                        "string": "_PD"
+                        "string": "__N"
                       },
                       "val": {
-                        "string": "QO8_Hmh_O_s_sD"
+                        "string": "7xb2D_U_uAf_0b6Wq51"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "jHmWO"
+                      },
+                      "val": {
+                        "string": "3eoLP__6g3hL"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "lj0dgq_3"
+                      },
+                      "val": {
+                        "string": "__4_8_A__zCjJ79m"
                       }
                     }
                   ]
@@ -162,26 +178,42 @@
                         "map": [
                           {
                             "key": {
-                              "string": "C"
+                              "string": "C__zh"
                             },
                             "val": {
-                              "string": "4mcU6"
+                              "string": "6J76I_00_9327_Vkaqc"
                             }
                           },
                           {
                             "key": {
-                              "string": "THR6nvUeC"
+                              "string": "Q"
                             },
                             "val": {
-                              "string": "2FXF_K1vxIrgFaI_"
+                              "string": "EQ28UAiRL5"
                             }
                           },
                           {
                             "key": {
-                              "string": "_PD"
+                              "string": "__N"
                             },
                             "val": {
-                              "string": "QO8_Hmh_O_s_sD"
+                              "string": "7xb2D_U_uAf_0b6Wq51"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "jHmWO"
+                            },
+                            "val": {
+                              "string": "3eoLP__6g3hL"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "lj0dgq_3"
+                            },
+                            "val": {
+                              "string": "__4_8_A__zCjJ79m"
                             }
                           }
                         ]
@@ -192,7 +224,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 0
+                        "u32": 1
                       }
                     },
                     {
@@ -224,7 +256,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Issuer"
+                      "symbol": "Buyer"
                     }
                   ]
                 }
@@ -248,7 +280,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Issuer"
+                          "symbol": "Buyer"
                         }
                       ]
                     }
@@ -277,7 +309,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Issuer"
+                      "symbol": "Buyer"
                     }
                   ]
                 },
@@ -304,7 +336,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Issuer"
+                          "symbol": "Buyer"
                         }
                       ]
                     },
@@ -316,6 +348,51 @@
                 "durability": "persistent",
                 "val": {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              }
+            },
+            "ext": "v0"
+          },
+          2000000
+        ]
+      ],
+      [
+        {
+          "contract_data": {
+            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+            "key": {
+              "vec": [
+                {
+                  "symbol": "ProfileSchemaVersion"
+                },
+                {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                }
+              ]
+            },
+            "durability": "persistent"
+          }
+        },
+        [
+          {
+            "last_modified_ledger_seq": 0,
+            "data": {
+              "contract_data": {
+                "ext": "v0",
+                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                "key": {
+                  "vec": [
+                    {
+                      "symbol": "ProfileSchemaVersion"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                    }
+                  ]
+                },
+                "durability": "persistent",
+                "val": {
+                  "u32": 1
                 }
               }
             },

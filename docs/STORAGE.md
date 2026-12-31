@@ -58,7 +58,7 @@ All contracts follow a consistent TTL extension pattern:
 
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
-| `Admin` | `Address` | Contract admin address | `initialize()` |
+| `Admin` | `Address` | Contract admin address | set in constructor |
 | `Verifier` | `Address` | Optional verifier role | `set_verifier()` |
 | `Guardian` | `Address` | Optional emergency guardian (#1125) | `set_guardian()` |
 | `AdminFrozen` | `bool` | `true` while the guardian has frozen admin-only writes | `freeze_admin()` / `unfreeze_admin()` |
@@ -85,11 +85,37 @@ All contracts follow a consistent TTL extension pattern:
   stored profile. Profiles registered before #1128 have no entry and report
   `0` until their first change.
 
+#### Profile Schema Version Marker (#1121)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `ProfileSchemaVersion(Address)` | `u32` | Profile record layout version, read with `get_profile_schema_version(address)` |
+
+- Stored beside `Profile(Address)`, not inside it, so existing `Profile`
+  entries decode unchanged after the upgrade.
+- Set to `1` (`PROFILE_SCHEMA_VERSION_V1`) on every registration path and
+  removed by `withdraw_registration`. Profiles registered before #1121 have
+  no entry and read back as `1`.
+- Reading an unregistered address panics with `NotFound`; a read does not
+  write a marker for legacy records.
+
+#### Verification Expiry and Verifier Permits (#1260, #1259)
+
+| DataKey | Type | Description |
+|---------|------|-------------|
+| `VerificationValidUntil(Address)` | `u64` | Ledger timestamp from which `is_verified` returns `false`; absent means no expiry |
+| `VerifierPermit(Address)` | `u64` | Ledger timestamp from which the holder's temporary verify permit is unusable; absent means no permit |
+
+- Both are separate persistent keys, so existing `Profile` entries decode
+  unchanged and existing verifications do not expire.
+- Both bounds are exclusive: the verification or permit is valid while the
+  ledger timestamp is below the stored value.
+
 #### Profile Enumeration Index
 
 | DataKey | Type | Description |
 |---------|------|-------------|
-| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order |
+| `ProfileIndex(Role, u32)` | `Address` | The `index`-th registered address for `Role::Issuer` / `Role::Buyer`, in registration order until a withdrawal reorders it |
 | `ProfileCount(Role)` | `u32` | Number of populated `ProfileIndex` slots for that role |
 
 Both keys are written by **every** registration path (`register_issuer`,
@@ -163,6 +189,56 @@ profiles does not fetch every full `Profile`. Semantics:
   (extending their TTL when present), so existing stored profiles keep
   decoding unchanged.
 
+#### Single metadata field lookup (#1256)
+
+`get_metadata(address, key) -> Option<String>` exposes one metadata entry for
+a single profile without decoding the full map off-chain:
+
+- Returns `Some(value)` if the profile exists and stores `key`, or `None` if
+  the profile exists without `key`.
+- Panics with `RegistryError::NotFound` (`#3`) if no profile exists for
+  `address`, `RegistryError::InvalidMetadata` (`#6`) if `key` is empty or
+  longer than 64 characters, and `RegistryError::NotInitialized` (`#4`) if
+  uninitialized.
+- Extends both `Profile(address)` TTL and instance TTL on a successful profile
+  lookup; rejected calls leave storage and TTLs untouched.
+
+#### Batch verification status view (#1122)
+
+`get_verification_status_batch(addresses) -> Vec<VerificationStatus>` is a
+bounded read-only view that returns one status per input address in input
+order, so a dashboard can inspect up to 50 counterparties in one call. Each
+value uses the same semantics as `get_verification_status`: `Unregistered` for
+an address with no stored profile, `Pending` for a registered but unverified
+profile, `Verified` for a verified profile (including an expired one, because
+this is the audit view), and `Revoked` for a revoked profile.
+
+- Missing profiles are reported as `Unregistered` without failing the batch;
+  duplicate addresses produce duplicate results.
+- At most 50 addresses per call (the same cap as the other batch views); more
+  panics with `BatchSizeExceeded`. An empty vector returns an empty result.
+- No authorization is required, no event is emitted, and no storage key or
+  `Profile` encoding changes: the view reads existing `Profile(Address)`
+  entries, extending their TTL when present. Missing addresses create no
+  storage, and the call does not change profile versions or verification
+  timestamps.
+
+#### Batch revocation (#1254) and batch verification (#1257)
+
+- `batch_revoke(addresses) -> Vec<Address>` is an admin-only, bounded (≤ 50)
+  atomic batch revocation. It pre-checks that every address is registered
+  (panicking with `NotFound` before any write if any is missing), transitions
+  `Verified` and `Pending` profiles to `Revoked` (emitting one
+  `address_revoked` event and one `profile_version` bump per actual change),
+  and returns already-revoked addresses in encounter order.
+- `batch_verify_profiles(addresses) -> Vec<BatchVerifyOutcome>` is an
+  admin-only, bounded (≤ 50) batch approval for cohorts. It rejects duplicate
+  addresses up front with `DuplicateAddress` (`#18`), verifies `Pending`
+  profiles using the same state/event path as `verify_profile(..., true)`,
+  leaves `AlreadyVerified`, `Revoked`, and `NotFound` addresses untouched, and
+  returns per-address `BatchVerifyOutcome { address, status }` entries in input
+  order.
+
 `reinstate(address)` transition rule (#982): only a `Revoked` profile may be
 reinstated (to `Verified`). Calling it on a `Pending` or already `Verified`
 profile panics with `InvalidStateTransition` (`#17`) instead of silently
@@ -235,29 +311,37 @@ let status = if !profile_exists {
 
 #### Indexing Notes
 
-- Profiles are looked up by `is_verified(address)`; the per-role
-  `ProfileIndex` / `ProfileCount` keys back the enumeration views
+- Profiles are looked up by `is_verified(address)` and
+  `is_verified_for_role(address, role)` (#1255, which checks
+  `verified() && !revoked() && role() == role` against `packed_flags` and
+  returns `false` for missing, pending, revoked, or role-mismatched profiles);
+  the per-role `ProfileIndex` / `ProfileCount` keys back the enumeration views
   `get_profile_count(role)` and `list_profiles(role, start, limit)`.
 - `list_profiles` returns pages of at most 50 addresses (the same cap as the
   batch registration entry points) and panics with `PageSizeExceeded` (`#8`)
   above it, so a single call can never walk the whole index. Pages are
   contiguous and non-overlapping: page `n` is
   `list_profiles(role, n * limit, limit)`.
-- The index is append-only. The registry has no deregistration path —
-  `revoke` only flips the profile's verification flags — so a slot is never
-  rewritten or freed, and revoked profiles stay enumerated.
+- `withdraw_registration(address, index)` (#1263) is the only path that frees
+  a slot, and only for `Pending` profiles. It moves the role's last address
+  into slot `index` and decrements `ProfileCount(role)`, so the index stays
+  contiguous. `revoke` only flips the profile's verification flags, so revoked
+  profiles stay enumerated.
 - `get_profile(address)` returns the full `Profile` struct or panics with
   `NotFound` if absent.
 - `get_role(address)` returns the decoded `Issuer` or `Buyer` role, or panics
   with `NotFound` if no profile exists. It reads the stored profile directly
   and does not require authorization.
-- `get_verification_status(address)` returns a three-valued enum
-  (`Unregistered`, `Verified`, `Revoked`).
+- `get_verification_status(address)` returns the recorded state
+  (`Unregistered`, `Pending`, `Verified`, `Revoked`).
+  `get_verification_status_batch(addresses)` returns up to 50 of these results
+  in input order, reporting missing entries as `Unregistered`.
 
 ### Storage Key Count
 
-**Approximately 3 keys per registered address** — one `Profile` record, one
-`ProfileIndex(role, n)` slot and one `ProfileVersion(address)` counter —
+**Approximately 4 keys per registered address** — one `Profile` record, one
+`ProfileIndex(role, n)` slot, one `ProfileVersion(address)` counter and one
+`ProfileSchemaVersion(address)` marker —
 **plus 2 constant `ProfileCount(role)` keys**
 (one per role) that exist once the first profile of that role is registered.
 
@@ -270,11 +354,13 @@ let status = if !profile_exists {
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin | `initialize()` |
-| `RegistryContract` | `Address` | Registry contract address | `initialize()` |
+| `RegistryContract` | `Address` | Registry contract address | set in constructor |
 | `PoolContract` | `Address` | Pool contract address | `set_pool_contract()` |
-| `Counter` | `u64` | Monotonically increasing invoice counter | `initialize()`, incremented on `create()` |
-| `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800`) | `set_expiry_window()` |
+| `Counter` | `u64` | Monotonically increasing invoice counter | set in constructor, incremented on `create()` |
+| `ExpiryWindow` | `u64` | Listing expiry window in seconds (default `604800` = `DEFAULT_LISTING_EXPIRY_WINDOW_SECONDS`) | `set_expiry_window()` |
 | `BuyerAcknowledgementRequired` | `bool` | Whether new listings require buyer acknowledgement (default `false`) | `set_buyer_acknowledgement()` |
+| `MaxListingRiskScore` | `u32` | Maximum attestation risk score (in basis points, `0..=10_000`) allowed by `list_for_financing()` (default `10_000`, issue #1265) | `set_max_listing_risk_score()` |
+| `MaxDueDateExtension` | `u64` | Maximum cumulative due-date extension window in seconds for `extend_due_date()` (default `7_776_000` = 90 days, capped at 365 days, issue #1266) | `set_max_due_date_extension()` |
 | `SupportedAssetCount` | `u32` | Number of supported funding assets | `add_supported_asset()` |
 | `SupportedAsset(Address)` | `bool` | True if the asset is allowed for new invoices. *Note: Under the `pool_factory` model, an asset listed here should also be registered via `pool_factory::register_asset` to ensure `fund_invoice` is reachable.* | `add_supported_asset()` |
 
@@ -290,14 +376,29 @@ let status = if !profile_exists {
 | `IssuerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the issuer's delivery confirmation; read with `get_issuer_confirmed_at` | First issuer `confirm_delivery()` |
 | `BuyerConfirmedAt(BytesN<32>)` | `u64` | Ledger timestamp of the buyer's delivery confirmation; read with `get_buyer_confirmed_at` (#1136) | First buyer `confirm_delivery()` |
 | `IssuerMemoHash(BytesN<32>)` | `BytesN<32>` | Optional issuer memo hash supplied at creation; absent for `None` or the all-zero hash and read with `get_memo_hash` (#1141) | `create()` / `create_with_memo()` |
-| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Write-once proof-of-delivery evidence hash; read with `get_delivery_evidence` | `record_delivery_evidence()` |
+| `DeliveryEvidence(BytesN<32>)` | `BytesN<32>` | Legacy single-slot proof-of-delivery evidence hash. Still readable through `get_delivery_evidence`, `get_delivery_evidence_record`, and `get_delivery_evidence_for_party` as the issuer's/first entry; new writes use the per-party key below (issue #1433) | Pre-#1433 `record_delivery_evidence()` |
+| `DeliveryEvidenceByParty(BytesN<32>, RegistryRole)` | `BytesN<32>` | Per-party write-once proof-of-delivery evidence hash (`Role::Issuer` or `Role::Buyer`), read with `get_delivery_evidence_record` / `get_delivery_evidence_for_party` (issue #1433) | `record_delivery_evidence()` |
+| `OriginalDueDate(BytesN<32>)` | `u64` | Original pre-extension `due_date` recorded once on an invoice's first `extend_due_date()` call so cumulative extensions remain bounded against `MaxDueDateExtension` without altering `Invoice` serialization (#1266) | First `extend_due_date()` |
 
-Status revision, acknowledgement, memo and confirmation metadata are stored
-separately from `Invoice`, so adding them does not alter the serialized invoice
-layout or prevent older invoice records from decoding. New keys are appended to
-`DataKey` so existing discriminants stay stable. The acknowledgement gate is
-disabled by default; disabling it permits all otherwise-valid created invoices
-to be listed, including invoices created before the setting was introduced.
+Proof-of-delivery evidence is stored per party since issue #1433: the issuer
+and buyer each have one write-once slot under
+`DeliveryEvidenceByParty(invoice_id, role)`, so one party recording no longer
+blocks the other. The old single-slot `DeliveryEvidence(invoice_id)` key is
+still read as the issuer's/first entry and remains visible through
+`get_delivery_evidence` and `get_delivery_evidence_record`.
+
+Status revision, acknowledgement, memo, original due-date, and confirmation
+metadata are stored separately from `Invoice`, so adding them does not alter
+the serialized invoice layout or prevent older invoice records from decoding.
+New keys are appended to `DataKey` so existing discriminants stay stable.
+`create()` validates both `is_verified(addr)` and `get_role(addr)` against the
+registry (`Role::Issuer` for `issuer`, `Role::Buyer` for `buyer`), rejecting
+mismatched or swapped roles with `InvalidPartyRole` (#1264). The
+acknowledgement gate is disabled by default; disabling it permits all
+otherwise-valid created invoices to be listed, including invoices created
+before the setting was introduced. The listing risk score cap defaults to
+`10_000` bps when unset, preserving existing listing behavior until tightened
+by the admin (#1265).
 
 #### Supported Asset Allow-List
 
@@ -364,6 +465,35 @@ Cancelled = 8   // issuer cancelled before listing
 | `StatusIndexCount(u32)` | `u32` | Number of invoices in this status | On write (`extend_status_index` / `remove_from_status_index`) and on read (`get_by_status`, `get_invoice_ids_by_status`) |
 | `StatusIndexEntry(u32, u32)` | `BytesN<32>` | Invoice ID by status + index | On write (`extend_status_index` / `remove_from_status_index`) and on read (`get_by_status`, `get_invoice_ids_by_status`) |
 | `StatusCount(u32)` | `u64` | Count of invoices in each status | On write (`increment_status_count` / `decrement_status_count`, issue #830) |
+| `IssuerMembershipFull(Address, BytesN<32>)` | `bool` | Full-id issuer index membership marker (issue #1434) | On write (`extend_issuer_index`) |
+| `BuyerMembershipFull(Address, BytesN<32>)` | `bool` | Full-id buyer index membership marker (issue #1434) | On write (`extend_buyer_index`) |
+| `StatusMembershipFull(InvoiceStatus, BytesN<32>)` | `u32` | Full-id status membership marker storing the row position in the status index (issue #1434) | On status enter/leave (`extend_status_index` / `move_status_index`) |
+| `IssuerMembership(Address, u64)` | `bool` | Legacy short-id issuer membership marker; read-only fallback for pre-#1434 invoices | Pre-#1434 writes |
+| `BuyerMembership(Address, u64)` | `bool` | Legacy short-id buyer membership marker; read-only fallback for pre-#1434 invoices | Pre-#1434 writes |
+| `StatusMembership(InvoiceStatus, u64)` | `u32` | Legacy short-id status membership marker; read-only fallback for pre-#1434 invoices | Pre-#1434 writes |
+
+#### Full-ID Membership Migration (issue #1434)
+
+Membership markers used to key on the first 8 bytes of the invoice id
+(`IssuerMembership(Address, u64)`, `BuyerMembership(Address, u64)`,
+`StatusMembership(InvoiceStatus, u64)`). Because invoice ids are partly
+issuer-controlled, two invoices with the same 8-byte prefix could alias and
+share one marker, silently dropping the second invoice from its index and
+corrupting status counts. New writes use the full 32-byte invoice id in
+`IssuerMembershipFull`, `BuyerMembershipFull`, and `StatusMembershipFull`.
+
+The legacy short-id keys stay readable as a fallback for invoices and markers
+written before this change:
+
+- Reads (`has_status_membership`, duplicate checks, status-row validation)
+  check the full-id key first, then the legacy short-id key.
+- Extending an issuer/buyer index or writing a status marker migrates the
+  entry to the full-id key and removes the superseded legacy key.
+- Removing/moving a status reads the stored position from either key and
+  clears both, so legacy invoices keep their membership and transition
+  cleanly.
+- No bulk migration is required: existing markers are migrated lazily on the
+  next index write or status transition.
 
 #### Indexing Notes
 
@@ -411,9 +541,9 @@ Cancelled = 8   // issuer cancelled before listing
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
 | `Admin` | `Address` | Contract admin | `initialize()` |
-| `PoolContract` | `Address` | Authorised pool contract | `initialize()` |
-| `InvoiceContract` | `Address` | Invoice contract address | `initialize()` |
-| `UsdcAsset` | `Address` | USDC token contract address | `initialize()` |
+| `PoolContract` | `Address` | Authorised pool contract | set in constructor |
+| `InvoiceContract` | `Address` | Invoice contract address | set in constructor |
+| `UsdcAsset` | `Address` | USDC token contract address | set in constructor |
 | `Paused` | `bool` | Emergency circuit-breaker flag, via `trusttrove_pause::PauseState::Paused` (issue #716). Absent means not paused. | `pause()` / `unpause()` |
 | `TimeoutWindow` | `u64` | Seconds after `locked_at` before `release_after_timeout` may permissionlessly return a lock to the pool. Absent means the 30-day default; capped at 365 days. | `set_timeout_window()` |
 | `MinLockAmount` | `u128` | Minimum amount accepted by future `lock` calls (#1297). Absent means `0`, preserving the previous any-non-zero-amount behaviour. Applies only to new locks; existing locks stay releasable. | `set_min_lock_amount()` |
@@ -537,10 +667,10 @@ The `History` vector entries are never removed — they form an append-only log 
 
 | DataKey | Type | Description | Set During |
 |---------|------|-------------|------------|
-| `Admin` | `Address` | Contract admin | `initialize()` |
-| `InvoiceContract` | `Address` | Invoice contract address | `initialize()` |
-| `EscrowContract` | `Address` | Escrow contract address | `initialize()` |
-| `FundingAsset` | `Address` | Asset this pool instance funds invoices with | `initialize()` |
+| `Admin` | `Address` | Contract admin | set in constructor |
+| `InvoiceContract` | `Address` | Invoice contract address | set in constructor |
+| `EscrowContract` | `Address` | Escrow contract address | set in constructor |
+| `FundingAsset` | `Address` | Asset this pool instance funds invoices with | set in constructor |
 | `TotalShares` | `u128` | Total LP shares outstanding | `initialize() = 0` |
 | `TotalDeposits` | `u128` | Total USDC principal deposited | `initialize() = 0` |
 | `TotalFunded` | `u128` | Total USDC deployed to invoices | `initialize() = 0` |
@@ -549,15 +679,18 @@ The `History` vector entries are never removed — they form an append-only log 
 | `MaxUtilizationBps` | `u32` | Max utilization cap (bps) | `initialize() = 8500` |
 | `ProtocolFeeBps` | `u32` | Protocol fee in basis points (max 2000 bps = 20%) | `initialize() = 0` |
 | `TreasuryAddress` | `Address` | Protocol treasury destination for fee cuts | `initialize() = treasury (may equal admin)` |
-| `MinInitialDeposit` | `u128` | Minimum first deposit an empty pool accepts, in `FundingAsset` stroops | `initialize()` |
-| `ShareName` | `String` | SEP-41 `name()` of this pool's LP share token | `initialize()` |
-| `ShareSymbol` | `String` | SEP-41 `symbol()` of this pool's LP share token | `initialize()` |
-| `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | `initialize()` |
+| `MinInitialDeposit` | `u128` | Minimum first deposit an empty pool accepts, in `FundingAsset` stroops | set in constructor |
+| `ShareName` | `String` | SEP-41 `name()` of this pool's LP share token | set in constructor |
+| `ShareSymbol` | `String` | SEP-41 `symbol()` of this pool's LP share token | set in constructor |
+| `ShareDecimals` | `u32` | SEP-41 `decimals()` of this pool's LP share token (falls back to 7 when unset) | set in constructor |
 | `MinDiscountBps` | `u32` | Admin-settable minimum invoice discount (yield floor, in bps) enforced by `fund_invoice`; max 5000 bps, `0` disables the check (issue #829) | `initialize() = 0` |
 | `MaxTimeToMaturity` | `u64` | Admin-settable maximum remaining time to maturity (`due_date - now`, seconds) accepted by `fund_invoice` for newly funded invoices; `0` means unrestricted (issue #1184) | not set (reads as `0`) |
 | `MaxInvoiceExposureBps` | `u32` | Admin-settable maximum percentage of `TotalDeposits` (in bps, max 10000) that a single newly funded invoice may consume; `0` means unrestricted (issue #1180) | not set (reads as `0`) |
 | `MinFundPrincipal` | `u128` | Admin-settable minimum discounted principal, in `FundingAsset` base units, that `fund_invoice` and `batch_fund_invoice` will advance; `0` means no floor (issue #1293) | not set (reads as `0`) |
 | `MaxLossThresholdBps` | `Option<u32>` | Optional maximum realised-loss threshold in basis points (loss / cumulative funded volume) that gates new funding; `None` disables the check (issue #1289) | `initialize() = None` |
+| `CumulativeFunded` | `u128` | Lifetime funded principal; repayment and default do not reduce it (issue #1175) | `initialize() = 0` |
+| `MinRetainedLiquidity` | `u128` | Admin-set minimum liquidity remaining after new funding; zero disables the floor (issue #1177) | not set (reads as `0`) |
+| `LpDepositCap` | `u128` | Admin-set maximum LP position value plus an incoming deposit; zero means unlimited (issue #1178) | not set (reads as `0`) |
 
 ### Persistent Storage
 
@@ -568,10 +701,18 @@ The `History` vector entries are never removed — they form an append-only log 
 | `LifetimeDepositedVolume` | `u128` | Lifetime gross `FundingAsset` base units deposited by LPs; only `deposit` increments it and withdrawals never reduce it (issue #1172) |
 | `LifetimeWithdrawnVolume` | `u128` | Lifetime gross `FundingAsset` base units returned by LP withdrawals; failed calls and internal funding transfers do not increment it (issue #1173) |
 | `LifetimeRepaidVolume` | `u128` | Lifetime gross `FundingAsset` base units received from successful buyer repayments, including early repayments and before any refund (issue #1174) |
+| `LifetimeRefundVolume` | `u128` | Lifetime funding-asset units successfully refunded to buyers; ordinary repayments do not increment it (issue #1176) |
 
 Each counter is created on its first successful operation and reads as `0`
 before that. They are persistent rather than instance keys so adding them does
 not grow the instance entry that every pool call reads.
+
+The fixed storage-budget workload includes early repayments with refunds. The
+refund counter deliberately introduces one persistent contract-data entry when
+first used. The measured workload grows from 201 to 202 ledger entries and
+35,224 to 35,340 serialized bytes (contract data: 200 to 201 entries,
+54,664 to 54,864 bytes). The baseline fixture records these measured values,
+without changing the workload or its exact comparison.
 
 #### LP Position Keys
 
