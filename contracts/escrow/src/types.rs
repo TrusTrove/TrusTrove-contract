@@ -226,6 +226,24 @@ pub struct ReleaseAuthorization {
     pub release_after_timeout: bool,
 }
 
+/// Preview of a proposed `release_to_issuer` call (issue #1192).
+///
+/// Returned by [`EscrowContract::get_release_to_issuer_preview`](crate::EscrowContract::get_release_to_issuer_preview).
+/// It reports the amount currently locked for the invoice and whether the
+/// proposed recipient passes the structural checks `release_to_issuer` applies
+/// before moving funds. It never authorizes or transfers anything.
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReleaseToIssuerPreview {
+    /// Amount tracked by the invoice's active [`DataKey::Locked`] record, or
+    /// `0` when no lock exists.
+    pub locked_amount: u128,
+    /// `true` when the proposed recipient is not a reserved contract address
+    /// (the escrow itself, the pool, the pinned invoice contract or the token)
+    /// and, when a lock exists, equals the issuer recorded on that lock.
+    pub recipient_valid: bool,
+}
+
 /// Read-only custody coverage preview for one invoice, returned by
 /// [`EscrowContract::get_custody_coverage`](crate::EscrowContract::get_custody_coverage)
 /// (issue #1298).

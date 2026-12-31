@@ -57,6 +57,92 @@ fn stdout(output: Output, success: bool) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+fn invoke_steps(output: &str) -> Vec<String> {
+    const MARKER: &str = "Would invoke on ";
+    output
+        .lines()
+        .filter_map(|line| {
+            let rest = line.split_once(MARKER)?.1;
+            Some(rest.split_whitespace().next()?.to_string())
+        })
+        .collect()
+}
+
+fn powershell_available() -> bool {
+    Command::new("pwsh")
+        .args(["-NoProfile", "-Command", "exit 0"])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn script_invoke_steps(script: &str) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts")
+        .join(script);
+    let source = fs::read_to_string(path).unwrap();
+    source
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            let rest = if let Some(rest) = trimmed.strip_prefix("Invoke-Init \"") {
+                rest
+            } else if let Some(rest) = trimmed.strip_prefix("invoke_init \"") {
+                rest
+            } else {
+                return None;
+            };
+            Some(rest.split('"').next()?.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn wiring_steps_match_between_shell_and_powershell_scripts() {
+    let dir = fixture();
+    let shell_plan = stdout(
+        dry_run(dir.path(), "bash", "deploy.sh", &["--dry-run"]),
+        true,
+    );
+    let shell_steps = invoke_steps(&shell_plan);
+    assert!(shell_steps.contains(&"escrow_set_invoice".to_string()));
+    assert!(shell_steps.contains(&"escrow_xlm_set_invoice".to_string()));
+
+    let ps_steps = if powershell_available() {
+        let ps_plan = stdout(
+            dry_run(dir.path(), "pwsh", "deploy.ps1", &["-DryRun"]),
+            true,
+        );
+        invoke_steps(&ps_plan)
+    } else {
+        script_invoke_steps("deploy.ps1")
+            .into_iter()
+            .filter(|step| step != "invoice_set_agent_registry")
+            .collect()
+    };
+    assert_eq!(ps_steps, shell_steps);
+    let usdc_pos = ps_steps
+        .iter()
+        .position(|s| s == "escrow_set_invoice")
+        .unwrap();
+    let xlm_pos = ps_steps
+        .iter()
+        .position(|s| s == "escrow_xlm_set_invoice")
+        .unwrap();
+    assert!(usdc_pos < xlm_pos);
+    let invoice_escrow_pos = ps_steps
+        .iter()
+        .position(|s| s == "invoice_set_escrow")
+        .unwrap();
+    assert!(invoice_escrow_pos < usdc_pos);
+}
+
+#[test]
+fn deploy_scripts_wiring_calls_stay_in_sync() {
+    let shell_steps = script_invoke_steps("deploy.sh");
+    let ps_steps = script_invoke_steps("deploy.ps1");
+    assert_eq!(ps_steps, shell_steps);
+}
+
 #[test]
 fn shell_prints_deployments_in_order_without_creating_files() {
     let dir = fixture();

@@ -10,14 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `pool`: `pause_funding()` / `unpause_funding()` (admin only) and
-  `is_funding_paused()`. While funding is paused, `fund_invoice` and
-  `batch_fund_invoice` panic with the new `FundingPaused` (#36),
+  `is_funding_paused()`. While funding is paused, `fund_invoice`,
+  `batch_fund_invoice` and `batch_fund_invoice_tolerant` panic with the new `FundingPaused` (#40),
   `get_max_fundable_amount` returns `0` and `get_funding_eligibility` reports
   the new `FundingRejectionReason::FundingPaused`; repayment, default
   resolution, deposits and withdrawals are unaffected. Events
   `funding_paused` / `funding_unpaused`. The flag is a new instance key that
   is absent on existing pools, so they decode as not paused (#1287)
-
+- `registry`: `withdraw_registration(address, index)` lets an owner remove
+  their own `Pending` registration and register again. `index` is the
+  address's position in `list_profiles`; the role's last address moves into
+  the freed slot. Emits `registration_withdrawn` (#1263)
+- `registry`: `renew_verification(address, valid_until)` and
+  `get_verification_valid_until`. `is_verified` returns `false` once the
+  optional expiry is reached while the recorded status stays `Verified`.
+  Existing profiles have no expiry. Emits `verification_renewed` (#1260)
+- `registry`: `issue_verifier_permit`, `revoke_verifier_permit` and
+  `get_verifier_permit` for time-bounded verification authority. A permit
+  cannot revoke profiles, undo a revocation or use admin functions (#1259)
 - `invoice`: `get_amount_due(invoice_id) -> u128`, the amount the buyer owes
   now for every status: `0` for invoices that were never funded (`Created`,
   `Listed`, `Expired`, `Cancelled`) and once `Repaid`; `remaining_balance`
@@ -28,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `registry`: **event schema change** — `profile_updated` data is now
+  `Vec<String>`, the names of the changed metadata keys, instead of `()`.
+  Updates that change nothing no longer emit it (#1258)
 - `escrow`: `default_resolved` audit event data payload updated to `(u128, u64)`
   representing `(amount, lock_age)` to record elapsed lock seconds alongside
   the invoice ID, pool, caller, and resolved amount. Failed default attempts
@@ -48,6 +61,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pinned boundary cases for 1, 5000 and 5001 (#849)
 
 ### Fixed
+
+- Pool eligibility now reports minimum principal and invoice exposure
+  violations. Funding capacity respects both limits (#1441).
+- Funding rejects listings at their deadline and attestations after their
+  last valid second, even before a listing is explicitly expired (#1442).
+- Both batch registration paths check initialization and use the shared
+  registry batch limit (#1443).
 
 - `invoice`: cap repayment yield at the full discount at maturity, including
   late settlement through `repay` or `repay_partial`, without multiplying by

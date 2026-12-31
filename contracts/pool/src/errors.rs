@@ -83,9 +83,24 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
-    /// The admin paused new funding with `pause_funding`: `fund_invoice` and
-    /// `batch_fund_invoice` are rejected until `unpause_funding`, while
+    /// Returned when a withdrawal returns less than the caller's requested
+    /// minimum proceeds (`withdraw_with_min_amount`, issue #1280).
+    MinimumProceedsNotMet = 35,
+    /// Returned when an LP attempts to withdraw before their per-deposit lock
+    /// period has elapsed (`withdraw` or `withdraw_with_min_amount`, issue #1283).
+    DepositLocked = 36,
+    /// The invoice's remaining time to maturity (`due_date - now`) is shorter
+    /// than the admin-configured minimum (`DataKey::MinTimeToMaturity`, set
+    /// via `set_min_time_to_maturity`). Only checked when an invoice is newly
+    /// funded, and never while the minimum is at its default of `0`
+    /// (unrestricted) (issue #1183).
+    MaturityTooSoon = 37,
+    /// `get_funding_asset_decimals` could not obtain a usable `decimals()`
+    /// answer from the configured funding asset: the token call failed or
+    /// returned a value above `MAX_FUNDING_ASSET_DECIMALS` (issue #1187).
+    InvalidAssetDecimals = 38,
+    /// The admin paused new funding with `pause_funding`: `fund_invoice`,
+    /// `batch_fund_invoice` and `batch_fund_invoice_tolerant` are rejected until `unpause_funding`, while
     /// repayment, defaults, deposits and withdrawals continue (issue #1287).
-    /// Code 35 is left for the deposit slippage error of issue #1279.
-    FundingPaused = 36,
+    FundingPaused = 40,
 }

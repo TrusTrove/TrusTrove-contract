@@ -1831,6 +1831,7 @@ dependencies = [
  "trusttrove-escrow",
  "trusttrove-invoice",
  "trusttrove-pool",
+ "trusttrove-pool-factory",
  "trusttrove-registry",
  "trusttrove-ttl",
 ]

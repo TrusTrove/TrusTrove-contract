@@ -13,12 +13,13 @@ pub use trusttrove_ttl::THRESHOLD as TTL_THRESHOLD;
 /// Dust face values are rejected because they can never be funded: the
 /// pool computes `funded_amount = face_value * (10_000 - discount_bps) /
 /// 10_000` and rejects a zero result (`PoolContract::fund_invoice`), so
-/// any value that rounds to `0` at the maximum 5000 bps discount creates
+/// any value that rounds to `0` at the maximum discount
+/// ([`crate::MAX_LISTING_DISCOUNT_BPS`]) creates
 /// an invoice that is permanently unfundable yet still occupies the
 /// issuer/buyer/status indexes (issue #824).
 ///
 /// `100_000` stroops is 0.01 USDC:
-/// - correctness floor: at the maximum 5000 bps discount a face value of
+/// - correctness floor: at the maximum discount a face value of
 ///   `2` stroops is the arithmetic minimum that keeps
 ///   `funded_amount >= 1`; `100_000` clears that by five orders of
 ///   magnitude (`funded_amount = 50_000`);
