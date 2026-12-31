@@ -40,26 +40,10 @@
                   "map": [
                     {
                       "key": {
-                        "string": "UxcTO_6N"
+                        "string": "__diP"
                       },
                       "val": {
-                        "string": "_2V7PN9RJ_U59o5mu_L"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "sRH4T"
-                      },
-                      "val": {
-                        "string": "p_Itqsh10_p_z"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "tXG_QPTg"
-                      },
-                      "val": {
-                        "string": "7_Hkm80_WyG8_Fr"
+                        "string": "__7niSqkMAU9"
                       }
                     }
                   ]
@@ -234,51 +218,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -317,26 +256,10 @@
                         "map": [
                           {
                             "key": {
-                              "string": "UxcTO_6N"
+                              "string": "__diP"
                             },
                             "val": {
-                              "string": "_2V7PN9RJ_U59o5mu_L"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "sRH4T"
-                            },
-                            "val": {
-                              "string": "p_Itqsh10_p_z"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "tXG_QPTg"
-                            },
-                            "val": {
-                              "string": "7_Hkm80_WyG8_Fr"
+                              "string": "__7niSqkMAU9"
                             }
                           }
                         ]
