@@ -157,6 +157,7 @@ batch_fund_invoice(invoice_ids: Vec<BytesN<32>>) -> Vec<BytesN<32>>
 batch_fund_invoice_tolerant(invoice_ids: Vec<BytesN<32>>) -> (Vec<BytesN<32>>, Vec<(BytesN<32>, FundingRejectionReason)>)
 decimals() -> u32
 deposit(lp: Address, usdc_amount: u128) -> u128
+deposit_with_min_shares(lp: Address, usdc_amount: u128, min_shares: u128) -> u128
 fund_invoice(invoice_id: BytesN<32>) -> bool
 get_admin() -> Address
 get_asset_balance_reconciliation() -> AssetBalanceReconciliation

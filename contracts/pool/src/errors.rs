@@ -99,4 +99,9 @@ pub enum PoolError {
     /// answer from the configured funding asset: the token call failed or
     /// returned a value above `MAX_FUNDING_ASSET_DECIMALS` (issue #1187).
     InvalidAssetDecimals = 38,
+    /// `deposit_with_min_shares` would mint fewer shares than the caller's
+    /// `min_shares`, for example because the share price rose between the
+    /// wallet preview and inclusion. Nothing is transferred or minted
+    /// (issue #1279).
+    SharesBelowMinimum = 39,
 }

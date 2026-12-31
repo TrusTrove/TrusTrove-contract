@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `pool`: `deposit_with_min_shares(lp, usdc_amount, min_shares) -> u128`
+  deposits only if it mints at least `min_shares` shares, so a share-price
+  rise between a wallet preview and inclusion cannot mint fewer shares than
+  the LP accepted. The check runs before any transfer; a shortfall panics with
+  the new `SharesBelowMinimum` (#39) and changes nothing. `deposit` is
+  unchanged and both share one code path. No storage layout change (#1279)
 - `registry`: `withdraw_registration(address, index)` lets an owner remove
   their own `Pending` registration and register again. `index` is the
   address's position in `list_profiles`; the role's last address moves into
