@@ -31,30 +31,13 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_issuer",
+              "function_name": "register_buyer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "T1g2R_03n"
-                      },
-                      "val": {
-                        "string": "K"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "evh_"
-                      },
-                      "val": {
-                        "string": "W8qdQ_8A"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -70,13 +53,38 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_buyer",
+              "function_name": "register_issuer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "HQGN"
+                      },
+                      "val": {
+                        "string": "jm_h"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "_jRm"
+                      },
+                      "val": {
+                        "string": "_4oJzDq"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "ju_Wa"
+                      },
+                      "val": {
+                        "string": "Yf8"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -101,26 +109,10 @@
                   "map": [
                     {
                       "key": {
-                        "string": "F4xC"
+                        "string": "IWUKQ8"
                       },
                       "val": {
-                        "string": "v_"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "__K_Rx3H"
-                      },
-                      "val": {
-                        "string": "_TQoUPHVYUt14P"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "w_E_V__4"
-                      },
-                      "val": {
-                        "string": "ai8z"
+                        "string": "G"
                       }
                     }
                   ]
@@ -139,30 +131,13 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_issuer",
+              "function_name": "register_buyer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "i9K_n6vB8k"
-                      },
-                      "val": {
-                        "string": "h05_v__zoqlpoD_8T"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "l_1__"
-                      },
-                      "val": {
-                        "string": "__lv21_Zy_W__opdD6r"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -178,7 +153,7 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_buyer",
+              "function_name": "register_issuer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOLZM"
@@ -187,10 +162,10 @@
                   "map": [
                     {
                       "key": {
-                        "string": "FsLbdc59w"
+                        "string": "__"
                       },
                       "val": {
-                        "string": "4h_R165B2_"
+                        "string": "m_5"
                       }
                     }
                   ]
@@ -290,24 +265,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "T1g2R_03n"
-                            },
-                            "val": {
-                              "string": "K"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "evh_"
-                            },
-                            "val": {
-                              "string": "W8qdQ_8A"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {
@@ -315,7 +273,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 0
+                        "u32": 1
                       }
                     },
                     {
@@ -377,7 +335,32 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "HQGN"
+                            },
+                            "val": {
+                              "string": "jm_h"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "_jRm"
+                            },
+                            "val": {
+                              "string": "_4oJzDq"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "ju_Wa"
+                            },
+                            "val": {
+                              "string": "Yf8"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
@@ -385,7 +368,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 1
+                        "u32": 0
                       }
                     },
                     {
@@ -450,26 +433,10 @@
                         "map": [
                           {
                             "key": {
-                              "string": "F4xC"
+                              "string": "IWUKQ8"
                             },
                             "val": {
-                              "string": "v_"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "__K_Rx3H"
-                            },
-                            "val": {
-                              "string": "_TQoUPHVYUt14P"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "w_E_V__4"
-                            },
-                            "val": {
-                              "string": "ai8z"
+                              "string": "G"
                             }
                           }
                         ]
@@ -542,24 +509,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "i9K_n6vB8k"
-                            },
-                            "val": {
-                              "string": "h05_v__zoqlpoD_8T"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "l_1__"
-                            },
-                            "val": {
-                              "string": "__lv21_Zy_W__opdD6r"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {
@@ -567,7 +517,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 0
+                        "u32": 1
                       }
                     },
                     {
@@ -632,10 +582,10 @@
                         "map": [
                           {
                             "key": {
-                              "string": "FsLbdc59w"
+                              "string": "__"
                             },
                             "val": {
-                              "string": "4h_R165B2_"
+                              "string": "m_5"
                             }
                           }
                         ]
@@ -646,7 +596,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 1
+                        "u32": 0
                       }
                     },
                     {
@@ -822,7 +772,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 }
               }
             },
@@ -881,7 +831,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOLZM"
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
                 }
               }
             },
@@ -940,7 +890,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 }
               }
             },
@@ -1058,7 +1008,7 @@
                 },
                 "durability": "persistent",
                 "val": {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOLZM"
                 }
               }
             },

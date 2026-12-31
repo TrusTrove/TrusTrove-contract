@@ -40,18 +40,10 @@
                   "map": [
                     {
                       "key": {
-                        "string": "_zw2iD4d"
+                        "string": "__diP"
                       },
                       "val": {
-                        "string": "K_fs4_d"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "z"
-                      },
-                      "val": {
-                        "string": "EGvKy0jX2tJ409D2w5gV"
+                        "string": "__7niSqkMAU9"
                       }
                     }
                   ]
@@ -226,51 +218,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -309,18 +256,10 @@
                         "map": [
                           {
                             "key": {
-                              "string": "_zw2iD4d"
+                              "string": "__diP"
                             },
                             "val": {
-                              "string": "K_fs4_d"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "z"
-                            },
-                            "val": {
-                              "string": "EGvKy0jX2tJ409D2w5gV"
+                              "string": "__7niSqkMAU9"
                             }
                           }
                         ]

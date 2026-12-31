@@ -37,24 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "QKA_R_RNi"
-                      },
-                      "val": {
-                        "string": "K8IZ0TI_V_Y_Y"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "_3C24"
-                      },
-                      "val": {
-                        "string": "A2Yw"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -150,24 +133,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "QKA_R_RNi"
-                            },
-                            "val": {
-                              "string": "K8IZ0TI_V_Y_Y"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "_3C24"
-                            },
-                            "val": {
-                              "string": "A2Yw"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {

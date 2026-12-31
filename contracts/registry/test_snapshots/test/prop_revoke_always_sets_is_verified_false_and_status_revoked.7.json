@@ -37,40 +37,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": [
-                    {
-                      "key": {
-                        "string": "E02a"
-                      },
-                      "val": {
-                        "string": "k_vyOSVU3J"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "KU_SL_1_"
-                      },
-                      "val": {
-                        "string": "2PqW"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "_29ilursIE"
-                      },
-                      "val": {
-                        "string": "FY1_rz_dWC_J8_DMBI"
-                      }
-                    },
-                    {
-                      "key": {
-                        "string": "kf_"
-                      },
-                      "val": {
-                        "string": "m0sV2_1_77Qm_bI_rgyy"
-                      }
-                    }
-                  ]
+                  "map": []
                 }
               ]
             }
@@ -300,51 +267,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -380,40 +302,7 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": [
-                          {
-                            "key": {
-                              "string": "E02a"
-                            },
-                            "val": {
-                              "string": "k_vyOSVU3J"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "KU_SL_1_"
-                            },
-                            "val": {
-                              "string": "2PqW"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "_29ilursIE"
-                            },
-                            "val": {
-                              "string": "FY1_rz_dWC_J8_DMBI"
-                            }
-                          },
-                          {
-                            "key": {
-                              "string": "kf_"
-                            },
-                            "val": {
-                              "string": "m0sV2_1_77Qm_bI_rgyy"
-                            }
-                          }
-                        ]
+                        "map": []
                       }
                     },
                     {

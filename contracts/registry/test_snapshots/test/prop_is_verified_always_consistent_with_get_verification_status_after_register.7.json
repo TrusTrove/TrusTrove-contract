@@ -31,7 +31,7 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-              "function_name": "register_buyer",
+              "function_name": "register_issuer",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
@@ -40,34 +40,34 @@
                   "map": [
                     {
                       "key": {
-                        "string": "Y_DcZl1_f"
+                        "string": "E"
                       },
                       "val": {
-                        "string": "VWE_EFm6P7u9v"
+                        "string": "oN"
                       }
                     },
                     {
                       "key": {
-                        "string": "_L"
+                        "string": "X"
                       },
                       "val": {
-                        "string": "7EQcstc5o_jOE_"
+                        "string": "_Gjc_qO6iR_d0q"
                       }
                     },
                     {
                       "key": {
-                        "string": "_z_2"
+                        "string": "YWx9__3"
                       },
                       "val": {
-                        "string": "3T_UFcc16__V_mw"
+                        "string": "Q7tdG_"
                       }
                     },
                     {
                       "key": {
-                        "string": "c_B4i3_h3"
+                        "string": "_H2Dho_d_"
                       },
                       "val": {
-                        "string": "b__H0C7j_hlw1Qav3"
+                        "string": "_z__r"
                       }
                     }
                   ]
@@ -170,34 +170,34 @@
                         "map": [
                           {
                             "key": {
-                              "string": "Y_DcZl1_f"
+                              "string": "E"
                             },
                             "val": {
-                              "string": "VWE_EFm6P7u9v"
+                              "string": "oN"
                             }
                           },
                           {
                             "key": {
-                              "string": "_L"
+                              "string": "X"
                             },
                             "val": {
-                              "string": "7EQcstc5o_jOE_"
+                              "string": "_Gjc_qO6iR_d0q"
                             }
                           },
                           {
                             "key": {
-                              "string": "_z_2"
+                              "string": "YWx9__3"
                             },
                             "val": {
-                              "string": "3T_UFcc16__V_mw"
+                              "string": "Q7tdG_"
                             }
                           },
                           {
                             "key": {
-                              "string": "c_B4i3_h3"
+                              "string": "_H2Dho_d_"
                             },
                             "val": {
-                              "string": "b__H0C7j_hlw1Qav3"
+                              "string": "_z__r"
                             }
                           }
                         ]
@@ -208,7 +208,7 @@
                         "symbol": "packed_flags"
                       },
                       "val": {
-                        "u32": 1
+                        "u32": 0
                       }
                     },
                     {
@@ -240,7 +240,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Buyer"
+                      "symbol": "Issuer"
                     }
                   ]
                 }
@@ -264,7 +264,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Buyer"
+                          "symbol": "Issuer"
                         }
                       ]
                     }
@@ -293,7 +293,7 @@
                 {
                   "vec": [
                     {
-                      "symbol": "Buyer"
+                      "symbol": "Issuer"
                     }
                   ]
                 },
@@ -320,7 +320,7 @@
                     {
                       "vec": [
                         {
-                          "symbol": "Buyer"
+                          "symbol": "Issuer"
                         }
                       ]
                     },

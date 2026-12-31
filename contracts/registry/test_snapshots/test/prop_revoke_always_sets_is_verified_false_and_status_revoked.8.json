@@ -37,7 +37,48 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "map": []
+                  "map": [
+                    {
+                      "key": {
+                        "string": "JvjOg_9rYm"
+                      },
+                      "val": {
+                        "string": "_00kY55gM8Z"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "XE_"
+                      },
+                      "val": {
+                        "string": "z_"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "fiqrrA_fU3"
+                      },
+                      "val": {
+                        "string": "Za_RXF"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "h6R6dg_"
+                      },
+                      "val": {
+                        "string": "_Ij1"
+                      }
+                    },
+                    {
+                      "key": {
+                        "string": "xl0PB_7"
+                      },
+                      "val": {
+                        "string": "nd3h2jv1_z"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -325,51 +366,6 @@
             "key": {
               "vec": [
                 {
-                  "symbol": "EverVerified"
-                },
-                {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                }
-              ]
-            },
-            "durability": "persistent"
-          }
-        },
-        [
-          {
-            "last_modified_ledger_seq": 0,
-            "data": {
-              "contract_data": {
-                "ext": "v0",
-                "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-                "key": {
-                  "vec": [
-                    {
-                      "symbol": "EverVerified"
-                    },
-                    {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
-                    }
-                  ]
-                },
-                "durability": "persistent",
-                "val": {
-                  "bool": true
-                }
-              }
-            },
-            "ext": "v0"
-          },
-          2000000
-        ]
-      ],
-      [
-        {
-          "contract_data": {
-            "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
-            "key": {
-              "vec": [
-                {
                   "symbol": "Profile"
                 },
                 {
@@ -405,7 +401,48 @@
                         "symbol": "metadata"
                       },
                       "val": {
-                        "map": []
+                        "map": [
+                          {
+                            "key": {
+                              "string": "JvjOg_9rYm"
+                            },
+                            "val": {
+                              "string": "_00kY55gM8Z"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "XE_"
+                            },
+                            "val": {
+                              "string": "z_"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "fiqrrA_fU3"
+                            },
+                            "val": {
+                              "string": "Za_RXF"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "h6R6dg_"
+                            },
+                            "val": {
+                              "string": "_Ij1"
+                            }
+                          },
+                          {
+                            "key": {
+                              "string": "xl0PB_7"
+                            },
+                            "val": {
+                              "string": "nd3h2jv1_z"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
