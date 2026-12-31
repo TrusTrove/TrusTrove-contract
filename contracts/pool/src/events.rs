@@ -197,6 +197,20 @@ pub fn unpaused(env: &Env, admin: &Address) {
         .publish((Symbol::new(env, "unpaused"), admin.clone()), ());
 }
 
+/// Emitted by `pause_funding` when the admin stops new invoice funding
+/// (issue #1287).
+pub fn funding_paused(env: &Env, admin: &Address) {
+    env.events()
+        .publish((Symbol::new(env, "funding_paused"), admin.clone()), ());
+}
+
+/// Emitted by `unpause_funding` when the admin resumes new invoice funding
+/// (issue #1287).
+pub fn funding_unpaused(env: &Env, admin: &Address) {
+    env.events()
+        .publish((Symbol::new(env, "funding_unpaused"), admin.clone()), ());
+}
+
 /// Emitted by `set_protocol_fee` when the admin updates the protocol fee rate or treasury.
 pub fn protocol_fee_updated(env: &Env, old_fee_bps: u32, new_fee_bps: u32, treasury: &Address) {
     env.events().publish(

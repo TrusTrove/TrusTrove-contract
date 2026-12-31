@@ -196,8 +196,10 @@ get_treasury_address() -> Address
 get_usdc_asset() -> Address
 get_utilization_rate() -> u32
 handle_default(invoice_id: BytesN<32>) -> bool
+is_funding_paused() -> bool
 name() -> String
 pause() -> ()
+pause_funding() -> ()
 preview_deposit(usdc_amount: u128) -> u128
 preview_withdraw(shares: u128) -> u128
 preview_withdraw_breakdown(lp: Address, shares: u128) -> WithdrawalPreview
@@ -222,6 +224,7 @@ transfer_from(spender: Address, from: Address, to: Address, amount: i128) -> ()
 transfer_ownership(new_admin: Address) -> ()
 transfer_shares(from: Address, to: Address, amount: i128) -> ()
 unpause() -> ()
+unpause_funding() -> ()
 upgrade(new_wasm_hash: BytesN<32>) -> ()
 withdraw(lp: Address, shares: u128) -> u128
 withdraw_with_min_amount(lp: Address, shares: u128, min_amount: u128) -> u128

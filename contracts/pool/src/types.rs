@@ -215,6 +215,13 @@ pub enum DataKey {
     /// the active funding record is settled or defaulted. Appended after
     /// `MinTimeToMaturity` to keep existing discriminants stable.
     FundedInvoiceAt(BytesN<32>),
+    /// Admin-controlled pause of new funding only (issue #1287). While `true`,
+    /// `fund_invoice`, `batch_fund_invoice` and `batch_fund_invoice_tolerant`
+    /// reject with `FundingPaused`;
+    /// repayment, default resolution, LP deposits and withdrawals are not
+    /// affected. Absent (every pool deployed before #1287) means not paused.
+    /// Appended last to keep existing discriminants stable.
+    FundingPaused,
 }
 
 /// Read-only snapshot of a pool's contract references and funding policy,
@@ -332,6 +339,9 @@ pub enum FundingRejectionReason {
     /// returned by `batch_fund_invoice_tolerant`, which skips a missing id
     /// instead of reverting the whole batch.
     InvoiceNotFound,
+    /// New funding is paused by the admin (`pause_funding`, issue #1287).
+    /// Appended so existing discriminants stay stable.
+    FundingPaused,
 }
 
 /// Read-only snapshot of an invoice's current funding eligibility.

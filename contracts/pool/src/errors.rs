@@ -99,4 +99,9 @@ pub enum PoolError {
     /// answer from the configured funding asset: the token call failed or
     /// returned a value above `MAX_FUNDING_ASSET_DECIMALS` (issue #1187).
     InvalidAssetDecimals = 38,
+    /// The admin paused new funding with `pause_funding`: `fund_invoice`,
+    /// `batch_fund_invoice` and `batch_fund_invoice_tolerant` are rejected
+    /// until `unpause_funding`, while repayment, defaults, deposits and
+    /// withdrawals continue (issue #1287).
+    FundingPaused = 40,
 }

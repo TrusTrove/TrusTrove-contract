@@ -112,6 +112,7 @@
 | 36 | Pool | DepositLocked | Returned when an LP attempts to withdraw before their per-deposit lock period has elapsed (`withdraw` or `withdraw_with_min_amount`, issue #1283). |
 | 37 | Pool | MaturityTooSoon | The invoice's remaining time to maturity (`due_date - now`) is shorter than the admin-configured minimum (`DataKey::MinTimeToMaturity`, set via `set_min_time_to_maturity`). Only checked when an invoice is newly funded, and never while the minimum is at its default of `0` (unrestricted) (issue #1183). |
 | 38 | Pool | InvalidAssetDecimals | `get_funding_asset_decimals` could not obtain a usable `decimals()` answer from the configured funding asset: the token call failed or returned a value above `MAX_FUNDING_ASSET_DECIMALS` (issue #1187). |
+| 40 | Pool | FundingPaused | The admin paused new funding with `pause_funding`: `fund_invoice`, `batch_fund_invoice` and `batch_fund_invoice_tolerant` are rejected until `unpause_funding`, while repayment, defaults, deposits and withdrawals continue (issue #1287). |
 | 1 | Pause | ContractPaused | The contract is paused; the guarded operation must not proceed. |
 | 1 | Pool Factory | AlreadyInitialized | No longer reachable from the contract: state setup moved to the protocol constructor (`__constructor`, #827), which the ledger invokes exactly once at deploy time. The code stays reserved so error numbers never get re-assigned to a different meaning. |
 | 2 | Pool Factory | NotInitialized |  |
