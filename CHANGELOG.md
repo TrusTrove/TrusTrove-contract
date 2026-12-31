@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `invoice`: `delist(invoice_id) -> bool` lets the issuer withdraw a `Listed`
+  invoice before it is funded. It returns to `Created` with its discount and
+  `listed_at` cleared, leaves the `Listed` status index and emits
+  `invoice_delisted` with the discount the listing carried. The issuer can then
+  relist it or cancel it. No storage layout change (#1145)
 - `registry`: `withdraw_registration(address, index)` lets an owner remove
   their own `Pending` registration and register again. `index` is the
   address's position in `list_profiles`; the role's last address moves into

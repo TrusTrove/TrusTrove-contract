@@ -55,6 +55,7 @@ confirm_delivery(invoice_id: BytesN<32>, confirmer: Address) -> bool
 create(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>
 create_with_memo(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>) -> BytesN<32>
 create_with_po_hash(issuer: Address, buyer: Address, face_value: u128, due_date: u64, funding_asset: Address, memo_hash: Option<BytesN<32>>, po_hash: BytesN<32>) -> BytesN<32>
+delist(invoice_id: BytesN<32>) -> bool
 expire_listing(invoice_id: BytesN<32>, caller: Address) -> bool
 extend_due_date(invoice_id: BytesN<32>, new_due_date: u64) -> bool
 get(invoice_id: BytesN<32>) -> Invoice

@@ -74,6 +74,15 @@ pub fn invoice_cancelled(env: &Env, invoice_id: &BytesN<32>) {
     );
 }
 
+/// Emitted when an issuer withdraws a `Listed` invoice back to `Created`
+/// (#1145). The data is the discount the listing carried.
+pub fn invoice_delisted(env: &Env, invoice_id: &BytesN<32>, discount_bps: u32) {
+    env.events().publish(
+        (Symbol::new(env, "invoice_delisted"), invoice_id.clone()),
+        discount_bps,
+    );
+}
+
 pub fn upgraded(env: &Env, wasm_hash: &BytesN<32>) {
     env.events()
         .publish((Symbol::new(env, "upgraded"), wasm_hash.clone()), ());
