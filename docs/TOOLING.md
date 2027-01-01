@@ -252,11 +252,9 @@ so it needs the same `wasm32v1-none` Rust target and `git` history. The same
 Run all tooling unit tests without chain access or `stellar` CLI:
 
 ```bash
-python3 -m unittest discover -s scripts -p 'test_generate_ts_bindings.py' -v
-python3 -m unittest discover -s scripts -p 'test_check_abi_compat.py' -v
-python3 -m unittest discover -s scripts -p 'test_verify_release.py' -v
-python3 -m unittest discover -s scripts -p 'test_check_deployed_hashes.py' -v
-python3 -m unittest discover -s scripts -p 'test_validate_deploy_target.py' -v
-python3 -m unittest discover -s scripts -p 'test_local_fixture.py' -v
-python3 -m unittest discover -s scripts -p 'test_storage_budget_report.py' -v
+python3 -m unittest discover -s scripts -p 'test_*.py' -v
 ```
+
+CI runs this same command, so a new `scripts/test_*.py` file is picked up
+without editing `.github/workflows/ci.yml`. To run one file, pass its name:
+`-p 'test_proptest_seed.py'`.
