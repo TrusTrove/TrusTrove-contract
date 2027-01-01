@@ -176,6 +176,23 @@ jobs:
       - name: Test (all features)
         run: cargo test --workspace --all-features
 
+      - name: Check that the tests left the checkout clean
+        run: |
+          # soroban-sdk rewrites test_snapshots/ on every run and compares them
+          # with nothing, so they are ignored rather than committed.
+          tracked=$(git ls-files '*test_snapshots/*')
+          if [ -n "$tracked" ]; then
+            echo "::error::Test snapshots must not be committed. Run: git rm -r --cached -- ':(glob)**/test_snapshots/**'"
+            echo "$tracked"
+            exit 1
+          fi
+          changes=$(git status --porcelain)
+          if [ -n "$changes" ]; then
+            echo "::error::Running the tests changed the checkout. Commit or ignore these files:"
+            echo "$changes"
+            exit 1
+          fi
+
       - name: Storage budget report against preserved baseline
         run: bash scripts/storage_budget_report.sh --check
 
