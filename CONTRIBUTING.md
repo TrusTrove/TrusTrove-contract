@@ -67,6 +67,14 @@ cargo build --workspace --release --target wasm32v1-none
 cargo test --workspace
 ```
 
+Running the tests writes one JSON file per test environment into `test_snapshots/`.
+These files are ignored by git, so do not commit them. `soroban-sdk` rewrites them
+on every run without comparing them with the previous version, and property tests
+produce different ones each time, so a committed copy cannot catch a regression
+and only adds noise to reviews. To check what a change does to events or storage,
+assert it in the test. CI fails if a snapshot is committed, or if running the tests
+changes any other file in the checkout.
+
 Add positive and negative tests where applicable. New public functions must include
 rustdoc for arguments, authorization, panics, and return values.
 
