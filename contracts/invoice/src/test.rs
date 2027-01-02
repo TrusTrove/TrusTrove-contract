@@ -9066,6 +9066,167 @@ fn test_batch_list_for_financing_emits_batch_summary_event() {
 }
 
 #[test]
+fn test_batch_list_for_financing_reports_full_mixed_outcome_matrix() {
+    let (env, client, issuer_a, buyer, registry, usdc) = setup();
+    let issuer_b = Address::generate(&env);
+    let revoked_buyer = Address::generate(&env);
+    registry.register_issuer(&issuer_b);
+    registry.register_buyer(&revoked_buyer);
+
+    env.ledger().set_timestamp(1_000);
+    let due_date = env.ledger().timestamp() + DEFAULT_DUE_OFFSET;
+    let create_invoice = |issuer: &Address, buyer: &Address| {
+        client.create(issuer, buyer, &DEFAULT_FACE_VALUE, &due_date, &usdc, &None)
+    };
+
+    let good_a = create_invoice(&issuer_a, &buyer);
+    let good_b = create_invoice(&issuer_b, &buyer);
+    let expired = create_invoice(&issuer_a, &buyer);
+    let high_risk = create_invoice(&issuer_a, &buyer);
+    let ack_missing = create_invoice(&issuer_a, &buyer);
+    let revoked = create_invoice(&issuer_a, &revoked_buyer);
+    let zero_discount = create_invoice(&issuer_a, &buyer);
+    let high_discount = create_invoice(&issuer_a, &buyer);
+    let missing = BytesN::from_array(&env, &[0xAAu8; 32]);
+
+    register_test_agent(&env, &client);
+    let (expired_payload, expired_signature) =
+        sign_attestation(&env, &client.address, &expired, 1_010);
+    client.submit_attestation(&expired, &expired_payload, &expired_signature);
+
+    for invoice_id in [
+        &good_a,
+        &good_b,
+        &ack_missing,
+        &zero_discount,
+        &high_discount,
+    ] {
+        attest(&env, &client, invoice_id);
+    }
+    attest(&env, &client, &revoked);
+    let (high_risk_payload, high_risk_signature) =
+        signed_attestation_for_risk_score(&env, &client, &high_risk, 5_001);
+    client.submit_attestation(&high_risk, &high_risk_payload, &high_risk_signature);
+    client.set_max_listing_risk_score(&5_000);
+
+    client.set_buyer_acknowledgement(&true);
+    for invoice_id in [
+        &good_a,
+        &good_b,
+        &expired,
+        &high_risk,
+        &revoked,
+        &zero_discount,
+        &high_discount,
+    ] {
+        assert!(client.acknowledge_listing(invoice_id));
+    }
+    registry.revoke(&revoked_buyer);
+
+    env.ledger().set_timestamp(2_000);
+    let entries = vec![
+        &env,
+        (good_a.clone(), DEFAULT_DISCOUNT_BPS),
+        (good_a.clone(), DEFAULT_DISCOUNT_BPS),
+        (good_b.clone(), DEFAULT_DISCOUNT_BPS),
+        (missing.clone(), DEFAULT_DISCOUNT_BPS),
+        (expired.clone(), DEFAULT_DISCOUNT_BPS),
+        (high_risk.clone(), DEFAULT_DISCOUNT_BPS),
+        (ack_missing.clone(), DEFAULT_DISCOUNT_BPS),
+        (revoked.clone(), DEFAULT_DISCOUNT_BPS),
+        (zero_discount.clone(), 0),
+        (high_discount.clone(), 5_001),
+    ];
+
+    let failed = client.batch_list_for_financing(&entries);
+    let auths = env.auths();
+    let events = env.events().all();
+    assert_eq!(
+        failed,
+        vec![
+            &env,
+            good_a.clone(),
+            missing,
+            expired.clone(),
+            high_risk.clone(),
+            ack_missing.clone(),
+            revoked.clone(),
+            zero_discount.clone(),
+            high_discount.clone(),
+        ]
+    );
+
+    for listed_id in [&good_a, &good_b] {
+        let invoice = client.get(listed_id);
+        assert_eq!(invoice.status, InvoiceStatus::Listed);
+        assert_eq!(invoice.discount_bps, DEFAULT_DISCOUNT_BPS);
+        assert!(client.has_status_membership(&InvoiceStatus::Listed, listed_id));
+        assert!(!client.has_status_membership(&InvoiceStatus::Created, listed_id));
+    }
+    for failed_id in [
+        &expired,
+        &high_risk,
+        &ack_missing,
+        &revoked,
+        &zero_discount,
+        &high_discount,
+    ] {
+        let invoice = client.get(failed_id);
+        assert_eq!(invoice.status, InvoiceStatus::Created);
+        assert_eq!(invoice.discount_bps, 0);
+        assert!(client.has_status_membership(&InvoiceStatus::Created, failed_id));
+        assert!(!client.has_status_membership(&InvoiceStatus::Listed, failed_id));
+    }
+
+    let listed_index = client.get_by_status(&InvoiceStatus::Listed, &0, &MAX_PAGE_SIZE);
+    assert_eq!(listed_index.len(), 2);
+    assert_eq!(listed_index.get(0).unwrap().id, good_a);
+    assert_eq!(listed_index.get(1).unwrap().id, good_b);
+    let created_index = client.get_by_status(&InvoiceStatus::Created, &0, &MAX_PAGE_SIZE);
+    assert_eq!(created_index.len(), 6);
+    for invoice in created_index.iter() {
+        assert_eq!(invoice.status, InvoiceStatus::Created);
+        assert_ne!(invoice.id, good_a);
+        assert_ne!(invoice.id, good_b);
+    }
+
+    assert_eq!(auths.len(), 2, "each issuer should authorize exactly once");
+    assert_eq!(
+        auths
+            .iter()
+            .filter(|(address, _)| address == &issuer_a)
+            .count(),
+        1
+    );
+    assert_eq!(
+        auths
+            .iter()
+            .filter(|(address, _)| address == &issuer_b)
+            .count(),
+        1
+    );
+
+    assert_eq!(events.len(), 5);
+    let mut invoice_listed_events = 0u32;
+    let mut status_changed_events = 0u32;
+    let mut batch_summary = None;
+    for (event_contract, topics, data) in events.iter() {
+        assert_eq!(event_contract, client.address);
+        let topic = Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap();
+        if topic == Symbol::new(&env, "invoice_listed") {
+            invoice_listed_events += 1;
+        } else if topic == Symbol::new(&env, "invoice_status_changed") {
+            status_changed_events += 1;
+        } else if topic == Symbol::new(&env, "batch_invoices_listed") {
+            batch_summary = Some(<(u32, u32)>::try_from_val(&env, &data).unwrap());
+        }
+    }
+    assert_eq!(invoice_listed_events, 2);
+    assert_eq!(status_changed_events, 2);
+    assert_eq!(batch_summary, Some((2, 8)));
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #28)")]
 fn test_batch_list_for_financing_rejects_oversized_batch() {
     let (env, client, _, _, _, _) = setup();
@@ -9881,6 +10042,95 @@ fn test_remove_supported_asset_twice_decrements_count_once() {
     );
 }
 
+fn assert_supported_asset_state(env: &Env, client: &InvoiceContractClient, expected: &[Address]) {
+    let mut expected_list = Vec::new(env);
+    for asset in expected {
+        expected_list.push_back(asset.clone());
+    }
+
+    let count = client.get_supported_asset_count();
+    let list = client.get_supported_assets();
+    let ids = client.get_supported_asset_ids();
+    assert_eq!(count, expected.len() as u32);
+    assert_eq!(list, expected_list);
+    assert_eq!(ids, expected_list);
+    for (index, asset) in expected.iter().enumerate() {
+        assert!(client.is_supported_asset(asset));
+        assert_eq!(list.get(index as u32).unwrap(), asset.clone());
+    }
+
+    let mut paged = Vec::new(env);
+    let mut page = 0u32;
+    loop {
+        let assets = client.get_supported_assets_page(&page, &2);
+        if assets.is_empty() {
+            break;
+        }
+        for asset in assets.iter() {
+            paged.push_back(asset);
+        }
+        page += 1;
+    }
+    assert_eq!(paged, expected_list);
+    assert!(client.get_supported_assets_page(&page, &2).is_empty());
+}
+
+#[test]
+fn test_supported_asset_paging_tracks_add_remove_unknown_and_readd() {
+    let (env, client, _, _, _, usdc) = setup();
+    let asset_a = Address::generate(&env);
+    let asset_b = Address::generate(&env);
+    let unknown = Address::generate(&env);
+
+    assert_supported_asset_state(&env, &client, core::slice::from_ref(&usdc));
+
+    client.add_supported_asset(&asset_a);
+    assert_supported_asset_state(&env, &client, &[usdc.clone(), asset_a.clone()]);
+
+    client.add_supported_asset(&asset_b);
+    assert_supported_asset_state(
+        &env,
+        &client,
+        &[usdc.clone(), asset_a.clone(), asset_b.clone()],
+    );
+
+    client.remove_supported_asset(&asset_a);
+    assert!(!client.is_supported_asset(&asset_a));
+    assert_supported_asset_state(&env, &client, &[usdc.clone(), asset_b.clone()]);
+
+    let before_unknown_removal = client.get_supported_assets();
+    client.remove_supported_asset(&unknown);
+    assert_eq!(client.get_supported_assets(), before_unknown_removal);
+    assert!(!client.is_supported_asset(&unknown));
+    assert!(env.events().all().is_empty());
+    assert_supported_asset_state(&env, &client, &[usdc.clone(), asset_b.clone()]);
+
+    client.add_supported_asset(&asset_a);
+    assert!(client.is_supported_asset(&asset_a));
+    assert_supported_asset_state(
+        &env,
+        &client,
+        &[usdc.clone(), asset_b.clone(), asset_a.clone()],
+    );
+
+    client.remove_supported_asset(&usdc);
+    assert!(!client.is_supported_asset(&usdc));
+    assert_supported_asset_state(&env, &client, &[asset_b.clone(), asset_a.clone()]);
+
+    client.remove_supported_asset(&asset_a);
+    assert_supported_asset_state(&env, &client, core::slice::from_ref(&asset_b));
+
+    client.add_supported_asset(&usdc);
+    assert_supported_asset_state(&env, &client, &[asset_b.clone(), usdc.clone()]);
+
+    client.remove_supported_asset(&usdc);
+    assert_supported_asset_state(&env, &client, core::slice::from_ref(&asset_b));
+
+    client.remove_supported_asset(&asset_b);
+    assert_supported_asset_state(&env, &client, &[]);
+    assert!(client.get_supported_assets_page(&0, &2).is_empty());
+}
+
 #[test]
 fn test_supported_assets_list_and_pagination() {
     let (env, client, _, _, _, usdc) = setup();
@@ -10047,6 +10297,135 @@ fn test_max_invoice_lifetime_view_and_boundary() {
         ),
         Err(Ok(InvoiceError::InvalidDueDate.into()))
     );
+}
+
+fn collect_created_at_range_ids(
+    env: &Env,
+    client: &InvoiceContractClient,
+    start_time: u64,
+    end_time: u64,
+    page_size: u32,
+) -> Vec<BytesN<32>> {
+    let mut ids = Vec::new(env);
+    let mut cursor: Option<u32> = None;
+    loop {
+        let page = client.get_ids_by_created_at_range(&start_time, &end_time, &cursor, &page_size);
+        for id in page.ids.iter() {
+            ids.push_back(id);
+        }
+        match page.next {
+            Some(next) => {
+                assert!(next > cursor.unwrap_or(0));
+                cursor = Some(next);
+            }
+            None => break,
+        }
+    }
+    ids
+}
+
+#[test]
+fn test_created_at_range_boundary_matrix() {
+    let (env, client, issuer, buyer, _, usdc) = setup();
+    env.cost_estimate().budget().reset_unlimited();
+
+    let create_at = |timestamp: u64| {
+        env.ledger().set_timestamp(timestamp);
+        client.create(
+            &issuer,
+            &buyer,
+            &1_000_000,
+            &(timestamp + 10_000),
+            &usdc,
+            &None,
+        )
+    };
+
+    let mut first = Vec::new(&env);
+    for _ in 0..3 {
+        first.push_back(create_at(1_000));
+    }
+    let mut same_second = Vec::new(&env);
+    for _ in 0..MAX_PAGE_SIZE {
+        same_second.push_back(create_at(2_000));
+    }
+    let mut last = Vec::new(&env);
+    for _ in 0..7 {
+        last.push_back(create_at(3_000));
+    }
+
+    let mut all = Vec::new(&env);
+    for id in first.iter() {
+        all.push_back(id);
+    }
+    for id in same_second.iter() {
+        all.push_back(id);
+    }
+    for id in last.iter() {
+        all.push_back(id);
+    }
+
+    let same_second_page =
+        client.get_ids_by_created_at_range(&2_000, &2_000, &None, &MAX_PAGE_SIZE);
+    assert_eq!(same_second_page.ids, same_second);
+    assert_eq!(same_second_page.next, Some(53));
+    let same_second_tail =
+        client.get_ids_by_created_at_range(&2_000, &2_000, &same_second_page.next, &MAX_PAGE_SIZE);
+    assert!(same_second_tail.ids.is_empty());
+    assert_eq!(same_second_tail.next, None);
+
+    let full_first = client.get_ids_by_created_at_range(&1_000, &3_000, &None, &MAX_PAGE_SIZE);
+    assert_eq!(full_first.ids.len(), MAX_PAGE_SIZE);
+    assert_eq!(full_first.next, Some(MAX_PAGE_SIZE));
+    let full_second =
+        client.get_ids_by_created_at_range(&1_000, &3_000, &full_first.next, &MAX_PAGE_SIZE);
+    assert_eq!(full_second.ids.len(), 10);
+    assert_eq!(full_second.next, None);
+    let mut full_paged = Vec::new(&env);
+    for id in full_first.ids.iter() {
+        full_paged.push_back(id);
+    }
+    for id in full_second.ids.iter() {
+        full_paged.push_back(id);
+    }
+    assert_eq!(full_paged, all);
+
+    let mut same_second_and_last = Vec::new(&env);
+    for id in same_second.iter() {
+        same_second_and_last.push_back(id);
+    }
+    for id in last.iter() {
+        same_second_and_last.push_back(id);
+    }
+    let empty = Vec::new(&env);
+    let cases = [
+        (0u64, 999u64, MAX_PAGE_SIZE, empty.clone()),
+        (0, 1_500, MAX_PAGE_SIZE, first.clone()),
+        (2_000, 2_000, MAX_PAGE_SIZE, same_second.clone()),
+        (2_500, 2_500, MAX_PAGE_SIZE, empty.clone()),
+        (4_000, 5_000, MAX_PAGE_SIZE, empty),
+        (2_000, 3_000, MAX_PAGE_SIZE, same_second_and_last),
+        (1_000, 3_000, MAX_PAGE_SIZE, all.clone()),
+        (1_000, 3_000, 7, all),
+    ];
+    for (start, end, page_size, expected) in cases {
+        let actual = collect_created_at_range_ids(&env, &client, start, end, page_size);
+        assert_eq!(
+            actual, expected,
+            "range [{start}, {end}] with page_size {page_size}"
+        );
+    }
+
+    assert_eq!(
+        client.try_get_ids_by_created_at_range(&3_000, &1_000, &None, &MAX_PAGE_SIZE,),
+        Err(Ok(InvoiceError::InvalidConfiguration.into()))
+    );
+    for invalid_page_size in [0u32, MAX_PAGE_SIZE + 1] {
+        assert_eq!(
+            client.try_get_ids_by_created_at_range(&1_000, &3_000, &None, &invalid_page_size,),
+            Err(Ok(InvoiceError::InvalidPageSize.into()))
+        );
+    }
 }
 
 #[test]
