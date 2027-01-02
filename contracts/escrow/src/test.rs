@@ -1877,6 +1877,195 @@ fn test_history_page_caps_large_histories_and_keeps_append_order() {
 }
 
 #[test]
+fn test_history_page_boundary_edges() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 120);
+    let empty = Vec::new(&env);
+
+    assert_eq!(
+        client.get_history_page(&invoice_id, &0, &1),
+        (empty.clone(), 0)
+    );
+    assert_eq!(
+        client.get_history_page(&invoice_id, &u32::MAX, &100),
+        (empty, 0)
+    );
+    for invalid_limit in [0u32, crate::MAX_HISTORY_PAGE_SIZE + 1] {
+        assert_eq!(
+            client.try_get_history_page(&invoice_id, &0, &invalid_limit),
+            Err(Ok(soroban_sdk::Error::from_contract_error(
+                crate::EscrowError::InvalidConfig as u32,
+            )))
+        );
+    }
+
+    let mut history = Vec::new(&env);
+    for sequence in 0..3u64 {
+        history.push_back(EscrowEvent {
+            invoice_id: invoice_id.clone(),
+            action: EscrowAction::Locked,
+            amount: sequence as u128 + 1,
+            timestamp: 100 + sequence,
+            caller: None,
+            sequence,
+        });
+    }
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::History(invoice_id.clone()), &history);
+    });
+
+    let cases = [
+        (0u32, 1u32, 0u32, 1u32),
+        (1, 1, 1, 2),
+        (2, 2, 2, 3),
+        (3, 100, 3, 3),
+        (4, 1, 3, 3),
+        (u32::MAX, 100, 3, 3),
+        (0, 100, 0, 3),
+        (0, 3, 0, 3),
+    ];
+    for (offset, limit, expected_start, expected_end) in cases {
+        let (page, total) = client.get_history_page(&invoice_id, &offset, &limit);
+        assert_eq!(total, history.len());
+        if expected_start == expected_end {
+            assert!(
+                page.is_empty(),
+                "offset {offset} limit {limit} should be empty"
+            );
+        } else {
+            assert_eq!(
+                page,
+                history.slice(expected_start..expected_end),
+                "offset {offset} limit {limit}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_history_page_mixes_legacy_and_current_entries_in_order() {
+    let (env, client, _admin, _pool, _issuer, _usdc_id) = setup();
+    let invoice_id = generate_invoice_id(&env, 121);
+    let caller = Address::generate(&env);
+    let mut raw_history = Vec::<soroban_sdk::Val>::new(&env);
+    let mut expected = Vec::new(&env);
+
+    let legacy_0 = LegacyEscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::Locked,
+        amount: 11,
+        timestamp: 101,
+        caller: None,
+    };
+    raw_history.push_back(legacy_0.into_val(&env));
+    expected.push_back(EscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::Locked,
+        amount: 11,
+        timestamp: 101,
+        caller: None,
+        sequence: 0,
+    });
+
+    let current_1 = EscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::ReleasedToPool,
+        amount: 12,
+        timestamp: 102,
+        caller: Some(caller.clone()),
+        sequence: 1,
+    };
+    raw_history.push_back(current_1.clone().into_val(&env));
+    expected.push_back(current_1);
+
+    let legacy_2 = LegacyEscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::DefaultHandled,
+        amount: 13,
+        timestamp: 103,
+        caller: Some(caller.clone()),
+    };
+    raw_history.push_back(legacy_2.into_val(&env));
+    expected.push_back(EscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::DefaultHandled,
+        amount: 13,
+        timestamp: 103,
+        caller: Some(caller),
+        sequence: 0,
+    });
+
+    let current_3 = EscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::ReleasedToIssuer,
+        amount: 14,
+        timestamp: 104,
+        caller: None,
+        sequence: 2,
+    };
+    raw_history.push_back(current_3.clone().into_val(&env));
+    expected.push_back(current_3);
+
+    let legacy_4 = LegacyEscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::TimeoutReleased,
+        amount: 15,
+        timestamp: 105,
+        caller: None,
+    };
+    raw_history.push_back(legacy_4.into_val(&env));
+    expected.push_back(EscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::TimeoutReleased,
+        amount: 15,
+        timestamp: 105,
+        caller: None,
+        sequence: 0,
+    });
+
+    let current_5 = EscrowEvent {
+        invoice_id: invoice_id.clone(),
+        action: EscrowAction::Locked,
+        amount: 16,
+        timestamp: 106,
+        caller: None,
+        sequence: 0,
+    };
+    raw_history.push_back(current_5.clone().into_val(&env));
+    expected.push_back(current_5);
+
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::History(invoice_id.clone()), &raw_history);
+    });
+
+    assert_eq!(client.get_history(&invoice_id), expected);
+
+    let mut collected = Vec::new(&env);
+    let mut offset = 0u32;
+    loop {
+        let (page, total) = client.get_history_page(&invoice_id, &offset, &2);
+        assert_eq!(total, expected.len());
+        if page.is_empty() {
+            break;
+        }
+        assert_eq!(page, expected.slice(offset..offset + page.len()));
+        for event in page.iter() {
+            collected.push_back(event);
+        }
+        offset += page.len();
+    }
+    assert_eq!(collected, expected);
+
+    let (past_end, total) = client.get_history_page(&invoice_id, &expected.len(), &2);
+    assert!(past_end.is_empty());
+    assert_eq!(total, expected.len());
+}
+
+#[test]
 fn test_handle_default_allows_at_grace_period_boundary() {
     let (env, client, _admin, pool, issuer, _usdc_id) = setup();
     let invoice_id = generate_invoice_id(&env, 10);
